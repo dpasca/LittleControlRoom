@@ -483,6 +483,15 @@ func (s *Server) handleToolCallBase(ctx context.Context, raw json.RawMessage) (t
 		}
 		report, isErr := s.requestBrowserAttention(req)
 		return s.jsonToolResult(report, isErr)
+	case "restart_browser":
+		var req restartBrowserArgs
+		if len(args) > 0 {
+			if err := decodeStrictToolArgs(args, &req); err != nil {
+				return toolCallResult{}, fmt.Errorf("decode restart_browser args: %w", err)
+			}
+		}
+		report, isErr := s.restartBrowser()
+		return s.jsonToolResult(report, isErr)
 	case claudeapproval.PermissionToolName:
 		if s.claudeApprovalSocket == "" {
 			return toolCallResult{}, fmt.Errorf("Claude Code approval routing is unavailable")
@@ -640,6 +649,89 @@ func controlOperationReport(operation control.Operation, idempotentReplay bool) 
 	return agentcontrol.OperationReport(operation, idempotentReplay)
 }
 
+type restartBrowserArgs struct{}
+
+var restartManagedPlaywrightSessionBrowser = browserctl.RestartManagedPlaywrightSessionBrowser
+
+func (s *Server) managedBrowserSessionKey() string {
+	if sessionKey := strings.TrimSpace(s.browserSessionKey); sessionKey != "" {
+		return sessionKey
+	}
+	// Backward compatibility for runtime MCP launchers from before browser
+	// and TODO capture identities were carried separately.
+	return strings.TrimSpace(s.sessionKey)
+}
+
+func (s *Server) restartBrowser() (map[string]any, bool) {
+	sessionKey := s.managedBrowserSessionKey()
+	if sessionKey == "" {
+		return map[string]any{
+			"success": false,
+			"error":   "managed browser restart is unavailable because this embedded session has no browser session key",
+		}, true
+	}
+	var state browserctl.ManagedPlaywrightState
+	err := browserctl.WithManagedPlaywrightStateLock(s.dataDir, sessionKey, func() error {
+		var readErr error
+		state, readErr = browserctl.ReadManagedPlaywrightState(s.dataDir, sessionKey)
+		return readErr
+	})
+	if err != nil {
+		return map[string]any{
+			"success": false,
+			"error":   "this session has no managed Playwright browser state yet; there is nothing to restart",
+		}, true
+	}
+	state = state.Normalize()
+	if state.SessionKey != sessionKey || filepath.Clean(state.ProjectPath) != s.projectPath ||
+		(state.Provider != "" && !strings.EqualFold(state.Provider, s.provider)) {
+		return map[string]any{
+			"success": false,
+			"error":   "managed browser state belongs to a different embedded session",
+		}, true
+	}
+
+	restart, err := restartManagedPlaywrightSessionBrowser(s.dataDir, sessionKey)
+	closed := make([]map[string]any, 0, len(restart.Terminated))
+	for _, termination := range restart.Terminated {
+		closed = append(closed, map[string]any{
+			"pid":      termination.PID,
+			"graceful": termination.Graceful,
+			"forced":   termination.Forced,
+			"reason":   termination.Reason,
+		})
+	}
+	report := map[string]any{
+		"session_key":             sessionKey,
+		"closed_browsers":         closed,
+		"removed_singleton_files": restart.RemovedSingletonFiles,
+	}
+	if holder := restart.HeldBy; holder != nil {
+		report["success"] = false
+		report["held_by"] = map[string]any{
+			"pid":          holder.PID,
+			"session_key":  holder.SessionKey,
+			"provider":     holder.Provider,
+			"project_path": holder.ProjectPath,
+			"age_seconds":  holder.AgeSeconds,
+		}
+		report["error"] = "the browser profile is held by another live embedded session, so it was not closed. Tell the user which session holds it; they can close it from Little Control Room's /browsers dialog."
+		return report, true
+	}
+	if err != nil {
+		report["success"] = false
+		report["error"] = "managed browser restart failed: " + err.Error()
+		return report, true
+	}
+	report["success"] = true
+	if len(closed) == 0 {
+		report["message"] = "No browser was holding this session's profile; any stale profile lock was cleared. The next Playwright call launches a fresh browser."
+	} else {
+		report["message"] = "Closed this session's managed browser. The next Playwright call launches a fresh browser on the same profile; reopen the page you need. If Playwright first reports that another browser context is being closed, retry that call once."
+	}
+	return report, false
+}
+
 func (s *Server) requestBrowserAttention(req requestBrowserAttentionArgs) (map[string]any, bool) {
 	attentionMessage := strings.TrimSpace(req.Message)
 	if attentionMessage == "" {
@@ -654,12 +746,7 @@ func (s *Server) requestBrowserAttention(req requestBrowserAttentionArgs) (map[s
 			"error":   fmt.Sprintf("message must be at most %d characters", managedBrowserAttentionMessageMaxRuneCount),
 		}, true
 	}
-	sessionKey := strings.TrimSpace(s.browserSessionKey)
-	if sessionKey == "" {
-		// Backward compatibility for runtime MCP launchers from before browser
-		// and TODO capture identities were carried separately.
-		sessionKey = strings.TrimSpace(s.sessionKey)
-	}
+	sessionKey := s.managedBrowserSessionKey()
 	if sessionKey == "" {
 		return map[string]any{
 			"success": false,
@@ -1124,6 +1211,15 @@ func runtimeTools(todoMode todocapture.CaptureMode, structuredTools, claudeAppro
 					},
 				},
 				"required": []string{"message"},
+			},
+		},
+		mcpTool{
+			Name:        "restart_browser",
+			Description: "Restart this embedded session's managed Playwright browser. Use it when Playwright reports \"Browser is already in use\" or LCR_BROWSER_LAUNCH_BLOCKED, or when every browser call keeps failing even after browser_close. Little Control Room gracefully closes the browser that holds this session's profile when it belongs to this session (including one its Playwright server lost track of) or its owner is gone, so logins in the profile are kept, and clears a stale profile lock. Do not kill browser processes with shell commands. A browser owned by another live session is not closed; the result names that session so you can tell the user. After success, the next Playwright call launches a fresh browser; reopen the page you need.",
+			InputSchema: map[string]any{
+				"type":                 "object",
+				"additionalProperties": false,
+				"properties":           map[string]any{},
 			},
 		},
 	)

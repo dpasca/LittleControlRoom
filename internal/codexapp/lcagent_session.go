@@ -2202,6 +2202,7 @@ func (s *lcagentSession) launchPreparedRun(prepared lcagentPreparedRun) error {
 		stdoutErr := <-stdoutDone
 		stderrErr := <-stderrDone
 		err := cmd.Wait()
+		reapManagedBrowserAfterProviderExit(s.dataDir, s.managedBrowserSessionKey, cmd)
 		cancel()
 		if stdoutErr != nil && !lcagentIgnorableStreamError(stdoutErr) {
 			s.appendAsync(TranscriptError, "LCAgent stream error: "+stdoutErr.Error())

@@ -1744,6 +1744,7 @@ func (s *openCodeSession) waitForExit(exited <-chan error) {
 		return
 	}
 	err := <-exited
+	reapManagedBrowserAfterProviderExit(s.dataDir, s.managedBrowserSessionKey, s.cmd)
 	s.closeExitCh()
 
 	s.mu.Lock()

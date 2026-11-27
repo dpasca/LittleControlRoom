@@ -43,6 +43,7 @@ func TestClaudeMCPOptionsDefineRuntimeAndManagedPlaywrightServers(t *testing.T) 
 		"extensions.worktreeConfig",
 		"Little Control Room managed-browser contract",
 		"lcr_runtime/request_browser_attention",
+		"lcr_runtime/restart_browser",
 		"lcr_runtime/list_processes",
 		"lcr_runtime/start_process",
 	} {
@@ -53,6 +54,7 @@ func TestClaudeMCPOptionsDefineRuntimeAndManagedPlaywrightServers(t *testing.T) 
 	for _, want := range []string{
 		claudePlaywrightMCPAllowedTools,
 		claudeRuntimeMCPBrowserAttentionTool,
+		claudeRuntimeMCPRestartBrowserTool,
 		claudeRuntimeMCPListQueriesTool,
 		claudeRuntimeMCPDescribeQueryTool,
 		claudeRuntimeMCPRunQueryTool,
@@ -165,8 +167,8 @@ func TestClaudeManagedPlaywrightConfigDoesNotRequireRuntimeMCP(t *testing.T) {
 	if !slices.Contains(options.AllowedTools, claudePlaywrightMCPAllowedTools) {
 		t.Fatalf("allowed tools = %#v, want Playwright wildcard", options.AllowedTools)
 	}
-	if slices.Contains(options.AllowedTools, claudeRuntimeMCPBrowserAttentionTool) {
-		t.Fatalf("allowed tools = %#v, want no unavailable browser-attention tool", options.AllowedTools)
+	if slices.Contains(options.AllowedTools, claudeRuntimeMCPBrowserAttentionTool) || slices.Contains(options.AllowedTools, claudeRuntimeMCPRestartBrowserTool) {
+		t.Fatalf("allowed tools = %#v, want no unavailable runtime browser tools", options.AllowedTools)
 	}
 	if options.PermissionPromptTool != "" {
 		t.Fatalf("permission prompt tool = %q, want none without runtime MCP", options.PermissionPromptTool)

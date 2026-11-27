@@ -591,6 +591,15 @@ func TestParse(t *testing.T) {
 			},
 		},
 		{
+			name: "browsers",
+			raw:  "/browsers",
+			check: func(t *testing.T, inv Invocation) {
+				if inv.Kind != KindBrowsers || inv.Canonical != "/browsers" {
+					t.Fatalf("invocation = %#v, want /browsers", inv)
+				}
+			},
+		},
+		{
 			name: "mobile",
 			raw:  "/mobile",
 			check: func(t *testing.T, inv Invocation) {

@@ -77,6 +77,8 @@ type ManagedPlaywrightCleanupResult struct {
 	DiskCeilingProfileCount   int       `json:"disk_ceiling_profile_count"`
 	RemovedCleanupTrashBytes  int64     `json:"removed_cleanup_trash_bytes"`
 	DiskUsageCeilingSatisfied bool      `json:"disk_usage_ceiling_satisfied"`
+	ReapedBrowserCount        int       `json:"reaped_browser_count,omitempty"`
+	ReapedBrowserPIDs         []int     `json:"reaped_browser_pids,omitempty"`
 	ErrorCount                int       `json:"error_count"`
 	OmittedErrorCount         int       `json:"omitted_error_count,omitempty"`
 	Errors                    []string  `json:"errors,omitempty"`
@@ -113,7 +115,10 @@ type managedPlaywrightCleanupInventory struct {
 	Profiles map[string]*managedPlaywrightCleanupProfile
 }
 
-var managedPlaywrightCleanupLocks keyedmutex.Locker
+var (
+	managedPlaywrightCleanupLocks keyedmutex.Locker
+	managedPlaywrightOrphanReaper = ReapOrphanedManagedBrowsers
+)
 
 func ManagedPlaywrightCleanupLogPath(dataDir string) string {
 	return filepath.Join(managedPlaywrightRootDir(dataDir), "cleanup.log")
@@ -192,6 +197,17 @@ func cleanupManagedPlaywrightStateAt(
 			message = message[:managedPlaywrightCleanupLogErrorMaxLength] + "..."
 		}
 		result.Errors = append(result.Errors, message)
+	}
+
+	// Browsers whose MCP server or worker is gone hold their profile until
+	// killed. Close them before the inventory so their profiles become
+	// inactive, and outside the cleanup lock because a graceful shutdown can
+	// take seconds while new sessions need that lock to create their paths.
+	reaped, reapErr := managedPlaywrightOrphanReaper(dataDir)
+	recordError(reapErr)
+	for _, termination := range reaped {
+		result.ReapedBrowserCount++
+		result.ReapedBrowserPIDs = append(result.ReapedBrowserPIDs, termination.PID)
 	}
 
 	err := withManagedPlaywrightCleanupLock(dataDir, func() error {

@@ -205,6 +205,11 @@ burning a core.
   confirm-stop external listeners LCR did not start.
 - **`/cpu`** lists the top CPU processes and calls out ones that have been
   reparented to PID 1 while still consuming CPU or holding ports.
+- **`/browsers`** lists running managed Playwright browsers with their project,
+  session, age and owner, and closes stray ones. Managed browsers are tied to
+  their session: LCR closes them gracefully when the session or its Playwright
+  server exits, and embedded agents can call `restart_browser` to recover a
+  stuck browser themselves.
 
 The run-command editor completes package scripts, Make/Just targets, Go
 entrypoints, and project-local paths one directory at a time. Captured output can

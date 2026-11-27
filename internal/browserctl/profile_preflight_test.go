@@ -72,13 +72,7 @@ func TestPrepareManagedPlaywrightProfileNeverQuarantinesLiveBrowser(t *testing.T
 		t.Fatal(err)
 	}
 	writeProfileVersionFiles(t, paths.ProfileDir, "149.0.7827.200", "", "")
-	host, err := os.Hostname()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(host+"-"+strconv.Itoa(os.Getpid()), filepath.Join(paths.ProfileDir, "SingletonLock")); err != nil {
-		t.Fatal(err)
-	}
+	writeSingletonLockFor(t, paths.ProfileDir, startFakeManagedBrowser(t, paths.ProfileDir, false))
 	preflight, err := prepareManagedPlaywrightProfileForLaunch(paths, fakeBrowserVersionExecutable(t, "Chromium 141.0.7390.37"), time.Now)
 	if err == nil || !strings.Contains(err.Error(), "occupied browser profile") || preflight.ProfileBackupPath != "" {
 		t.Fatalf("occupied profile preflight = %#v, %v", preflight, err)
@@ -270,22 +264,23 @@ func TestPrepareManagedPlaywrightProfileKeepsLiveSingletonLock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ManagedPlaywrightPathsFor() error = %v", err)
 	}
-	host, err := os.Hostname()
-	if err != nil {
-		t.Fatalf("hostname: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(paths.ProfileDir, "SingletonLock"), []byte(host+"-"+strconv.Itoa(os.Getpid())), 0o644); err != nil {
-		t.Fatalf("write SingletonLock: %v", err)
-	}
+	browserPID := startFakeManagedBrowser(t, paths.ProfileDir, false)
+	writeSingletonLockFor(t, paths.ProfileDir, browserPID)
 
 	preflight, err := prepareManagedPlaywrightProfileForLaunch(paths, "", time.Now)
 	if err != nil {
 		t.Fatalf("PrepareManagedPlaywrightProfileForLaunch() error = %v", err)
 	}
-	if len(preflight.RemovedSingletonFiles) != 0 {
-		t.Fatalf("removed singleton files = %#v, want none for live lock", preflight.RemovedSingletonFiles)
+	if len(preflight.RemovedSingletonFiles) != 0 || len(preflight.ClosedBrowsers) != 0 {
+		t.Fatalf("preflight = %#v, want live attached browser kept", preflight)
 	}
-	if _, err := os.Stat(filepath.Join(paths.ProfileDir, "SingletonLock")); err != nil {
+	if preflight.LiveHolder == nil || preflight.LiveHolder.PID != browserPID {
+		t.Fatalf("live holder = %#v, want %d", preflight.LiveHolder, browserPID)
+	}
+	if processGone(browserPID) {
+		t.Fatal("attached browser was closed")
+	}
+	if _, err := os.Lstat(filepath.Join(paths.ProfileDir, "SingletonLock")); err != nil {
 		t.Fatalf("live SingletonLock was removed: %v", err)
 	}
 }

@@ -20,3 +20,5 @@ func terminateAppServerCommand(cmd *exec.Cmd) error {
 	}
 	return nil
 }
+
+func providerProcessGroupID(*exec.Cmd) int { return 0 }

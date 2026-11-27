@@ -52,6 +52,19 @@ For managed-browser debugging outside the TUI, Little Control Room also exposes:
 
 - `lcroom browser status --session-key <id>`
 - `lcroom browser reveal --session-key <id>`
+- `lcroom browser restart --session-key <id>` closes the browser holding that session's profile when it belongs to the session or its owner is gone; the next Playwright call launches a fresh one.
+- `lcroom browser list` prints every running managed browser as JSON: PID, process group, age, profile, project, session key, owner (`attached` or `orphaned`) and remote-debugging port.
+- `lcroom browser close --pid <pid>` closes one managed browser. Only browsers on profiles under this data dir are accepted.
+
+Managed browsers live only as long as their session. Playwright starts Chromium as its own process-group leader, so killing an embedded session's process group never reaches it; LCR therefore closes the browser itself. Every close sends SIGTERM first, so Chromium can flush cookies and logins to the profile, and sends SIGKILL to the browser's whole process group only if it has not exited within five seconds. LCR closes a browser:
+
+- after an embedded session's provider process exits for any reason (close, restart, replacement, idle shutdown, crash), once the provider's process group is gone and if the browser's owner went with it;
+- when the `playwright-mcp` wrapper's Playwright server exits;
+- before a profile is used (wrapper startup and every guarded launch), if the profile's holder is orphaned or was abandoned by the same Playwright server that is now launching again; a stale `SingletonLock` (dead or reused PID) is cleared at the same time;
+- at TUI/server startup and on each Playwright cleanup interval, for every orphaned managed browser;
+- when the session calls `lcr_runtime/restart_browser`, or the user closes it from `/browsers`.
+
+A browser that still belongs to another live session sharing the profile is never closed automatically; launches into it stay blocked and name the owning session.
 
 - `openai_api_key`
 - `openrouter_api_key`
@@ -570,6 +583,7 @@ The TUI command palette opens with `/` and supports autocomplete with `Tab`.
 - `/runtime`: Focus the runtime pane.
 - `/stop`: Stop the selected project's managed runtime.
 - `/ports`: Inspect project-local TCP listeners, see which project owns each port, and confirm-stop external ones.
+- `/browsers`: List running managed Playwright browsers with project, session, age and owner, and close stray ones.
 - `/cpu`: Inspect top CPU processes, including ones orphaned under PID 1.
 
 ### Organization and display
@@ -721,6 +735,7 @@ same tracked TODO, worktree, and engineer launch.
 - `/run-edit` opens the saved runtime command for editing without starting it.
 - `/runtime` focuses the runtime pane for the selected project.
 - `/ports` opens a port-focused inspector for tracked project listeners, including managed runtimes, external listeners, orphaned PID 1 listeners, and detected conflicts. Press `s` on an external project-local listener to open a stop confirmation.
+- `/browsers` lists every running managed Playwright browser with its project, owning session (the open embedded session's thread when there is one), age, process group, remote-debugging port and owner state. Orphaned browsers, whose Playwright server or worker is gone, sort first and close on `x`; an attached browser asks for a second `x` because its session will launch a fresh browser on its next Playwright call. Closing is graceful (SIGTERM, then SIGKILL for the process group after five seconds), so profile logins are kept.
 - `/stop` stops the selected project's managed runtime when one is running.
 - `/codex` resumes the selected project's latest known Codex session when available, otherwise it starts a new one.
 - `/new-codex` always starts a fresh Codex session.

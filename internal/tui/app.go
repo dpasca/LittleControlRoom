@@ -274,6 +274,7 @@ type Model struct {
 	processReports                map[string]procinspect.ProjectReport
 	processDialog                 *processDialogState
 	portsDialog                   *portsDialogState
+	browsersDialog                *browsersDialogState
 	processWarningLastCount       int
 	codexSnapshots                map[string]codexapp.Snapshot
 	mergeConflictResolvers        map[string]mergeConflictResolverState
@@ -1944,6 +1945,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.portsDialog != nil {
 			return m.updatePortsDialogMode(msg)
 		}
+		if m.browsersDialog != nil {
+			return m.updateBrowsersDialogMode(msg)
+		}
 		if m.processDialog != nil {
 			return m.updateProcessDialogMode(msg)
 		}
@@ -2701,6 +2705,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, reloadCmd
 	case processScanMsg:
 		return m, m.applyProcessScanMsg(msg)
+	case managedBrowsersListedMsg:
+		return m.applyManagedBrowsersListedMsg(msg)
+	case managedBrowserClosedMsg:
+		return m.applyManagedBrowserClosedMsg(msg)
 	case embeddedSidebarDiffPreviewMsg:
 		return m.applyEmbeddedSidebarDiffPreviewMsg(msg)
 	case cpuSnapshotMsg:

@@ -323,6 +323,8 @@ func (m Model) view() string {
 		body = m.renderCPUDialogOverlay(body, layout.width, layout.height)
 	} else if m.portsDialog != nil {
 		body = m.renderPortsDialogOverlay(body, layout.width, layout.height)
+	} else if m.browsersDialog != nil {
+		body = m.renderBrowsersDialogOverlay(body, layout.width, layout.height)
 	} else if m.processDialog != nil {
 		body = m.renderProcessDialogOverlay(body, layout.width, layout.height)
 	} else if m.skillsDialog != nil {

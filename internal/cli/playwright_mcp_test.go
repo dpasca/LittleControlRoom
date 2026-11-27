@@ -423,10 +423,13 @@ func TestManagedBrowserStateNeedsWritePreservesHeartbeatWithoutChurning(t *testi
 func TestManagedBrowserForReconcileDetectsProfileLaunchDuringFullScanBackoff(t *testing.T) {
 	originalProfileDetector := detectManagedBrowserProcessFromProfileLock
 	originalDetector := detectManagedBrowserProcess
+	originalParent := managedBrowserParentPID
 	t.Cleanup(func() {
 		detectManagedBrowserProcessFromProfileLock = originalProfileDetector
 		detectManagedBrowserProcess = originalDetector
+		managedBrowserParentPID = originalParent
 	})
+	managedBrowserParentPID = func(pid int) (int, bool) { return 456, true }
 
 	profileDetectCount := 0
 	detectManagedBrowserProcessFromProfileLock = func(profileDir, executable string) (browserctl.ManagedBrowserProcess, bool) {
@@ -479,5 +482,49 @@ func TestManagedBrowserMonitorDelayPreservesFastLaunchDetection(t *testing.T) {
 	state.detectedBrowser = browserctl.ManagedBrowserProcess{PID: 123}
 	if got := managedBrowserMonitorDelay(&state); got != managedBrowserDetectedProbeInterval {
 		t.Fatalf("detected monitor delay = %s, want %s", got, managedBrowserDetectedProbeInterval)
+	}
+}
+
+func TestManagedBrowserForReconcileIgnoresProfileLockHeldByAnotherSession(t *testing.T) {
+	originalProfileDetector := detectManagedBrowserProcessFromProfileLock
+	originalDetector := detectManagedBrowserProcess
+	originalParent := managedBrowserParentPID
+	t.Cleanup(func() {
+		detectManagedBrowserProcessFromProfileLock = originalProfileDetector
+		detectManagedBrowserProcess = originalDetector
+		managedBrowserParentPID = originalParent
+	})
+	// Sessions of one project share a profile; the lock names a browser whose
+	// parent is another session's MCP server.
+	detectManagedBrowserProcessFromProfileLock = func(string, string) (browserctl.ManagedBrowserProcess, bool) {
+		return browserctl.ManagedBrowserProcess{PID: 777}, true
+	}
+	managedBrowserParentPID = func(pid int) (int, bool) { return 999, true }
+	fullDetectCount := 0
+	detectManagedBrowserProcess = func(rootPID int) (browserctl.ManagedBrowserProcess, bool, error) {
+		fullDetectCount++
+		return browserctl.ManagedBrowserProcess{}, false, nil
+	}
+
+	state := managedBrowserMonitorState{}
+	if detected, ok, err := managedBrowserForReconcile("/tmp/shared-profile", 456, &state, time.Unix(100, 0)); err != nil || ok {
+		t.Fatalf("detected = %#v ok=%v err=%v, want another session's browser ignored", detected, ok, err)
+	}
+	if fullDetectCount != 1 {
+		t.Fatalf("full scans = %d, want descendant scan instead of the foreign lock", fullDetectCount)
+	}
+}
+
+func TestWritePlaywrightMCPBrowserReleaseNoticesNamesClosedAndLiveHolders(t *testing.T) {
+	var out strings.Builder
+	writePlaywrightMCPBrowserReleaseNotices(&out, browserctl.ManagedProfileRelease{
+		Terminated: []browserctl.ManagedBrowserTermination{{PID: 41, Graceful: true, Reason: "its MCP server or worker exited"}},
+		LiveHolder: &browserctl.ManagedBrowserInstance{PID: 42, SessionKey: "other-session"},
+	}, nil)
+	text := out.String()
+	for _, want := range []string{"closed managed browser PID 41 gracefully", "PID 42 owned by managed browser session other-session"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("notices = %q, want %q", text, want)
+		}
 	}
 }

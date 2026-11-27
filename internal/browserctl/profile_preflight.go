@@ -28,6 +28,24 @@ type ManagedPlaywrightProfilePreflight struct {
 	ProfileBackupPath     string
 	CompatibilityWarning  string
 	RemovedSingletonFiles []string
+	// ClosedBrowsers lists holders of the profile whose owner was gone.
+	ClosedBrowsers []ManagedBrowserTermination
+	// LiveHolder is a browser of another live owner that still holds the
+	// profile; the launch guard will refuse to start a second browser on it.
+	LiveHolder *ManagedBrowserInstance
+	// ReleaseWarning reports a holder that could not be inspected or closed.
+	ReleaseWarning string
+}
+
+// Warning combines every non-fatal preflight problem for display.
+func (p ManagedPlaywrightProfilePreflight) Warning() string {
+	parts := make([]string, 0, 2)
+	for _, value := range []string{p.ReleaseWarning, p.CompatibilityWarning} {
+		if value = strings.TrimSpace(value); value != "" {
+			parts = append(parts, value)
+		}
+	}
+	return strings.Join(parts, "; ")
 }
 
 func (p ManagedPlaywrightProfilePreflight) RecoveryReason() string {
@@ -61,11 +79,19 @@ func prepareManagedPlaywrightProfileForLaunch(paths ManagedPlaywrightPaths, brow
 	if profileDir == "" {
 		return ManagedPlaywrightProfilePreflight{}, fmt.Errorf("managed Playwright profile dir required")
 	}
-	removed, err := cleanStaleManagedPlaywrightSingletonFiles(profileDir)
-	if err != nil {
-		return ManagedPlaywrightProfilePreflight{}, err
+	// A browser left behind by a dead MCP server or worker keeps the profile
+	// locked indefinitely; close it before this session tries to launch.
+	// Release problems (for example an uninspectable holder) are warnings: the
+	// launch guard still refuses to start a second browser on a held profile.
+	release, err := ReleaseOrphanedManagedBrowserProfile(profileDir)
+	preflight := ManagedPlaywrightProfilePreflight{
+		RemovedSingletonFiles: release.RemovedSingletonFiles,
+		ClosedBrowsers:        release.Terminated,
+		LiveHolder:            release.LiveHolder,
 	}
-	preflight := ManagedPlaywrightProfilePreflight{RemovedSingletonFiles: removed}
+	if err != nil {
+		preflight.ReleaseWarning = fmt.Sprintf("browser profile release incomplete: %v", err)
+	}
 
 	evidence, ok := managedPlaywrightProfileVersion(profileDir)
 	if !ok {
@@ -209,7 +235,7 @@ func applyManagedPlaywrightProfilePreflight(state ManagedPlaywrightState, prefli
 	}
 	// Unlike a recovery record, a warning describes only the latest launch
 	// attempt. Clear it after a subsequent successful compatibility check.
-	state.ProfilePreflightWarning = strings.TrimSpace(preflight.CompatibilityWarning)
+	state.ProfilePreflightWarning = preflight.Warning()
 	return state
 }
 
@@ -284,6 +310,10 @@ func cleanStaleManagedPlaywrightSingletonFiles(profileDir string) ([]string, err
 		return nil, nil
 	}
 
+	return removeManagedPlaywrightSingletonFiles(profileDir)
+}
+
+func removeManagedPlaywrightSingletonFiles(profileDir string) ([]string, error) {
 	var removed []string
 	for _, name := range []string{"SingletonLock", "SingletonSocket", "SingletonCookie"} {
 		path := filepath.Join(profileDir, name)

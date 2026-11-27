@@ -64,6 +64,7 @@ const (
 	claudeRuntimeMCPListTODOsTool         = "mcp__lcr_runtime__list_project_todos"
 	claudeRuntimeMCPAddTODOTool           = "mcp__lcr_runtime__add_project_todo"
 	claudeRuntimeMCPBrowserAttentionTool  = "mcp__lcr_runtime__request_browser_attention"
+	claudeRuntimeMCPRestartBrowserTool    = "mcp__lcr_runtime__restart_browser"
 	claudeRuntimeMCPListProcessesTool     = "mcp__lcr_runtime__list_processes"
 	claudeRuntimeMCPReadProcessOutputTool = "mcp__lcr_runtime__read_process_output"
 	claudePlaywrightMCPAllowedTools       = "mcp__playwright__*"
@@ -1859,6 +1860,7 @@ func (s *claudeCodeSession) consumeClaudeTurn(ctx context.Context, cmd *exec.Cmd
 	}()
 
 	waitErr := cmd.Wait()
+	reapManagedBrowserAfterProviderExit(s.dataDir, s.managedBrowserSessionKey, cmd)
 	stdoutErr := <-stdoutErrCh
 	stderrErr := <-stderrErrCh
 

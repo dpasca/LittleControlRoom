@@ -12,7 +12,8 @@ const managedBrowserTurnContextText = `Little Control Room managed-browser contr
 - If the managed page reaches a login, MFA, consent, CAPTCHA, or another human-only browser step, first navigate the managed browser to the exact page where the user must act.
 - Then call lcr_runtime/request_browser_attention with a short message that says exactly what the user should do. Little Control Room will surface that same browser through its attention dialog and Browser sidebar.
 - After the attention call succeeds, stop the turn immediately. Do not poll, wait, or use another tool until the user sends a new message.
-- If the attention call fails, report that failure instead of claiming the browser was shown.`
+- If the attention call fails, report that failure instead of claiming the browser was shown.
+- If Playwright reports that the browser is already in use, returns LCR_BROWSER_LAUNCH_BLOCKED, or every browser call keeps failing even after browser_close, call lcr_runtime/restart_browser instead of killing browser processes, then retry. If it reports that another session holds the browser, tell the user instead of retrying.`
 
 // managedBrowserTurnContext is attached as app-server application context on
 // every submitted turn. Unlike a generated skill path captured in an older

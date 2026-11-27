@@ -31,3 +31,12 @@ func terminateAppServerCommand(cmd *exec.Cmd) error {
 	}
 	return nil
 }
+
+// providerProcessGroupID returns the process group LCR created for a provider
+// process, or 0 when it shares LCR's group.
+func providerProcessGroupID(cmd *exec.Cmd) int {
+	if cmd == nil || cmd.Process == nil || cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setpgid {
+		return 0
+	}
+	return cmd.Process.Pid
+}

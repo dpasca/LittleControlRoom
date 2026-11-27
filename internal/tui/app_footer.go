@@ -182,6 +182,9 @@ func (m Model) renderFooter(width int) string {
 	if m.portsDialog != nil {
 		return m.renderModalFooter(width, "Ports inspector: ↑↓ select, s stop external, r refresh, Esc close", supplementSegments...)
 	}
+	if m.browsersDialog != nil {
+		return m.renderModalFooter(width, "Managed browsers: ↑↓ select, x close browser, r refresh, Esc close", supplementSegments...)
+	}
 	if m.processDialog != nil {
 		return m.renderModalFooter(width, "Process inspector: ↑↓ select, r refresh, Esc close", supplementSegments...)
 	}

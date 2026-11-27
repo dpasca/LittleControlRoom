@@ -145,3 +145,47 @@ func TestRunBrowserPropagatesRevealFailure(t *testing.T) {
 		t.Fatalf("stderr = %q, want reveal failure", got)
 	}
 }
+
+func TestRunBrowserListCloseAndRestart(t *testing.T) {
+	origLister, origCloser, origRestarter := managedBrowserLister, managedBrowserCloser, managedBrowserSessionRestarter
+	origStdout, origStderr := browserStdout, browserStderr
+	t.Cleanup(func() {
+		managedBrowserLister, managedBrowserCloser, managedBrowserSessionRestarter = origLister, origCloser, origRestarter
+		browserStdout, browserStderr = origStdout, origStderr
+	})
+	managedBrowserLister = func(dataDir string) ([]browserctl.ManagedBrowserInstance, error) {
+		if dataDir != "/tmp/lcr" {
+			t.Fatalf("data dir = %q", dataDir)
+		}
+		return []browserctl.ManagedBrowserInstance{{PID: 398, ProjectPath: "/repos/social_manager", Owner: browserctl.ManagedBrowserOwnerOrphaned}}, nil
+	}
+	closedPID := 0
+	managedBrowserCloser = func(_ string, pid int) (browserctl.ManagedBrowserTermination, error) {
+		closedPID = pid
+		return browserctl.ManagedBrowserTermination{PID: pid, Graceful: true}, nil
+	}
+	restartedKey := ""
+	managedBrowserSessionRestarter = func(_ string, key string) (browserctl.ManagedBrowserRestart, error) {
+		restartedKey = key
+		return browserctl.ManagedBrowserRestart{SessionKey: key}, nil
+	}
+
+	var stdout, stderr bytes.Buffer
+	browserStdout, browserStderr = &stdout, &stderr
+	if code := runBrowser([]string{"list", "--data-dir", "/tmp/lcr"}); code != 0 {
+		t.Fatalf("list = %d, stderr=%s", code, &stderr)
+	}
+	var listed []browserctl.ManagedBrowserInstance
+	if err := json.Unmarshal(stdout.Bytes(), &listed); err != nil || len(listed) != 1 || listed[0].PID != 398 || listed[0].Owner != browserctl.ManagedBrowserOwnerOrphaned {
+		t.Fatalf("list output = %s, %v", stdout.String(), err)
+	}
+	if code := runBrowser([]string{"close"}); code != 2 {
+		t.Fatalf("close without pid = %d, want usage error", code)
+	}
+	if code := runBrowser([]string{"close", "--pid", "398"}); code != 0 || closedPID != 398 {
+		t.Fatalf("close = %d (pid %d), stderr=%s", code, closedPID, &stderr)
+	}
+	if code := runBrowser([]string{"restart", "--session-key", "session-a"}); code != 0 || restartedKey != "session-a" {
+		t.Fatalf("restart = %d (key %q), stderr=%s", code, restartedKey, &stderr)
+	}
+}

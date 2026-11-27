@@ -13,10 +13,13 @@ import (
 )
 
 var (
-	managedBrowserStateReader               = browserctl.ReadManagedPlaywrightState
-	managedBrowserSessionRevealer           = browserctl.RevealManagedPlaywrightSession
-	browserStdout                 io.Writer = os.Stdout
-	browserStderr                 io.Writer = os.Stderr
+	managedBrowserStateReader                = browserctl.ReadManagedPlaywrightState
+	managedBrowserSessionRevealer            = browserctl.RevealManagedPlaywrightSession
+	managedBrowserLister                     = browserctl.ListManagedBrowsers
+	managedBrowserCloser                     = browserctl.CloseManagedBrowser
+	managedBrowserSessionRestarter           = browserctl.RestartManagedPlaywrightSessionBrowser
+	browserStdout                  io.Writer = os.Stdout
+	browserStderr                  io.Writer = os.Stderr
 )
 
 func runBrowser(args []string) int {
@@ -27,7 +30,7 @@ func runBrowser(args []string) int {
 
 	action := strings.TrimSpace(strings.ToLower(args[0]))
 	switch action {
-	case "status", "reveal":
+	case "status", "reveal", "list", "close", "restart":
 	default:
 		fmt.Fprintf(browserStderr, "browser command error: unknown action %q\n", action)
 		printBrowserUsage()
@@ -38,9 +41,33 @@ func runBrowser(args []string) int {
 	fs.SetOutput(io.Discard)
 	dataDir := fs.String("data-dir", browserctl.DefaultDataDir(), "LCR data dir")
 	sessionKey := fs.String("session-key", "", "managed browser session key")
+	pid := fs.Int("pid", 0, "managed browser process id")
 	if err := fs.Parse(args[1:]); err != nil {
 		fmt.Fprintf(browserStderr, "browser command error: %v\n", err)
 		return 2
+	}
+	switch action {
+	case "list":
+		browsers, err := managedBrowserLister(*dataDir)
+		if err != nil {
+			fmt.Fprintf(browserStderr, "browser list failed: %v\n", err)
+			return 1
+		}
+		if browsers == nil {
+			browsers = []browserctl.ManagedBrowserInstance{}
+		}
+		return writeBrowserJSON("browser list", browsers)
+	case "close":
+		if *pid <= 0 {
+			fmt.Fprintln(browserStderr, "browser command error: --pid is required")
+			return 2
+		}
+		result, err := managedBrowserCloser(*dataDir, *pid)
+		if err != nil {
+			fmt.Fprintf(browserStderr, "browser close failed: %v\n", err)
+			return 1
+		}
+		return writeBrowserJSON("browser close", result)
 	}
 	if strings.TrimSpace(*sessionKey) == "" {
 		fmt.Fprintln(browserStderr, "browser command error: --session-key is required")
@@ -48,6 +75,13 @@ func runBrowser(args []string) int {
 	}
 
 	switch action {
+	case "restart":
+		result, err := managedBrowserSessionRestarter(*dataDir, *sessionKey)
+		if err != nil {
+			fmt.Fprintf(browserStderr, "browser restart failed: %v\n", err)
+			return 1
+		}
+		return writeBrowserJSON("browser restart", result)
 	case "status":
 		state, err := managedBrowserStateReader(*dataDir, *sessionKey)
 		if err != nil {
@@ -77,6 +111,18 @@ func runBrowser(args []string) int {
 	}
 }
 
+func writeBrowserJSON(label string, value any) int {
+	payload, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		fmt.Fprintf(browserStderr, "%s failed: %v\n", label, err)
+		return 1
+	}
+	_, _ = browserStdout.Write(append(payload, '\n'))
+	return 0
+}
+
 func printBrowserUsage() {
-	fmt.Fprintln(browserStderr, "Usage: lcroom browser <status|reveal> --session-key <key> [--data-dir <dir>]")
+	fmt.Fprintln(browserStderr, "Usage: lcroom browser <status|reveal|restart> --session-key <key> [--data-dir <dir>]")
+	fmt.Fprintln(browserStderr, "       lcroom browser list [--data-dir <dir>]")
+	fmt.Fprintln(browserStderr, "       lcroom browser close --pid <pid> [--data-dir <dir>]")
 }

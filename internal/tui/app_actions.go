@@ -650,6 +650,8 @@ func (m Model) dispatchCommand(inv commands.Invocation) (tea.Model, tea.Cmd) {
 		return m, m.openCPUDialog()
 	case commands.KindPorts:
 		return m, m.openPortsDialog()
+	case commands.KindBrowsers:
+		return m, m.openBrowsersDialog()
 	case commands.KindStop:
 		p, ok := m.selectedProject()
 		if !ok {

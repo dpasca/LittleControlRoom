@@ -18,6 +18,8 @@ import (
 
 var (
 	detectManagedBrowserProcessFromProfileLock = browserctl.DetectManagedBrowserProcessFromProfileLock
+	managedBrowserParentPID                    = browserctl.ProcessParentPID
+	releaseOrphanedManagedBrowserProfile       = browserctl.ReleaseOrphanedManagedBrowserProfile
 	detectManagedBrowserProcess                = browserctl.DetectManagedBrowserProcess
 	hideManagedBrowserSession                  = browserctl.HideManagedPlaywrightSession
 	managedBrowserProcessAlive                 = isManagedBrowserProcessAlive
@@ -85,7 +87,7 @@ func runPlaywrightMCP(args []string) int {
 		OwnerPID:                os.Getpid(),
 		ProfileBackupPath:       preflight.ProfileBackupPath,
 		ProfileRecoveryReason:   preflight.RecoveryReason(),
-		ProfilePreflightWarning: preflight.CompatibilityWarning,
+		ProfilePreflightWarning: preflight.Warning(),
 		UpdatedAt:               time.Now().UTC(),
 	}
 	if err := writeManagedPlaywrightState(paths, state); err != nil {
@@ -158,6 +160,18 @@ func runPlaywrightMCP(args []string) int {
 	relay.close()
 	cancel()
 
+	// The MCP server exited. A graceful exit closed its browser; a crash or
+	// kill left it running with nobody able to drive it, holding the profile
+	// until killed. Close that orphan now (TERM first, so logins persist).
+	release, releaseErr := releaseOrphanedManagedBrowserProfile(paths.ProfileDir)
+	// Another live session's browser on a shared profile is not this exiting
+	// wrapper's concern; report only what it closed or failed to close.
+	writePlaywrightMCPBrowserReleaseNotices(os.Stderr, browserctl.ManagedProfileRelease{Terminated: release.Terminated}, releaseErr)
+	closedBrowserPIDs := map[int]bool{}
+	for _, termination := range release.Terminated {
+		closedBrowserPIDs[termination.PID] = true
+	}
+
 	_ = browserctl.WithManagedPlaywrightStateLock(paths.DataDir, paths.SessionKey, func() error {
 		latest, err := readManagedPlaywrightState(paths.DataDir, paths.SessionKey)
 		if err != nil {
@@ -166,6 +180,13 @@ func runPlaywrightMCP(args []string) int {
 		latest.UpdatedAt = time.Now().UTC()
 		latest.OwnerPID = 0
 		latest.MCPPID = 0
+		if closedBrowserPIDs[latest.BrowserPID] {
+			latest.BrowserPID = 0
+			latest.BrowserAppPath = ""
+			latest.BrowserAppName = ""
+			latest.BrowserExecutable = ""
+			latest.RevealSupported = false
+		}
 		return writeManagedPlaywrightState(paths, latest)
 	})
 
@@ -180,11 +201,35 @@ func runPlaywrightMCP(args []string) int {
 }
 
 func writePlaywrightMCPProfilePreflightNotices(w io.Writer, preflight browserctl.ManagedPlaywrightProfilePreflight) {
+	writePlaywrightMCPBrowserReleaseNotices(w, browserctl.ManagedProfileRelease{
+		Terminated: preflight.ClosedBrowsers,
+		LiveHolder: preflight.LiveHolder,
+	}, nil)
 	if preflight.ProfileBackupPath != "" {
 		fmt.Fprintf(w, "playwright-mcp %s; backup=%s\n", preflight.RecoveryReason(), preflight.ProfileBackupPath)
 	}
-	if warning := strings.TrimSpace(preflight.CompatibilityWarning); warning != "" {
+	if warning := strings.TrimSpace(preflight.Warning()); warning != "" {
 		fmt.Fprintf(w, "playwright-mcp warning: %s\n", warning)
+	}
+}
+
+func writePlaywrightMCPBrowserReleaseNotices(w io.Writer, release browserctl.ManagedProfileRelease, err error) {
+	for _, termination := range release.Terminated {
+		how := "gracefully"
+		if termination.Forced {
+			how = "forcibly after SIGTERM timed out"
+		}
+		fmt.Fprintf(w, "playwright-mcp closed managed browser PID %d %s: %s\n", termination.PID, how, termination.Reason)
+	}
+	if holder := release.LiveHolder; holder != nil {
+		owner := "another live process"
+		if key := strings.TrimSpace(holder.SessionKey); key != "" {
+			owner = "managed browser session " + key
+		}
+		fmt.Fprintf(w, "playwright-mcp warning: browser PID %d owned by %s still holds this profile; browser launches will be refused until it exits\n", holder.PID, owner)
+	}
+	if err != nil {
+		fmt.Fprintf(w, "playwright-mcp warning: release managed browser profile: %v\n", err)
 	}
 }
 
@@ -242,13 +287,18 @@ func forwardPlaywrightMCPSignals(ctx context.Context, cmd *exec.Cmd) {
 		return
 	}
 	sigCh := make(chan os.Signal, 4)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(sigCh)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case sig := <-sigCh:
+			// Playwright MCP closes its browser on SIGINT/SIGTERM but not on
+			// SIGHUP, which a closing terminal or session leader may send.
+			if sig == syscall.SIGHUP {
+				sig = syscall.SIGTERM
+			}
 			_ = cmd.Process.Signal(sig)
 		}
 	}
@@ -367,7 +417,9 @@ func managedBrowserForReconcile(profileDir string, rootPID int, monitorState *ma
 		// profile. Check it on every fast probe even while full discovery is in
 		// backoff, preserving launch/hide latency without spawning `ps`.
 		if strings.TrimSpace(profileDir) != "" {
-			if detected, ok := detectManagedBrowserProcessFromProfileLock(profileDir, monitorState.browserExecutable); ok {
+			// The profile can be shared by sessions of one project. Only a lock
+			// held by this MCP server's own child is this session's browser.
+			if detected, ok := detectManagedBrowserProcessFromProfileLock(profileDir, monitorState.browserExecutable); ok && managedBrowserLockHolderIsChild(detected.PID, rootPID) {
 				monitorState.detectedBrowser = detected
 				monitorState.discoveryBackoff = 0
 				monitorState.nextDiscoveryAt = now.Add(managedBrowserDiscoveryRefreshInterval)
@@ -399,6 +451,16 @@ func managedBrowserForReconcile(profileDir string, rootPID int, monitorState *ma
 		monitorState.nextDiscoveryAt = now.Add(monitorState.discoveryBackoff)
 	}
 	return detected, true, nil
+}
+
+func managedBrowserLockHolderIsChild(pid, rootPID int) bool {
+	ppid, ok := managedBrowserParentPID(pid)
+	if !ok {
+		// Without a cheap parent lookup keep the previous behaviour; the full
+		// descendant scan still runs on its own schedule.
+		return true
+	}
+	return ppid == rootPID
 }
 
 func nextManagedBrowserDiscoveryBackoff(current time.Duration) time.Duration {

@@ -1129,3 +1129,98 @@ func TestRuntimeMCPCancelledPermissionCallWithdrawsBridgeRequest(t *testing.T) {
 		t.Fatalf("cancelled call produced a response: %s, %v", pong.ID, err)
 	}
 }
+
+func TestRuntimeMCPRestartBrowserClosesOwnBrowserAndNamesForeignHolder(t *testing.T) {
+	projectPath := t.TempDir()
+	dataDir := t.TempDir()
+	const sessionKey = "managed-browser-session"
+	paths, err := browserctl.ManagedPlaywrightPathsFor(dataDir, "claude_code", projectPath, sessionKey, "profile-key", browserctl.ManagedLaunchModeBackground)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := browserctl.WriteManagedPlaywrightState(paths, browserctl.ManagedPlaywrightState{
+		SessionKey:  sessionKey,
+		ProfileKey:  paths.ProfileKey,
+		Provider:    "claude_code",
+		ProjectPath: projectPath,
+		LaunchMode:  browserctl.ManagedLaunchModeBackground,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	original := restartManagedPlaywrightSessionBrowser
+	t.Cleanup(func() { restartManagedPlaywrightSessionBrowser = original })
+
+	run := func() map[string]any {
+		t.Helper()
+		input := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"restart_browser","arguments":{}}}`)
+		var output bytes.Buffer
+		if err := Run(context.Background(), Options{
+			ProjectPath:       projectPath,
+			Provider:          "claude_code",
+			DataDir:           dataDir,
+			BrowserSessionKey: sessionKey,
+			Input:             input,
+			Output:            &output,
+		}); err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+		responses := decodeResponses(t, output.String())
+		if len(responses) != 1 {
+			t.Fatalf("responses = %s", output.String())
+		}
+		return decodeToolJSON(t, responses[0].Result)
+	}
+
+	restartManagedPlaywrightSessionBrowser = func(gotDataDir, gotKey string) (browserctl.ManagedBrowserRestart, error) {
+		if gotDataDir != dataDir || gotKey != sessionKey {
+			t.Fatalf("restart(%q, %q)", gotDataDir, gotKey)
+		}
+		return browserctl.ManagedBrowserRestart{
+			SessionKey: gotKey,
+			Terminated: []browserctl.ManagedBrowserTermination{{PID: 86114, Graceful: true, Reason: "restart requested by its session"}},
+		}, nil
+	}
+	payload := run()
+	if payload["success"] != true || !strings.Contains(fmt.Sprint(payload["message"]), "next Playwright call launches a fresh browser") {
+		t.Fatalf("restart payload = %#v", payload)
+	}
+	closed, _ := payload["closed_browsers"].([]any)
+	if len(closed) != 1 || closed[0].(map[string]any)["pid"] != float64(86114) {
+		t.Fatalf("closed browsers = %#v", payload["closed_browsers"])
+	}
+
+	restartManagedPlaywrightSessionBrowser = func(_, key string) (browserctl.ManagedBrowserRestart, error) {
+		return browserctl.ManagedBrowserRestart{
+			SessionKey: key,
+			HeldBy:     &browserctl.ManagedBrowserInstance{PID: 398, SessionKey: "other-session", ProjectPath: projectPath},
+		}, nil
+	}
+	payload = run()
+	holder, _ := payload["held_by"].(map[string]any)
+	if payload["success"] != false || holder["session_key"] != "other-session" || !strings.Contains(fmt.Sprint(payload["error"]), "/browsers") {
+		t.Fatalf("held payload = %#v", payload)
+	}
+}
+
+func TestRuntimeMCPRestartBrowserRequiresManagedBrowserState(t *testing.T) {
+	input := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}` + "\n" + `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"restart_browser","arguments":{}}}`)
+	var output bytes.Buffer
+	if err := Run(context.Background(), Options{
+		ProjectPath: t.TempDir(),
+		Provider:    "codex",
+		DataDir:     t.TempDir(),
+		SessionKey:  "no-browser-yet",
+		Input:       input,
+		Output:      &output,
+	}); err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	responses := decodeResponses(t, output.String())
+	if len(responses) != 2 || !strings.Contains(string(responses[0].Result), `"restart_browser"`) {
+		t.Fatalf("tools/list does not advertise restart_browser: %s", output.String())
+	}
+	payload := decodeToolJSON(t, responses[1].Result)
+	if payload["success"] != false || !strings.Contains(fmt.Sprint(payload["error"]), "nothing to restart") {
+		t.Fatalf("restart without state = %#v", payload)
+	}
+}

@@ -44,7 +44,7 @@ func (m Model) dashboardMouseBlocked() bool {
 		m.settingsLCAgentProviderVisible || m.settingsBrowserPickerVisible ||
 		m.settingsLCAgentSearchPickerVisible || m.settingsChoicePicker != nil ||
 		m.ignoredPickerVisible || m.errorLogVisible || m.mobileDialogOpen ||
-		m.cpuRemediationEditor != nil || m.cpuDialog != nil || m.portsDialog != nil ||
+		m.cpuRemediationEditor != nil || m.cpuDialog != nil || m.portsDialog != nil || m.browsersDialog != nil ||
 		m.processDialog != nil || m.skillsDialog != nil || m.suspendedTurnDialog != nil ||
 		m.cloneProjectDialog != nil || m.newProjectDialog != nil || m.newTaskDialog != nil ||
 		m.mergeConflictResolverProviderDialog != nil || m.runCommandDialog != nil ||

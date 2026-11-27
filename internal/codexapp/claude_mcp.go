@@ -96,7 +96,9 @@ func buildClaudeMCPOptions(req LaunchRequest) (claudeMCPOptions, error) {
 	}
 
 	if playwrightEnabled && runtimeEnabled {
-		allowedTools = append(allowedTools, claudeRuntimeMCPBrowserAttentionTool)
+		// Restarting its own browser is the session's only recovery from a
+		// stuck profile; killing processes through a shell is denied.
+		allowedTools = append(allowedTools, claudeRuntimeMCPBrowserAttentionTool, claudeRuntimeMCPRestartBrowserTool)
 		promptParts = append(promptParts, strings.TrimSpace(managedBrowserTurnContextText))
 	}
 

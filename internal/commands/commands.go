@@ -50,6 +50,7 @@ const (
 	KindMobile          Kind = "mobile"
 	KindCPU             Kind = "cpu"
 	KindPorts           Kind = "ports"
+	KindBrowsers        Kind = "browsers"
 	KindStop            Kind = "stop"
 	KindDiff            Kind = "diff"
 	KindCommit          Kind = "commit"
@@ -205,6 +206,7 @@ var specs = []Spec{
 	{Name: "mobile", Usage: "/mobile", Summary: "Open mobile status, phone URL, pairing, and setup"},
 	{Name: "cpu", Usage: "/cpu", Summary: "Inspect top CPU processes"},
 	{Name: "ports", Usage: "/ports", Summary: "Inspect project-local TCP listeners"},
+	{Name: "browsers", Usage: "/browsers", Summary: "List running managed browsers and close stray ones"},
 	{Name: "stop", Usage: "/stop", Summary: "Stop the selected project's managed runtime"},
 	{Name: "diff", Usage: "/diff", Summary: "Open a full-screen diff for the selected project"},
 	{Name: "commit", Usage: "/commit [message]", Summary: "Preview a commit; Alt+Enter also pushes when available"},
@@ -678,6 +680,11 @@ func Parse(input string) (Invocation, error) {
 			return Invocation{}, fmt.Errorf("usage: /ports")
 		}
 		return Invocation{Kind: KindPorts, Canonical: "/ports"}, nil
+	case "browsers":
+		if rawArgs != "" {
+			return Invocation{}, fmt.Errorf("usage: /browsers")
+		}
+		return Invocation{Kind: KindBrowsers, Canonical: "/browsers"}, nil
 	case "stop":
 		if rawArgs != "" {
 			return Invocation{}, fmt.Errorf("usage: /stop")

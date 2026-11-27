@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"lcroom/internal/browserctl"
 	"lcroom/internal/codexapp"
 	"lcroom/internal/projectrun"
 
@@ -18,7 +19,11 @@ type gracefulQuitFinishedMsg struct {
 	err      error
 }
 
-const gracefulQuitRuntimeTimeout = 30 * time.Second
+const (
+	gracefulQuitRuntimeTimeout     = 30 * time.Second
+	gracefulQuitBrowserReapTimeout = 8 * time.Second
+	gracefulQuitBrowserReapSettle  = 300 * time.Millisecond
+)
 
 func (m Model) beginGracefulQuit() (tea.Model, tea.Cmd) {
 	if m.gracefulQuitInFlight {
@@ -33,10 +38,21 @@ func (m Model) beginGracefulQuit() (tea.Model, tea.Cmd) {
 	manager := m.codexManager
 	runtimeManager := m.runtimeManager
 	dataDir := m.appDataDir()
-	return m, gracefulQuitCmd(manager, runtimeManager, dataDir)
+	return m, gracefulQuitCmd(manager, runtimeManager, dataDir, m.liveSessionsMayOwnManagedBrowsers())
 }
 
-func gracefulQuitCmd(manager *codexapp.Manager, runtimeManager *projectrun.Manager, dataDir string) tea.Cmd {
+// liveSessionsMayOwnManagedBrowsers uses cached snapshots only: any open
+// session with a managed browser key may leave a browser to close on quit.
+func (m Model) liveSessionsMayOwnManagedBrowsers() bool {
+	for _, snapshot := range m.liveCodexSnapshots() {
+		if strings.TrimSpace(snapshot.ManagedBrowserSessionKey) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func gracefulQuitCmd(manager *codexapp.Manager, runtimeManager *projectrun.Manager, dataDir string, waitForBrowsers bool) tea.Cmd {
 	return func() tea.Msg {
 		captured := 0
 		if manager != nil {
@@ -45,6 +61,11 @@ func gracefulQuitCmd(manager *codexapp.Manager, runtimeManager *projectrun.Manag
 				return gracefulQuitFinishedMsg{captured: len(intents), err: fmt.Errorf("close embedded sessions: %w", err)}
 			}
 			captured = len(intents)
+			// Closing sessions kills their process groups; give the background
+			// reapers a moment to close the browsers those sessions owned.
+			if waitForBrowsers {
+				browserctl.WaitForManagedBrowserReaps(gracefulQuitBrowserReapSettle, gracefulQuitBrowserReapTimeout)
+			}
 		}
 		if runtimeManager != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), gracefulQuitRuntimeTimeout)

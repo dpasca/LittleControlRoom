@@ -137,14 +137,15 @@ func (s *PlaywrightBrowserSession) Close() error {
 		go func() { done <- cmd.Wait() }()
 		select {
 		case <-done:
-			s.markWorkerStopped()
-			return nil
 		case <-time.After(2 * time.Second):
 			_ = cmd.Process.Kill()
 			<-done
-			s.markWorkerStopped()
-			return nil
 		}
+		// A killed or crashed server cannot close its browser; do not leave
+		// that browser holding the profile for the next session.
+		_, _ = ReleaseOrphanedManagedBrowserProfile(s.paths.ProfileDir)
+		s.markWorkerStopped()
+		return nil
 	}
 	s.markWorkerStopped()
 	return nil

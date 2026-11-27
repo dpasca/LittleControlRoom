@@ -654,6 +654,7 @@ func (s *appServerSession) waitForExit(captured *sync.WaitGroup) {
 		return
 	}
 	err := s.cmd.Wait()
+	reapManagedBrowserAfterProviderExit(s.dataDir, s.managedBrowserSessionKey, s.cmd)
 	// Publish the exit only once the captured output is in. An app-server that
 	// dies during startup writes its reason to stderr as it goes, and that
 	// diagnosis has to reach the transcript before the exit notice does.

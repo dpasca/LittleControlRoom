@@ -3,6 +3,7 @@ package codexapp
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"strconv"
@@ -26,6 +27,28 @@ func providerSupportsManagedPlaywright(provider Provider) bool {
 	default:
 		return false
 	}
+}
+
+var managedBrowserSessionReaper = browserctl.ReapManagedPlaywrightSessionAsync
+
+// reapManagedBrowserAfterProviderExit ties a managed browser's lifetime to its
+// embedded session. Playwright launches Chromium in its own process group, so
+// killing the provider's group (close, restart, replacement, idle shutdown)
+// leaves the browser running with nobody able to drive it. Once the provider
+// group is gone, close the session profile's browser if its owner went with it.
+func reapManagedBrowserAfterProviderExit(dataDir, sessionKey string, cmd *exec.Cmd) {
+	sessionKey = strings.TrimSpace(sessionKey)
+	if sessionKey == "" || cmd == nil || cmd.Process == nil || managedBrowserSessionReaper == nil {
+		return
+	}
+	managedBrowserSessionReaper(browserctl.EffectiveDataDir(dataDir), sessionKey, providerProcessGroupID(cmd), func(release browserctl.ManagedProfileRelease, err error) {
+		for _, termination := range release.Terminated {
+			log.Printf("codexapp: closed managed browser pid=%d session=%s graceful=%t reason=%q", termination.PID, sessionKey, termination.Graceful, termination.Reason)
+		}
+		if err != nil {
+			log.Printf("WARN codexapp: release managed browser for session %s: %v", sessionKey, err)
+		}
+	})
 }
 
 func providerSupportsRuntimeMCP(provider Provider) bool {
