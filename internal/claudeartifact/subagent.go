@@ -1,12 +1,13 @@
 package claudeartifact
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"lcroom/internal/linescan"
 )
 
 // SubagentSessionID gives a delegated transcript its own identity. Claude writes
@@ -62,8 +63,7 @@ func subagentTranscriptMatches(path, projectPath, parentID, agentID string) bool
 		return false
 	}
 	defer file.Close()
-	sc := bufio.NewScanner(file)
-	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	sc := linescan.New(file)
 	for sc.Scan() {
 		var entry struct {
 			CWD         string `json:"cwd"`

@@ -1,7 +1,6 @@
 package store
 
 import (
-	"bufio"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -14,29 +13,28 @@ import (
 	"time"
 	"unicode"
 
+	"lcroom/internal/linescan"
 	"lcroom/internal/model"
 	"lcroom/internal/opencodesqlite"
 )
 
 const (
-	contextSearchDefaultLimit            = 8
-	contextSearchMaxLimit                = 24
-	contextSearchMaxTerms                = 10
-	contextSearchSessionCandidateLimit   = 120
-	contextSearchCachedSessionDocLimit   = 1000
-	contextSearchJSONLTailBytes          = 2 * 1024 * 1024
-	contextSearchMaxSessionTextBytes     = 64 * 1024
-	contextSearchMaxTranscriptItemRunes  = 1200
-	contextSearchMaxProjectDocItemRunes  = 1000
-	contextSearchOpenCodeRecentMsgLimit  = 120
-	contextSessionSampleDefaultLimit     = 2
-	contextSessionSampleMaxLimit         = 4
-	contextSessionSampleMaxLines         = 12
-	contextSessionSampleMaxRunes         = 2400
-	contextSessionExcerptDefaultChars    = 6000
-	contextSessionExcerptMaxChars        = 12000
-	contextSearchScannerInitialBuf       = 64 * 1024
-	contextSearchScannerMaxTokenCapacity = 16 * 1024 * 1024
+	contextSearchDefaultLimit           = 8
+	contextSearchMaxLimit               = 24
+	contextSearchMaxTerms               = 10
+	contextSearchSessionCandidateLimit  = 120
+	contextSearchCachedSessionDocLimit  = 1000
+	contextSearchJSONLTailBytes         = 2 * 1024 * 1024
+	contextSearchMaxSessionTextBytes    = 64 * 1024
+	contextSearchMaxTranscriptItemRunes = 1200
+	contextSearchMaxProjectDocItemRunes = 1000
+	contextSearchOpenCodeRecentMsgLimit = 120
+	contextSessionSampleDefaultLimit    = 2
+	contextSessionSampleMaxLimit        = 4
+	contextSessionSampleMaxLines        = 12
+	contextSessionSampleMaxRunes        = 2400
+	contextSessionExcerptDefaultChars   = 6000
+	contextSessionExcerptMaxChars       = 12000
 )
 
 type contextSearchDoc struct {
@@ -925,8 +923,7 @@ func contextJSONLTranscriptItems(ctx context.Context, path string, extract func(
 		}
 	}
 
-	scanner := bufio.NewScanner(file)
-	scanner.Buffer(make([]byte, 0, contextSearchScannerInitialBuf), contextSearchScannerMaxTokenCapacity)
+	scanner := linescan.New(file)
 	items := []contextTranscriptItem{}
 	lastLine := ""
 	for scanner.Scan() {
@@ -1084,8 +1081,7 @@ func compactContextJSONLTranscript(ctx context.Context, path string, extract fun
 		}
 	}
 
-	scanner := bufio.NewScanner(file)
-	scanner.Buffer(make([]byte, 0, contextSearchScannerInitialBuf), contextSearchScannerMaxTokenCapacity)
+	scanner := linescan.New(file)
 	lines := []string{}
 	totalBytes := 0
 	lastLine := ""

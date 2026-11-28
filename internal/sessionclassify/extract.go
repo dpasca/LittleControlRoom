@@ -1,7 +1,6 @@
 package sessionclassify
 
 import (
-	"bufio"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -15,6 +14,7 @@ import (
 	"unicode"
 
 	"lcroom/internal/claudeartifact"
+	"lcroom/internal/linescan"
 	"lcroom/internal/model"
 	"lcroom/internal/opencodesqlite"
 	"lcroom/internal/pasteplaceholder"
@@ -433,10 +433,8 @@ func readTailLines(path string, maxBytes int64) ([]string, error) {
 	return lines, nil
 }
 
-func newSessionScanner(r io.Reader) *bufio.Scanner {
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	return scanner
+func newSessionScanner(r io.Reader) *linescan.Scanner {
+	return linescan.New(r)
 }
 
 func extractCodexTranscriptItem(line string) (TranscriptItem, bool) {

@@ -1,7 +1,6 @@
 package codexapp
 
 import (
-	"bufio"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -23,6 +22,7 @@ import (
 	"lcroom/internal/claudecli"
 	"lcroom/internal/claudestyle"
 	"lcroom/internal/codexcli"
+	"lcroom/internal/linescan"
 )
 
 const (
@@ -2086,17 +2086,26 @@ func claudeTranscriptHasSystemNotice(entries []TranscriptEntry, notice string) b
 }
 
 func (s *claudeCodeSession) readClaudeStdout(r io.Reader) error {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	for sc.Scan() {
+	sc := linescan.New(r)
+	skipped := 0
+	for {
+		more := sc.Scan()
+		if sc.Skipped() > skipped {
+			skipped = sc.Skipped()
+			s.mu.Lock()
+			s.appendSystemErrorLocked(fmt.Sprintf("Skipped a Claude Code output record larger than %d MiB.", linescan.MaxRecordBytes>>20))
+			s.mu.Unlock()
+			s.notifyAsync()
+		}
+		if !more {
+			return sc.Err()
+		}
 		s.handleClaudeStdoutLine(sc.Text())
 	}
-	return sc.Err()
 }
 
 func (s *claudeCodeSession) readClaudeStderr(r io.Reader) error {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	sc := linescan.New(r)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" {
@@ -3120,8 +3129,7 @@ func (s *claudeCodeSession) loadTranscriptLocked() error {
 		return nil
 	}
 
-	sc := bufio.NewScanner(file)
-	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	sc := linescan.New(file)
 
 	var entries []TranscriptEntry
 	toolCalls := make(map[string]claudeToolCall)

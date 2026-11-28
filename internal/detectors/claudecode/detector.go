@@ -1,7 +1,6 @@
 package claudecode
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"lcroom/internal/claudeartifact"
+	"lcroom/internal/linescan"
 	"lcroom/internal/model"
 	"lcroom/internal/scanner"
 )
@@ -408,8 +408,7 @@ func parseSessionFileContext(ctx context.Context, path string, modTime, auxActiv
 	}
 	defer file.Close()
 
-	sc := bufio.NewScanner(file)
-	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	sc := linescan.New(file)
 
 	turnTracker := claudeartifact.TurnTracker{}
 	var conversationTracker claudeartifact.ConversationTracker
@@ -681,8 +680,7 @@ func ReadTranscript(path string) (entries []model.ClaudeCodeTranscriptEntry, err
 }
 
 func readTranscriptFrom(r io.Reader) ([]model.ClaudeCodeTranscriptEntry, error) {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	sc := linescan.New(r)
 
 	var entries []model.ClaudeCodeTranscriptEntry
 	var conversationTracker claudeartifact.ConversationTracker

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"lcroom/internal/claudeartifact"
+	"lcroom/internal/linescan"
 )
 
 // Claude cleanup only owns transcripts and the exact per-session subagents and
@@ -82,7 +83,9 @@ func readClaudeCleanupFile(ctx context.Context, root *os.Root, path string, insp
 
 func readClaudeCleanupTranscript(ctx context.Context, reader io.Reader, parentID, agentID string, tree *claudeCleanupTree) error {
 	sc := bufio.NewScanner(reader)
-	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	// Stay strict here: a skipped record could hide a pin or foreign identity,
+	// so an unreadable one must leave the session uncertain and retained.
+	sc.Buffer(make([]byte, 64*1024), linescan.MaxRecordBytes)
 	identity := false
 	for sc.Scan() {
 		if err := ctx.Err(); err != nil {
