@@ -51,9 +51,12 @@ func TestControlPickerChoiceReachesMailboxAndLaunch(t *testing.T) {
 		return &fakeCodexSession{projectPath: req.ProjectPath, snapshot: codexapp.Snapshot{Provider: req.Provider, ThreadID: "new-thread", Started: true}}, nil
 	})
 	m := Model{svc: newControlTestService(t), codexManager: manager, allProjects: []model.ProjectSummary{{Path: projectPath, Name: "repo", PresentOnDisk: true}}, embeddedModelPrefs: map[codexapp.Provider]embeddedModelPreference{codexapp.ProviderCodex: {Model: "wrong-default", Reasoning: "low"}}}
-	inv := controlInvocationForTest(t, control.EngineerSendPromptInput{EngineerModelSelection: control.EngineerModelSelection{SelectModel: true}, ProjectPath: projectPath, Provider: control.ProviderCodex, SessionMode: control.SessionModeNew, Prompt: "work"})
-	outcome := m.executeControlInvocationWithOutcome(inv)
-	m = outcome.model
+	inv := controlInvocationForTest(t, control.EngineerSendPromptInput{ProjectPath: projectPath, Provider: control.ProviderAuto, SessionMode: control.SessionModeNew, Prompt: "work"})
+	updated, load := m.executeBossControlInvocation(bossui.ControlInvocationConfirmedMsg{Invocation: inv, ChooseModel: true})
+	m = normalizeUpdateModel(updated)
+	if load == nil || m.codexModelPicker == nil || m.codexModelPicker.Provider != codexapp.ProviderCodex {
+		t.Fatalf("handoff did not resolve Auto and open the Codex picker: %#v", m.codexModelPicker)
+	}
 	option := codexapp.ModelOption{ID: "exact-id", Model: "exact-id", SupportedReasoningEfforts: []codexapp.ReasoningEffortOption{{ReasoningEffort: "medium"}}}
 	m.openLoadedCodexModelPicker([]codexapp.ModelOption{option})
 	if m.codexModelPicker.ControlInvocation == nil {

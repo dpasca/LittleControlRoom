@@ -21,6 +21,7 @@ type ControlProposal struct {
 type ControlInvocationConfirmedMsg struct {
 	Invocation        control.Invocation
 	OperationRecorded bool
+	ChooseModel       bool
 }
 
 type ControlInvocationCanceledMsg struct {
@@ -886,7 +887,11 @@ func (m Model) updateControlConfirmation(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.controlScrollOffset = maxInt(0, minInt(m.controlScrollOffset, maxScroll))
 		return m, nil
-	case "enter":
+	case "enter", "m":
+		chooseModel := msg.String() == "m"
+		if chooseModel && !canChooseEngineerHandoffModel(m.pendingControl.Invocation) {
+			return m, nil
+		}
 		if !m.embedded {
 			m.status = "Control actions need the main TUI host"
 			return m, nil
@@ -894,8 +899,11 @@ func (m Model) updateControlConfirmation(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		inv := copyControlInvocation(m.pendingControl.Invocation)
 		m.pendingControl = nil
 		m.status = ControlProposalSubmittingStatus(inv)
+		if chooseModel {
+			m.status = "Choose the model for this engineer handoff"
+		}
 		return m, func() tea.Msg {
-			return ControlInvocationConfirmedMsg{Invocation: inv}
+			return ControlInvocationConfirmedMsg{Invocation: inv, ChooseModel: chooseModel}
 		}
 	case "esc", "ctrl+c":
 		inv := copyControlInvocation(m.pendingControl.Invocation)

@@ -2237,6 +2237,9 @@ func (m *Model) handoffVisibleCodexSessionToSelectionCmd(
 		if req.Provider.Normalized() == codexapp.ProviderLCAgent {
 			req.LCAgentRoutePreset = ""
 			req.LCAgentProvider = strings.TrimSpace(modelOption.ModelProvider)
+			if req.PendingModel == "" {
+				req = m.applyEmbeddedModelPreference(req)
+			}
 		}
 	}
 	if req.Provider.Normalized() == codexapp.ProviderCodex && req.Preset == "" {

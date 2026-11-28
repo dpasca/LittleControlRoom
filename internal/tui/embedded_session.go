@@ -402,6 +402,8 @@ func (m Model) applyCodexModelListMsg(msg codexModelListMsg) (tea.Model, tea.Cmd
 	result := msg.statusSummary()
 	if msg.target.prelaunch() {
 		stale := m.codexModelPicker == nil ||
+			!m.codexModelPicker.Loading ||
+			(msg.perfOpID != 0 && m.codexModelPicker.ListOpID != msg.perfOpID) ||
 			m.codexModelPicker.Target != msg.target ||
 			m.codexModelPicker.Provider.Normalized() != msg.provider.Normalized()
 		if stale {

@@ -13,6 +13,7 @@ type codexHandoffDialogState struct {
 	Source   codexapp.Snapshot
 	Note     string
 	Provider codexapp.Provider
+	Direct   bool
 }
 
 func (m *Model) openCodexHandoffDialog(source codexapp.Snapshot, note string) {
@@ -153,7 +154,7 @@ func (m Model) renderCodexHandoffOverlay(body string, bodyW, bodyH int) string {
 	}
 	lines = append(lines, "", detailSectionStyle.Render("Agent"))
 	for _, option := range embeddedLaunchProviderOptions() {
-		label := m.todoCopyProviderButtonLabel(dialog.Source.ProjectPath, option, settings)
+		label := m.todoCopyProviderButtonLabel("", option, settings)
 		lines = append(lines, fitStyledWidth(renderDialogButton(label, provider == option), panelInnerW))
 	}
 	if statusLine := m.todoCopyProviderStatusLine(provider, settings); statusLine != "" {

@@ -1872,6 +1872,63 @@ func TestSettingsSavePreservesEmbeddedModelPreferences(t *testing.T) {
 	}
 }
 
+func TestSettingsLaunchModelPickerSavesOrClearsCodexDefault(t *testing.T) {
+	cfg := config.Default()
+	cfg.ConfigPath = filepath.Join(t.TempDir(), "config.toml")
+	cfg.EmbeddedCodexModel = "old-model"
+	cfg.EmbeddedCodexReasoning = "low"
+	m := New(context.Background(), service.New(cfg, nil, events.NewBus(), nil))
+	models := []codexapp.ModelOption{
+		providerDefaultModelOption(codexapp.ProviderCodex),
+		{ID: "old-model", Model: "old-model", SupportedReasoningEfforts: []codexapp.ReasoningEffortOption{{ReasoningEffort: "low"}}},
+		{ID: "new-model", Model: "new-model", SupportedReasoningEfforts: []codexapp.ReasoningEffortOption{{ReasoningEffort: "high"}}},
+	}
+	for _, step := range []struct {
+		filter string
+		keys   []tea.KeyType
+		model  string
+		effort string
+	}{
+		{"new-model", []tea.KeyType{tea.KeyTab, tea.KeyEnter, tea.KeyEnter}, "new-model", "high"},
+		{"", []tea.KeyType{tea.KeyTab, tea.KeyUp, tea.KeyUp, tea.KeyEnter}, "", ""},
+	} {
+		m.openSettingsMode()
+		m.settingsSectionMenu = false
+		m.settingsSectionSelected = settingsSectionIndexByID(settingsSectionAI)
+		m.settingsSelected = settingsFieldEmbeddedCodexModel
+		updated, load := m.updateSettingsMode(tea.KeyMsg{Type: tea.KeyEnter})
+		m = normalizeUpdateModel(updated)
+		if load == nil || m.codexModelPicker == nil || m.codexModelPicker.Target != codexModelPickerTargetSettings {
+			t.Fatal("Codex launch model setting did not open its picker")
+		}
+		updated, _ = m.Update(codexModelListMsg{target: codexModelPickerTargetSettings, provider: codexapp.ProviderCodex, models: models})
+		m = normalizeUpdateModel(updated)
+		if step.filter != "" {
+			updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(step.filter), Paste: true})
+			m = normalizeUpdateModel(updated)
+		}
+		for _, key := range step.keys {
+			updated, _ = m.Update(tea.KeyMsg{Type: key})
+			m = normalizeUpdateModel(updated)
+		}
+		updated, save := m.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+		m = normalizeUpdateModel(updated)
+		if save == nil || !m.settingsSaving {
+			t.Fatalf("expected settings save, status = %q", m.status)
+		}
+		saved := save().(settingsSavedMsg)
+		if saved.err != nil || saved.settings.EmbeddedCodexModel != step.model || saved.settings.EmbeddedCodexReasoning != step.effort {
+			t.Fatalf("saved Codex launch preference = %q/%q, error %v", saved.settings.EmbeddedCodexModel, saved.settings.EmbeddedCodexReasoning, saved.err)
+		}
+		updated, _ = m.Update(saved)
+		m = normalizeUpdateModel(updated)
+		request := m.applyEmbeddedModelPreference(codexapp.LaunchRequest{Provider: codexapp.ProviderCodex})
+		if request.PendingModel != step.model || request.PendingReasoning != step.effort {
+			t.Fatalf("fresh Codex launch preference = %q/%q", request.PendingModel, request.PendingReasoning)
+		}
+	}
+}
+
 func TestCodexActionMsgPersistsEmbeddedModelPreferencesToConfig(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

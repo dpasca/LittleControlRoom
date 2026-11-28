@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"lcroom/internal/codexapp"
 	"lcroom/internal/control"
@@ -31,13 +32,14 @@ const (
 	codexModelPickerTargetControl          codexModelPickerTarget = "control"
 	codexModelPickerTargetLeader           codexModelPickerTarget = ""
 	codexModelPickerTargetHandoff          codexModelPickerTarget = "handoff"
+	codexModelPickerTargetSettings         codexModelPickerTarget = "settings"
 	codexModelPickerTargetNewTask          codexModelPickerTarget = "new_task"
 	codexModelPickerTargetWorktreeRecovery codexModelPickerTarget = "worktree_recovery"
 )
 
 func (target codexModelPickerTarget) prelaunch() bool {
 	return target == codexModelPickerTargetControl || target == codexModelPickerTargetHandoff ||
-		target == codexModelPickerTargetNewTask ||
+		target == codexModelPickerTargetSettings || target == codexModelPickerTargetNewTask ||
 		target == codexModelPickerTargetWorktreeRecovery
 }
 
@@ -56,6 +58,7 @@ type codexModelPickerState struct {
 	Target                codexModelPickerTarget
 	Provider              codexapp.Provider
 	Loading               bool
+	ListOpID              int64
 }
 
 func (m Model) codexModelPickerVisible() bool {
@@ -110,18 +113,24 @@ func (m *Model) openPrelaunchCodexModelPickerCmd(provider codexapp.Provider, tar
 		provider = codexapp.ProviderCodex
 	}
 	perfOpID := m.beginAILatencyOp("Model list", "", provider.Label())
+	if state := m.codexModelPicker; state != nil {
+		state.ListOpID = perfOpID
+	}
+	model := *m
 	return func() tea.Msg {
 		startedAt := time.Now()
-		ctx := m.ctx
+		ctx := model.ctx
 		if ctx == nil {
 			ctx = context.Background()
 		}
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
-		models, err := m.prelaunchEmbeddedModelOptions(ctx, provider)
+		models, err := model.prelaunchEmbeddedModelOptions(ctx, provider, true)
 		if provider == codexapp.ProviderClaudeCode {
 			models = claudePrelaunchModelOptions(models)
+		} else if target == codexModelPickerTargetHandoff || target == codexModelPickerTargetSettings {
+			models = mergePrelaunchModelOptions([]codexapp.ModelOption{providerDefaultModelOption(provider)}, models)
 		}
 		return codexModelListMsg{
 			target:       target,
@@ -134,7 +143,7 @@ func (m *Model) openPrelaunchCodexModelPickerCmd(provider codexapp.Provider, tar
 	}
 }
 
-func (m Model) prelaunchEmbeddedModelOptions(ctx context.Context, provider codexapp.Provider) ([]codexapp.ModelOption, error) {
+func (m Model) prelaunchEmbeddedModelOptions(ctx context.Context, provider codexapp.Provider, refreshCodexCatalog bool) ([]codexapp.ModelOption, error) {
 	provider = provider.Normalized()
 	if provider == "" {
 		provider = codexapp.ProviderCodex
@@ -145,13 +154,14 @@ func (m Model) prelaunchEmbeddedModelOptions(ctx context.Context, provider codex
 			m.saveEngineerCatalog(ctx, provider, models, engineerCatalogSource(provider))
 			return models, nil
 		}
-		if err == nil {
-			return models, nil
+	}
+	if provider == codexapp.ProviderCodex && refreshCodexCatalog {
+		listCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		listed, err := codexapp.CodexModelCatalog(listCtx, m.codexHome())
+		cancel()
+		if err == nil && len(listed) > 0 {
+			return mergePrelaunchModelOptions([]codexapp.ModelOption{providerDefaultModelOption(provider)}, listed), nil
 		}
-		if fallback := m.fallbackPrelaunchEmbeddedModelOptions(ctx, provider); len(fallback) > 0 {
-			return fallback, nil
-		}
-		return nil, err
 	}
 	if provider == codexapp.ProviderClaudeCode && m.codexManager != nil {
 		// The installed CLI knows what its aliases resolve to; prefer it over a
@@ -325,7 +335,7 @@ func providerDefaultModelOption(provider codexapp.Provider) codexapp.ModelOption
 	return codexapp.ModelOption{
 		ID:          "provider-default",
 		DisplayName: provider.Label() + " default",
-		Description: "Use the provider's configured default model for future launches.",
+		Description: "Use the provider's configured model and reasoning.",
 		IsDefault:   true,
 	}
 }
@@ -425,6 +435,8 @@ func (m Model) codexModelPickerTitleLabel() string {
 		switch state.Target {
 		case codexModelPickerTargetHandoff:
 			return "Handoff / " + provider.Label()
+		case codexModelPickerTargetSettings:
+			return provider.Label() + " Launch Default"
 		case codexModelPickerTargetNewTask:
 			return "New Task / " + provider.Label()
 		case codexModelPickerTargetWorktreeRecovery:
@@ -499,7 +511,11 @@ func (m *Model) openLoadedCodexModelPicker(models []codexapp.ModelOption) {
 	desiredModel := ""
 	desiredModelProvider := ""
 	desiredReasoning := ""
-	if state.Target.prelaunch() {
+	if state.Target == codexModelPickerTargetSettings {
+		_, effortField := settingsEmbeddedModelField(m.settingsSelected)
+		desiredModel = m.settingsFieldValue(m.settingsSelected)
+		desiredReasoning = m.settingsFieldValue(effortField)
+	} else if state.Target.prelaunch() {
 		if pref, ok := m.embeddedModelPreference(m.codexModelPickerProvider()); ok {
 			desiredModel = pref.Model
 			desiredModelProvider = pref.ModelProvider
@@ -729,6 +745,15 @@ func (m Model) updateCodexModelPickerMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if state.ControlInvocation != nil && (msg.String() == "esc" || (!state.Loading && len(state.Models) == 0)) {
 		return m.cancelControlModelPicker(errControlModelPickerCanceled)
 	}
+	if state.Target == codexModelPickerTargetHandoff && (msg.String() == "esc" || msg.String() == "ctrl+c") {
+		if m.codexHandoffDialog != nil && m.codexHandoffDialog.Direct {
+			m.codexHandoffDialog = nil
+			m.closeCodexModelPicker("Handoff canceled")
+		} else {
+			m.closeCodexModelPicker("Choose an agent for the handoff")
+		}
+		return m, nil
+	}
 
 	if state.Loading {
 		switch msg.String() {
@@ -872,7 +897,7 @@ func (m Model) updateCodexModelPickerFilterMode(msg tea.KeyMsg) (tea.Model, tea.
 			m.moveCodexModelPickerSelection(5)
 		}
 		return m, nil
-	case "down", "j", "home", "end":
+	case "down", "home", "end":
 		if !m.focusCodexModelPickerListFromFilter() {
 			return m, nil
 		}
@@ -891,13 +916,18 @@ func (m Model) updateCodexModelPickerFilterMode(msg tea.KeyMsg) (tea.Model, tea.
 		return m, nil
 	case "backspace":
 		if len(state.FilterText) > 0 {
-			state.FilterText = state.FilterText[:len(state.FilterText)-1]
+			_, size := utf8.DecodeLastRuneInString(state.FilterText)
+			state.FilterText = state.FilterText[:len(state.FilterText)-size]
 			m.applyCodexModelPickerFilter()
 		}
 		return m, nil
+	case " ":
+		state.FilterText += " "
+		m.applyCodexModelPickerFilter()
+		return m, nil
 	default:
-		if len(msg.String()) == 1 {
-			state.FilterText += msg.String()
+		if msg.Type == tea.KeyRunes && !msg.Alt {
+			state.FilterText += string(msg.Runes)
 			m.applyCodexModelPickerFilter()
 			return m, nil
 		}
@@ -942,6 +972,11 @@ func (m *Model) focusCodexModelPickerListFromFilter() bool {
 	state := m.codexModelPicker
 	if state == nil {
 		return false
+	}
+	if (state.Target == codexModelPickerTargetHandoff || state.Target == codexModelPickerTargetSettings || state.Target == codexModelPickerTargetControl) && len(state.FilteredModels) > 0 {
+		state.Focus = codexModelPickerFocusModels
+		m.status = "Choosing embedded model"
+		return true
 	}
 	if len(state.RecentModels) > 0 {
 		state.Focus = codexModelPickerFocusRecent
@@ -1126,6 +1161,16 @@ func (m Model) applyCodexModelPickerSelection() (tea.Model, tea.Cmd) {
 			return m.applyControlModelPickerSelection(modelOption, effort)
 		case codexModelPickerTargetHandoff:
 			return m.applyCodexHandoffModelPickerSelection(modelOption, effort)
+		case codexModelPickerTargetSettings:
+			_, effortField := settingsEmbeddedModelField(m.settingsSelected)
+			if effortField < 0 || effortField >= len(m.settingsFields) {
+				m.closeCodexModelPicker("Launch model settings expired")
+				return m, nil
+			}
+			m.settingsFields[m.settingsSelected].input.SetValue(strings.TrimSpace(modelOption.Model))
+			m.settingsFields[effortField].input.SetValue(effort)
+			m.closeCodexModelPicker("Press ctrl+s to save the launch default")
+			return m, nil
 		case codexModelPickerTargetNewTask:
 			return m.applyNewTaskModelPickerSelection(modelOption, effort)
 		case codexModelPickerTargetWorktreeRecovery:
@@ -1318,13 +1363,13 @@ func (m Model) renderCodexModelPickerContent(width, maxHeight int) string {
 		return strings.Join(header, "\n")
 	}
 
-	if state != nil && state.Target.prelaunch() {
+	if state.Target.prelaunch() && state.Target != codexModelPickerTargetSettings {
 		current := m.embeddedModelLabelForProject("", m.codexModelPickerProvider())
 		if current != "" {
 			header = append(header, detailValueStyle.Render("Current preference: "+current))
 			header = append(header, "")
 		}
-	} else if snapshot, ok := m.currentCodexSnapshot(); ok {
+	} else if snapshot, ok := m.currentCodexSnapshot(); ok && state.Target != codexModelPickerTargetSettings {
 		current := codexapp.ModelDisplayName(embeddedProvider(snapshot), firstNonEmptyTrimmed(snapshot.PendingModel, snapshot.Model))
 		currentReasoning := firstNonEmptyTrimmed(snapshot.PendingReasoning, snapshot.ReasoningEffort)
 		currentLabel := "Current"

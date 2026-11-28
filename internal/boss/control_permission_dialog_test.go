@@ -60,7 +60,7 @@ func TestPermissionDetailsCanBeReadOnShortScreens(t *testing.T) {
 			t.Fatal("scrolling hid permission choices")
 		}
 	}
-	for _, want := range []string{"Current defaults", "worker", "Last prompt line"} {
+	for _, want := range []string{"Recipient's session model", "worker", "Last prompt line"} {
 		if !strings.Contains(readable, want) {
 			t.Fatalf("cannot review %q on a short screen", want)
 		}

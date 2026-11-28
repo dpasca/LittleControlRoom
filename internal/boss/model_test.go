@@ -2392,7 +2392,7 @@ func TestEmbeddedModelRendersControlConfirmationDialog(t *testing.T) {
 	if !strings.Contains(rendered, "Engineer Handoff") {
 		t.Fatalf("rendered view should show control confirmation dialog, got %q", rendered)
 	}
-	if !strings.Contains(rendered, "Routine handoff") || !strings.Contains(rendered, "Enter") || !strings.Contains(rendered, "Esc") {
+	if !strings.Contains(rendered, "Routine handoff") || !strings.Contains(rendered, "Enter") || !strings.Contains(rendered, "choose model") || !strings.Contains(rendered, "Esc") {
 		t.Fatalf("rendered dialog should show action framing and keys, got %q", rendered)
 	}
 	if !strings.Contains(rendered, "Please fix the failing tests.") {
@@ -2400,6 +2400,10 @@ func TestEmbeddedModelRendersControlConfirmationDialog(t *testing.T) {
 	}
 	if len(got.messages) != 0 {
 		t.Fatalf("control proposal preview should not be saved as normal chat, got %#v", got.messages)
+	}
+	_, cmd := got.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
+	if cmd == nil || !cmd().(ControlInvocationConfirmedMsg).ChooseModel {
+		t.Fatal("m should request model selection before sending the handoff")
 	}
 }
 

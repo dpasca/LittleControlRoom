@@ -305,23 +305,19 @@ func (m Model) updateCodexMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.status = "Reconnecting embedded " + label + " session..."
 				m.beginCodexPendingOpen(m.codexVisibleProject, embeddedProvider(snapshot))
 				return m, m.reconnectVisibleCodexSessionCmd()
-			case codexslash.KindHandoff:
+			case codexslash.KindHandoff, codexslash.KindLCAgentHandoff:
 				if reason := m.handoffBlockedReason(m.codexVisibleProject); reason != "" {
 					m.status = reason
 					m.openActionNoticeDialog("Handoff blocked", m.codexVisibleProject, reason, "Dismiss to return to the current session.", "")
 					return m, nil
 				}
 				m.openCodexHandoffDialog(snapshot, inv.HandoffNote)
-				return m, nil
-			case codexslash.KindLCAgentHandoff:
-				if reason := m.handoffBlockedReason(m.codexVisibleProject); reason != "" {
-					m.status = reason
-					m.openActionNoticeDialog("Handoff blocked", m.codexVisibleProject, reason, "Dismiss to return to the current session.", "")
-					return m, nil
+				if inv.Kind == codexslash.KindLCAgentHandoff {
+					m.codexHandoffDialog.Provider = codexapp.ProviderLCAgent
+					m.codexHandoffDialog.Direct = true
+					return m, m.openCodexHandoffModelPickerCmd()
 				}
-				m.status = "Saving a continuation brief and starting a fresh embedded LCAgent session..."
-				m.beginNewCodexPendingOpen(m.codexVisibleProject, codexapp.ProviderLCAgent)
-				return m, m.handoffVisibleCodexSessionToProviderCmd(snapshot, inv.HandoffNote, codexapp.ProviderLCAgent)
+				return m, nil
 			case codexslash.KindPause:
 				switch {
 				case snapshot.BusyExternal:

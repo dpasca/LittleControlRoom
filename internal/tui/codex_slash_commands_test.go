@@ -94,7 +94,7 @@ func TestVisibleCodexSlashLCAgentHandoffSuggestionRenders(t *testing.T) {
 	}
 
 	rendered := ansi.Strip(strings.Join(m.renderCodexSlashBlocks(100), "\n"))
-	if !strings.Contains(rendered, "/lcagent-handoff [note]") || !strings.Contains(rendered, "fresh LCAgent session") {
+	if !strings.Contains(rendered, "/lcagent-handoff [note]") || !strings.Contains(rendered, "Choose an LCAgent model") {
 		t.Fatalf("rendered LCAgent handoff suggestion = %q", rendered)
 	}
 }
@@ -1172,7 +1172,23 @@ func TestVisibleCodexSlashLCAgentHandoffSavesBriefAndSwitchesProvider(t *testing
 	updated, cmd := m.updateCodexMode(tea.KeyMsg{Type: tea.KeyEnter})
 	got := updated.(Model)
 	if cmd == nil {
-		t.Fatal("enter should run the host-side /lcagent-handoff command")
+		t.Fatal("enter should load the LCAgent model picker")
+	}
+	if got.codexPendingOpen != nil || source.snapshot.Closed || got.codexModelPicker == nil ||
+		got.codexModelPicker.Target != codexModelPickerTargetHandoff || got.codexModelPicker.Provider != codexapp.ProviderLCAgent {
+		t.Fatalf("expected model choice before replacing source: picker=%#v pending=%#v", got.codexModelPicker, got.codexPendingOpen)
+	}
+	updated, _ = got.Update(codexModelListMsg{target: codexModelPickerTargetHandoff, provider: codexapp.ProviderLCAgent, models: []codexapp.ModelOption{
+		providerDefaultModelOption(codexapp.ProviderLCAgent),
+		{ID: "chosen-model", Model: "chosen-model", DefaultReasoningEffort: "high"},
+	}})
+	got = normalizeUpdateModel(updated)
+	for _, key := range []tea.KeyType{tea.KeyTab, tea.KeyDown, tea.KeyEnter, tea.KeyEnter} {
+		updated, cmd = got.Update(tea.KeyMsg{Type: key})
+		got = normalizeUpdateModel(updated)
+	}
+	if cmd == nil {
+		t.Fatal("confirming model and reasoning should start the handoff")
 	}
 	if got.codexPendingOpen == nil || got.codexPendingOpen.provider != codexapp.ProviderLCAgent || !got.codexPendingOpen.newSession {
 		t.Fatalf("LCAgent handoff pending open = %#v, want fresh LCAgent", got.codexPendingOpen)
@@ -1198,6 +1214,9 @@ func TestVisibleCodexSlashLCAgentHandoffSavesBriefAndSwitchesProvider(t *testing
 	fresh := requests[1]
 	if fresh.Provider != codexapp.ProviderLCAgent || !fresh.ForceNew || fresh.ResumeID != "" {
 		t.Fatalf("LCAgent handoff launch = provider %q ForceNew=%t ResumeID=%q", fresh.Provider, fresh.ForceNew, fresh.ResumeID)
+	}
+	if fresh.PendingModel != "chosen-model" || fresh.PendingReasoning != "high" {
+		t.Fatalf("handoff launch model/reasoning = %q/%q, want chosen-model/high", fresh.PendingModel, fresh.PendingReasoning)
 	}
 	if !source.snapshot.Closed {
 		t.Fatal("source Codex session should close after the handoff brief is saved")

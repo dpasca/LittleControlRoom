@@ -31,6 +31,28 @@ func controlEngineerSelection(inv control.Invocation) (control.EngineerModelSele
 	return control.EngineerModelSelection{}, "", false
 }
 
+func (m Model) engineerHandoffModelPickerInvocation(inv control.Invocation) (control.Invocation, error) {
+	var input control.EngineerSendPromptInput
+	if inv.Capability != control.CapabilityEngineerSendPrompt || control.IsExternalOperationID(inv.RequestID) ||
+		json.Unmarshal(inv.Args, &input) != nil || input.Scheduled() || input.FollowCurrentSession || input.TargetSessionID != "" {
+		return inv, errors.New("this engineer handoff does not support a model change")
+	}
+	if input.Provider == control.ProviderAuto {
+		project, err := m.resolveControlProject(input)
+		if err != nil {
+			return inv, err
+		}
+		provider, err := m.resolveControlEngineerProvider(input.Provider, project)
+		if err != nil {
+			return inv, err
+		}
+		input.Provider = controlProviderFromCodexProvider(provider)
+	}
+	input.EngineerModelSelection = control.EngineerModelSelection{SelectModel: true}
+	inv.Args, _ = json.Marshal(input)
+	return control.ValidateInvocation(inv)
+}
+
 func engineerCatalog(provider codexapp.Provider, models []codexapp.ModelOption, source string) control.EngineerModelCatalog {
 	catalog := control.EngineerModelCatalog{Provider: controlProviderFromCodexProvider(provider), Source: source, ObservedAt: time.Now(), Models: []control.EngineerModel{}}
 	for _, option := range models {
@@ -98,7 +120,7 @@ func (m Model) validateControlEngineerModelCmd(inv control.Invocation, provider 
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		models, err := m.prelaunchEmbeddedModelOptions(ctx, provider)
+		models, err := m.prelaunchEmbeddedModelOptions(ctx, provider, false)
 		if err == nil {
 			err = engineerCatalog(provider, models, "prelaunch").Validate(selection)
 		}

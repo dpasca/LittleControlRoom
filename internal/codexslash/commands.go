@@ -77,13 +77,13 @@ var specs = []Spec{
 	{Name: "resume", Usage: "/resume [session-id]", Summary: "Resume a different embedded session for this project, or pick one when no session ID is given"},
 	{Name: "sessions", Usage: "/sessions [session-id]", Summary: "Pick from this project's saved embedded sessions"},
 	{Name: "session", Usage: "/session [session-id]", Summary: "Alias for /resume", Hidden: true},
-	{Name: "model", Usage: "/model", Summary: "Pick the embedded model and reasoning effort for this and future embedded sessions of the same tool, even after restarting LCR"},
+	{Name: "model", Usage: "/model", Summary: "Pick the model and reasoning for this session. Configure fresh-session defaults in Settings"},
 	{Name: "status", Usage: "/status", Summary: "Show embedded session config, limits, and token usage"},
 	{Name: "show-status", Usage: "/show-status", Summary: "Show embedded session config, limits, and token usage", Hidden: true},
 	{Name: "dev-show-status", Usage: "/dev-show-status", Summary: "Show embedded session config, limits, and token usage", Hidden: true},
 	{Name: "reconnect", Usage: "/reconnect", Summary: "Restart the embedded provider helper and reconnect to the current session"},
 	{Name: "handoff", Usage: "/handoff [note]", Summary: "Choose an agent, model, and reasoning effort, then continue from a host-generated continuation brief"},
-	{Name: "lcagent-handoff", Usage: "/lcagent-handoff [note]", Summary: "Save a host-generated continuation brief and continue in a fresh LCAgent session"},
+	{Name: "lcagent-handoff", Usage: "/lcagent-handoff [note]", Summary: "Choose an LCAgent model and reasoning effort for a fresh session with a host-generated continuation brief"},
 	{Name: "pause", Usage: "/pause", Summary: "Interrupt the active turn locally without sending another model request"},
 	{Name: "checkpoint", Usage: "/checkpoint [note]", Summary: "Interrupt Claude Code's active tools and request a progress and job-ownership report"},
 	{Name: "suspend", Usage: "/suspend", Summary: "Alias for /pause", Hidden: true},
@@ -245,7 +245,7 @@ func Suggestions(input string) []Suggestion {
 		return []Suggestion{{
 			Insert:  "/model",
 			Display: "/model",
-			Summary: "Open a local picker for the embedded model and reasoning effort used by this and future embedded sessions of the same tool, even after restarting LCR",
+			Summary: "Choose the model and reasoning for this embedded session",
 		}}
 	case "style", "output-style":
 		argPrefix := ""
@@ -286,7 +286,7 @@ func Suggestions(input string) []Suggestion {
 		return []Suggestion{{
 			Insert:  "/lcagent-handoff",
 			Display: "/lcagent-handoff [note]",
-			Summary: "Save a mechanical continuation brief locally, then continue in a fresh LCAgent session",
+			Summary: "Choose a model and reasoning effort, then continue in a fresh LCAgent session",
 		}}
 	case "pause", "suspend":
 		return []Suggestion{{

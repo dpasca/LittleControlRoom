@@ -92,6 +92,12 @@ const (
 	settingsFieldLCAgentUtilityReasoning
 	settingsFieldLCAgentVisionReasoning
 	settingsFieldClaudeAuth
+	settingsFieldEmbeddedCodexModel
+	settingsFieldEmbeddedClaudeModel
+	settingsFieldEmbeddedOpenCodeModel
+	settingsFieldEmbeddedCodexReasoning
+	settingsFieldEmbeddedClaudeReasoning
+	settingsFieldEmbeddedOpenCodeReasoning
 )
 
 type settingsSectionID string
@@ -228,6 +234,9 @@ func settingsSections() []settingsSection {
 			summary: "Shared provider defaults",
 			hint:    "A compact inventory of shared provider connections and global model display defaults. Use Getting Started for feature setup.",
 			fieldOrder: []int{
+				settingsFieldEmbeddedCodexModel,
+				settingsFieldEmbeddedClaudeModel,
+				settingsFieldEmbeddedOpenCodeModel,
 				settingsFieldClaudeAuth,
 				settingsFieldClaudePermissionMode,
 				settingsFieldCodexLaunchPreset,
@@ -427,7 +436,8 @@ func settingsBrowserAutomationOptionLabel(raw string, baseline browserctl.Policy
 }
 
 func settingsFieldUsesPicker(index int) bool {
-	return index == settingsFieldClaudeAuth ||
+	provider, _ := settingsEmbeddedModelField(index)
+	return provider != "" || index == settingsFieldClaudeAuth ||
 		index == settingsFieldAIBackend ||
 		index == settingsFieldBossChatBackend ||
 		index == settingsFieldLCAgentUtilityProvider ||
@@ -796,6 +806,10 @@ func (m Model) openSettingsPickerForField(fieldIndex int) (tea.Model, tea.Cmd) {
 	if fieldIndex >= 0 && fieldIndex < len(m.settingsFields) {
 		m.settingsSelected = fieldIndex
 	}
+	if provider, _ := settingsEmbeddedModelField(fieldIndex); provider != "" {
+		m.openCodexModelPickerLoadingForProvider(codexModelPickerTargetSettings, provider)
+		return m, m.openPrelaunchCodexModelPickerCmd(provider, codexModelPickerTargetSettings)
+	}
 	switch fieldIndex {
 	case settingsFieldClaudeAuth:
 		return m.openClaudeAuthDialog()
@@ -914,16 +928,14 @@ func (m Model) saveSettingsFromFields() (tea.Model, tea.Cmd) {
 	settings.ZaiAPIKey = strings.TrimSpace(m.settingsFieldValue(settingsFieldZaiAPIKey))
 	settings.ZaiModel = strings.TrimSpace(m.settingsFieldValue(settingsFieldZaiModel))
 	settings.ProjectReasoningEffort = strings.TrimSpace(m.settingsFieldValue(settingsFieldProjectReasoning))
-	// The output style is owned by /style, like the embedded model preferences
-	// below. ParseEditableSettings rebuilds the struct from screen fields, so
-	// a value this screen does not edit has to be carried over explicitly or
-	// saving any unrelated setting would silently clear it.
+	// The output style is owned by /style and has no settings field.
 	settings.EmbeddedClaudeOutputStyle = strings.TrimSpace(baseline.EmbeddedClaudeOutputStyle)
-	lcagentRoutePreset := settings.LCAgentRoutePreset
-	lcagentProvider := settings.LCAgentProvider
-	applyEmbeddedModelPreferencesToSettings(&settings, embeddedModelPreferencesFromSettings(baseline))
-	settings.LCAgentRoutePreset = lcagentRoutePreset
-	settings.LCAgentProvider = lcagentProvider
+	settings.EmbeddedCodexModel = m.settingsFieldValue(settingsFieldEmbeddedCodexModel)
+	settings.EmbeddedCodexReasoning = m.settingsFieldValue(settingsFieldEmbeddedCodexReasoning)
+	settings.EmbeddedClaudeModel = m.settingsFieldValue(settingsFieldEmbeddedClaudeModel)
+	settings.EmbeddedClaudeReasoning = m.settingsFieldValue(settingsFieldEmbeddedClaudeReasoning)
+	settings.EmbeddedOpenCodeModel = m.settingsFieldValue(settingsFieldEmbeddedOpenCodeModel)
+	settings.EmbeddedOpenCodeReasoning = m.settingsFieldValue(settingsFieldEmbeddedOpenCodeReasoning)
 	settings.EmbeddedLCAgentModel = strings.TrimSpace(m.settingsFieldValue(settingsFieldLCAgentModel))
 	settings.EmbeddedLCAgentReasoning = strings.TrimSpace(m.settingsFieldValue(settingsFieldLCAgentReasoning))
 	settings.BossHelmReasoning = strings.TrimSpace(m.settingsFieldValue(settingsFieldBossChatReasoning))
@@ -3647,7 +3659,13 @@ func (m Model) renderSettingsFieldRow(fieldIndex int, field settingsField, selec
 		case settingsFieldLCAgentWebSearchBackend:
 			row = labelStyle.Width(labelWidth).Render(label) + " " + m.renderSettingsLCAgentWebSearchValue(selected, inputWidth)
 		default:
-			if settingsFieldUsesChoicePicker(fieldIndex) {
+			if provider, effortField := settingsEmbeddedModelField(fieldIndex); provider != "" {
+				value := firstNonEmptyTrimmed(embeddedModelDisplayLabel(provider, field.input.Value(), ""), "Provider default")
+				if effort := m.settingsFieldValue(effortField); effort != "" {
+					value += " / " + effort
+				}
+				row = labelStyle.Width(labelWidth).Render(label) + " " + truncateText(value, inputWidth)
+			} else if settingsFieldUsesChoicePicker(fieldIndex) {
 				row = labelStyle.Width(labelWidth).Render(label) + " " + m.renderSettingsChoiceValue(fieldIndex, selected, inputWidth)
 			}
 		}
@@ -4328,6 +4346,27 @@ func newSettingsFields(settings config.EditableSettings) []settingsField {
 			0,
 			settingsSectionAI,
 		),
+		newSettingsField("Codex launch model", settingsEmbeddedModelHint, settings.EmbeddedCodexModel, 128, settingsSectionAI),
+		newSettingsField("Claude launch model", settingsEmbeddedModelHint, settings.EmbeddedClaudeModel, 128, settingsSectionAI),
+		newSettingsField("OpenCode launch model", settingsEmbeddedModelHint, settings.EmbeddedOpenCodeModel, 128, settingsSectionAI),
+		newSettingsField("Codex launch reasoning", "", settings.EmbeddedCodexReasoning, 32, settingsSectionAI),
+		newSettingsField("Claude launch reasoning", "", settings.EmbeddedClaudeReasoning, 32, settingsSectionAI),
+		newSettingsField("OpenCode launch reasoning", "", settings.EmbeddedOpenCodeReasoning, 32, settingsSectionAI),
+	}
+}
+
+const settingsEmbeddedModelHint = "Press Enter to choose the model and reasoning for fresh sessions. Choose Provider default to clear the saved override."
+
+func settingsEmbeddedModelField(field int) (codexapp.Provider, int) {
+	switch field {
+	case settingsFieldEmbeddedCodexModel:
+		return codexapp.ProviderCodex, settingsFieldEmbeddedCodexReasoning
+	case settingsFieldEmbeddedClaudeModel:
+		return codexapp.ProviderClaudeCode, settingsFieldEmbeddedClaudeReasoning
+	case settingsFieldEmbeddedOpenCodeModel:
+		return codexapp.ProviderOpenCode, settingsFieldEmbeddedOpenCodeReasoning
+	default:
+		return "", -1
 	}
 }
 

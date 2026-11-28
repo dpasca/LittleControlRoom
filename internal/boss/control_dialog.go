@@ -132,6 +132,12 @@ func (m Model) renderControlConfirmationDialog(bodyW, bodyH int) string {
 	if bodyH > 0 {
 		panelH = minInt(panelH, maxInt(8, bodyH-2))
 	}
+	if m.pendingControl != nil && m.pendingControl.Invocation.Capability == control.CapabilityEngineerSendPrompt {
+		// Keep the actions visible even when a long prompt fills the panel.
+		if i := strings.LastIndex(content, "\n"); i >= 0 {
+			content = fitRenderedBlock(content[:i], panelInnerW, panelH-5) + content[i:]
+		}
+	}
 	return renderBossControlPanel(m.controlConfirmationTitle(), content, panelW, panelH)
 }
 
@@ -179,12 +185,20 @@ func (m Model) renderControlConfirmationContent(width int) string {
 	}
 	input, err := engineerSendPromptInputFromInvocation(m.pendingControl.Invocation)
 	if err == nil {
-		return renderEngineerSendPromptConfirmation(input, width)
+		return renderEngineerSendPromptConfirmation(input, canChooseEngineerHandoffModel(m.pendingControl.Invocation), width)
 	}
 	return m.renderStructuredControlConfirmationContent(width)
 }
 
-func renderEngineerSendPromptConfirmation(input control.EngineerSendPromptInput, width int) string {
+func canChooseEngineerHandoffModel(inv control.Invocation) bool {
+	if control.IsExternalOperationID(inv.RequestID) {
+		return false
+	}
+	input, err := engineerSendPromptInputFromInvocation(inv)
+	return err == nil && !input.Scheduled() && !input.FollowCurrentSession && input.TargetSessionID == "" && !input.SelectModel
+}
+
+func renderEngineerSendPromptConfirmation(input control.EngineerSendPromptInput, chooseModel bool, width int) string {
 	provider := input.Provider.Label()
 	if input.Provider == control.ProviderAuto {
 		provider = "Auto"
@@ -206,6 +220,17 @@ func renderEngineerSendPromptConfirmation(input control.EngineerSendPromptInput,
 	if input.Scheduled() {
 		headline = "Scheduled wakeup: resume an engineer session later, possibly while you are away"
 	}
+	modelLabel := engineerModelSelectionLabel(input.EngineerModelSelection)
+	if input.EngineerModelSelection == (control.EngineerModelSelection{}) {
+		switch {
+		case input.TargetSessionID != "" || input.FollowCurrentSession:
+			modelLabel = "Recipient's session model"
+		case input.SessionMode == control.SessionModeNew:
+			modelLabel = "Launch default"
+		default:
+			modelLabel = "Session model or launch default"
+		}
+	}
 	lines := []string{
 		bossControlNoticeStyle.Render(fitLine(headline, width)),
 		"",
@@ -214,7 +239,7 @@ func renderEngineerSendPromptConfirmation(input control.EngineerSendPromptInput,
 		renderBossControlDetail("Provider", provider, width),
 		renderBossControlDetail("Project", target, width),
 		renderBossControlDetail("Mode", mode, width),
-		renderBossControlDetail("Model / effort", engineerModelSelectionLabel(input.EngineerModelSelection), width),
+		renderBossControlDetail("Model / effort", modelLabel, width),
 		renderBossControlDetail("View", visibility, width),
 	}
 	if input.TargetSessionID != "" {
@@ -231,15 +256,17 @@ func renderEngineerSendPromptConfirmation(input control.EngineerSendPromptInput,
 	if input.Scheduled() {
 		sendLabel = "schedule"
 	}
+	actions := []string{renderBossControlAction("Enter", sendLabel, uistyle.DialogActionPrimary)}
+	if chooseModel {
+		actions = append(actions, renderBossControlAction("m", "choose model", uistyle.DialogActionNavigate))
+	}
+	actions = append(actions, renderBossControlAction("Esc", "cancel", uistyle.DialogActionCancel))
 	lines = append(lines,
 		"",
 		bossControlSectionStyle.Render(fitLine("Prompt", width)),
 		renderBossControlPromptBox(input.Prompt, width),
 		"",
-		strings.Join([]string{
-			renderBossControlAction("Enter", sendLabel, uistyle.DialogActionPrimary),
-			renderBossControlAction("Esc", "cancel", uistyle.DialogActionCancel),
-		}, "   "),
+		strings.Join(actions, "   "),
 	)
 	return strings.Join(lines, "\n")
 }

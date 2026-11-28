@@ -151,9 +151,6 @@ func (m Model) view() string {
 			return m.renderCodexArtifactPickerOverlay(body, width, height)
 		}
 		if m.codexModelPickerVisible() {
-			if m.codexHandoffDialog != nil {
-				body = m.renderCodexHandoffOverlay(body, width, height)
-			}
 			if m.worktreeMergeRecoveryDialog != nil {
 				body = m.renderWorktreeMergeRecoveryOverlay(body, width, height)
 			}
@@ -235,6 +232,9 @@ func (m Model) view() string {
 	} else if m.commitPreview != nil {
 		body = m.renderCommitPreviewOverlay(body, layout.width, layout.height)
 	} else if m.codexModelPickerVisible() {
+		if m.settingsMode {
+			body = m.renderSettingsOverlay(body, layout.width, layout.height)
+		}
 		if m.newTaskDialog != nil {
 			body = m.renderNewTaskOverlay(body, layout.width, layout.height)
 		}

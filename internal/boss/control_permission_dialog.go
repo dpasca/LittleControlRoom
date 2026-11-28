@@ -224,6 +224,9 @@ func RenderPermissionConfirmationDialog(op control.Operation, options Permission
 		renderBossControlAction("Enter", confirmLabel, actionTone(uistyle.DialogActionPrimary)),
 		renderBossControlAction("Esc", "deny", actionTone(uistyle.DialogActionCancel)),
 	}
+	if op.Source == "chat" && canChooseEngineerHandoffModel(inv) {
+		chips = append(chips, renderBossControlAction("m", "choose model", actionTone(uistyle.DialogActionNavigate)))
+	}
 	if len(choices) > 1 {
 		chips = append(chips, renderBossControlAction("↑/↓", "choose", uistyle.DialogActionNavigate))
 	}

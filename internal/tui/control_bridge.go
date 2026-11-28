@@ -26,6 +26,9 @@ import (
 
 func (m Model) executeBossControlInvocation(msg bossui.ControlInvocationConfirmedMsg) (tea.Model, tea.Cmd) {
 	inv, err := control.ValidateInvocation(msg.Invocation)
+	if err == nil && msg.ChooseModel {
+		inv, err = m.engineerHandoffModelPickerInvocation(inv)
+	}
 	if err != nil {
 		status := "Control request invalid: " + err.Error()
 		m.status = status
@@ -1334,7 +1337,7 @@ func (m Model) loadBossAgentTaskContinueCmd(inv control.Invocation, input contro
 			// Revalidate inherited choices too: a saved ID may have left the catalog.
 			if err == nil && input.Model == "" && msg.input.Model != "" {
 				var models []codexapp.ModelOption
-				models, err = m.prelaunchEmbeddedModelOptions(ctx, provider)
+				models, err = m.prelaunchEmbeddedModelOptions(ctx, provider, false)
 				if err == nil {
 					err = engineerCatalog(provider, models, "prelaunch").Validate(msg.input.EngineerModelSelection)
 				}
