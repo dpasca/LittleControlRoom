@@ -32,7 +32,7 @@ func browserAttentionDialogSnapshot(projectPath string) codexapp.Snapshot {
 	}
 }
 
-func TestBrowserAttentionDialogSurfacesInsideVisibleSession(t *testing.T) {
+func TestBrowserAttentionDialogShowsRequestDetailsOnReview(t *testing.T) {
 	const projectPath = "/tmp/demo"
 	location := time.FixedZone("JST", 9*60*60)
 	now := time.Date(2026, 8, 19, 5, 58, 0, 0, location)
@@ -46,7 +46,7 @@ func TestBrowserAttentionDialogSurfacesInsideVisibleSession(t *testing.T) {
 
 	m.detectBrowserAttentionNotification(projectPath, snapshot)
 	if m.browserAttention == nil {
-		t.Fatal("visible browser wait should open the browser attention dialog")
+		t.Fatal("visible browser wait should register a pending request")
 	}
 	rendered := ansi.Strip(m.renderBrowserAttentionContent(76))
 	for _, want := range []string{"Browser needs attention", "Requested", "2026-08-19 05:50 JST (8m ago)", "Complete the account sign-in", "return to session", "browser settings", "ctrl+o"} {
@@ -58,6 +58,11 @@ func TestBrowserAttentionDialogSurfacesInsideVisibleSession(t *testing.T) {
 		t.Fatalf("structured browser instruction should replace the generic wait summary:\n%s", rendered)
 	}
 
+	updated, _ := m.update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}, Alt: true})
+	m = updated.(Model)
+	if !m.browserAttentionDialogCanTakeFocus() {
+		t.Fatal("alt+w should open the browser attention dialog")
+	}
 	updated, cmd := m.update(tea.KeyMsg{Type: tea.KeyEsc})
 	got := updated.(Model)
 	if cmd != nil {
@@ -71,17 +76,50 @@ func TestBrowserAttentionDialogSurfacesInsideVisibleSession(t *testing.T) {
 	}
 }
 
-func TestBrowserAttentionDialogRendersOverVisibleSession(t *testing.T) {
-	const projectPath = "/tmp/demo"
-	m := testEmbeddedSidebarModel(projectPath)
-	snapshot := browserAttentionDialogSnapshot(projectPath)
-	m.codexSnapshots[projectPath] = snapshot
-	m.browserAttentionAcknowledged = make(map[string]string)
-	m.detectBrowserAttentionNotification(projectPath, snapshot)
+func TestBrowserAttentionKeepsDictationInVisibleComposerUntilReview(t *testing.T) {
+	const visibleProject = "/tmp/demo"
+	for _, requestProject := range []string{visibleProject, "/tmp/background"} {
+		t.Run(requestProject, func(t *testing.T) {
+			m := testEmbeddedSidebarModel(visibleProject)
+			m.codexInput.Focus()
+			m.browserAttentionAcknowledged = make(map[string]string)
+			snapshot := browserAttentionDialogSnapshot(requestProject)
+			m.codexSnapshots[requestProject] = snapshot
+			m.detectBrowserAttentionNotification(requestProject, snapshot)
+			notify := m.browserAttention
+			if notify == nil {
+				t.Fatal("browser wait should register a pending request")
+			}
+			rendered := ansi.Strip(m.View())
+			if !strings.Contains(rendered, "Browser request waiting") || !strings.Contains(rendered, "alt+w") ||
+				strings.Contains(rendered, "Browser needs attention") {
+				t.Fatalf("embedded composer should show a passive browser notice:\n%s", rendered)
+			}
 
-	rendered := ansi.Strip(m.View())
-	if !strings.Contains(rendered, "Browser needs attention") || !strings.Contains(rendered, "return to session") {
-		t.Fatalf("visible embedded view should render the browser attention overlay:\n%s", rendered)
+			// These individual keys would trigger actions in the browser dialog.
+			for _, letter := range "sqob" {
+				updated, _ := m.update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{letter}})
+				m = updated.(Model)
+			}
+			updated, _ := m.update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(" dictated text"), Paste: true})
+			m = updated.(Model)
+			const wantDraft = "sqob dictated text"
+			if m.codexVisibleProject != visibleProject || m.browserAttention != notify || m.codexInput.Value() != wantDraft {
+				t.Fatalf("dictation changed the request or session, or missed the composer: project=%q draft=%q",
+					m.codexVisibleProject, m.codexInput.Value())
+			}
+
+			updated, _ = m.update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}, Alt: true})
+			m = updated.(Model)
+			if rendered = ansi.Strip(m.View()); !strings.Contains(rendered, "Browser needs attention") {
+				t.Fatalf("alt+w should reveal the request:\n%s", rendered)
+			}
+			updated, _ = m.update(tea.KeyMsg{Type: tea.KeyEsc})
+			m = updated.(Model)
+			if m.browserAttention != nil || m.codexVisibleProject != visibleProject || m.codexInput.Value() != wantDraft {
+				t.Fatal("dismissing the reviewed request should preserve the visible session and draft")
+			}
+		})
 	}
 }
 
@@ -351,7 +389,7 @@ func TestBrowserAttentionDialogDefersToForegroundEmbeddedInput(t *testing.T) {
 	}
 	m := testEmbeddedSidebarModel(projectPath)
 	m.codexSnapshots[projectPath] = snapshot
-	m.browserAttention = &browserAttentionNotification{ProjectPath: "/tmp/another", ProjectName: "another"}
+	m.browserAttention = &browserAttentionNotification{ProjectPath: "/tmp/another", ProjectName: "another", Reviewing: true}
 
 	if m.browserAttentionDialogCanTakeFocus() {
 		t.Fatal("browser attention should wait behind foreground embedded input")
@@ -389,7 +427,7 @@ func TestManagedBrowserRevealFailureRestoresActionableDialog(t *testing.T) {
 		t.Fatal("browser reveal failure should reopen an actionable browser dialog")
 	}
 	rendered := ansi.Strip(got.renderBrowserAttentionContent(76))
-	for _, want := range []string{"activation failed", "R  retry browser", "browser settings", "Enter  return to session"} {
+	for _, want := range []string{"activation failed", "r  retry browser", "browser settings", "Enter  return to session"} {
 		if !strings.Contains(rendered, want) {
 			t.Fatalf("browser failure dialog is missing %q:\n%s", want, rendered)
 		}

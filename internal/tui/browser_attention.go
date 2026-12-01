@@ -25,7 +25,10 @@ type browserAttentionNotification struct {
 	Fingerprint              string
 	Problem                  string
 	BlockedBy                *browserctl.InteractiveLease
+	Reviewing                bool
 }
+
+const browserAttentionReviewKey = "alt+w"
 
 type projectBrowserAttentionState struct {
 	Provider                 codexapp.Provider
@@ -263,14 +266,32 @@ func (m Model) browserAttentionDialogCanTakeFocus() bool {
 	if m.browserAttention == nil {
 		return false
 	}
-	if !m.codexVisible() {
-		return true
+	return !m.codexVisible() || (m.browserAttention.Reviewing && m.browserAttentionReviewAvailable())
+}
+
+func (m Model) browserAttentionReviewAvailable() bool {
+	if m.browserAttention == nil || m.codexInputCopyDialog != nil || m.codexDetailPicker != nil || m.embeddedSidebarDetail != nil {
+		return false
 	}
 	snapshot, ok := m.currentCachedCodexSnapshot()
 	if !ok {
 		return true
 	}
 	return snapshot.PendingApproval == nil && snapshot.PendingToolInput == nil && snapshot.PendingElicitation == nil
+}
+
+func (m Model) renderBrowserAttentionPendingNotice() string {
+	if !m.browserAttentionReviewAvailable() || m.browserAttention.Reviewing {
+		return ""
+	}
+	label := "Browser request waiting"
+	if m.browserAttention.revealFailed() {
+		label = "Browser open failed"
+	}
+	return joinFooterSegments(
+		renderFooterAlert(label),
+		renderFooterActionList(footerPrimaryAction(browserAttentionReviewKey, "review")),
+	)
 }
 
 func newBrowserAttentionNotification(projectPath string, snapshot codexapp.Snapshot, state projectBrowserAttentionState) browserAttentionNotification {
@@ -377,6 +398,11 @@ func (m Model) updateBrowserAttentionMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	switch msg.String() {
+	case browserAttentionReviewKey:
+		review := *notify
+		review.Reviewing = true
+		m.browserAttention = &review
+		return m, nil
 	case "esc", "q":
 		m.dismissBrowserAttentionNotification()
 		return m, nil
@@ -628,8 +654,8 @@ func (m Model) renderBrowserAttentionContent(width int) string {
 				lines = append(lines,
 					"",
 					renderDialogAction("Enter", m.browserAttentionSessionActionLabel(*notify), commitActionKeyStyle, commitActionTextStyle),
-					renderDialogAction("R", "take over browser", pushActionKeyStyle, pushActionTextStyle),
-					renderDialogAction("B", "browser settings", pushActionKeyStyle, pushActionTextStyle),
+					renderDialogAction("r", "take over browser", pushActionKeyStyle, pushActionTextStyle),
+					renderDialogAction("b", "browser settings", pushActionKeyStyle, pushActionTextStyle),
 					renderDialogAction("Esc", "dismiss", cancelActionKeyStyle, cancelActionTextStyle),
 				)
 				return strings.Join(lines, "\n")
@@ -642,8 +668,8 @@ func (m Model) renderBrowserAttentionContent(width int) string {
 			lines = append(lines,
 				"",
 				renderDialogAction("Enter", m.browserAttentionSessionActionLabel(*notify), commitActionKeyStyle, commitActionTextStyle),
-				renderDialogAction("R", "retry browser", pushActionKeyStyle, pushActionTextStyle),
-				renderDialogAction("B", "browser settings", pushActionKeyStyle, pushActionTextStyle),
+				renderDialogAction("r", "retry browser", pushActionKeyStyle, pushActionTextStyle),
+				renderDialogAction("b", "browser settings", pushActionKeyStyle, pushActionTextStyle),
 				renderDialogAction("Esc", "dismiss", cancelActionKeyStyle, cancelActionTextStyle),
 			)
 			return strings.Join(lines, "\n")
@@ -660,8 +686,8 @@ func (m Model) renderBrowserAttentionContent(width int) string {
 		lines = append(lines,
 			"",
 			renderDialogAction("Enter", m.browserAttentionBrowserActionLabel(*notify), commitActionKeyStyle, commitActionTextStyle),
-			renderDialogAction("S", m.browserAttentionSessionActionLabel(*notify), pushActionKeyStyle, pushActionTextStyle),
-			renderDialogAction("B", "browser settings", pushActionKeyStyle, pushActionTextStyle),
+			renderDialogAction("s", m.browserAttentionSessionActionLabel(*notify), pushActionKeyStyle, pushActionTextStyle),
+			renderDialogAction("b", "browser settings", pushActionKeyStyle, pushActionTextStyle),
 			renderDialogAction("Esc", "dismiss", cancelActionKeyStyle, cancelActionTextStyle),
 		)
 	} else {
@@ -677,7 +703,7 @@ func (m Model) renderBrowserAttentionContent(width int) string {
 		lines = append(lines,
 			"",
 			renderDialogAction("Enter", m.browserAttentionSessionActionLabel(*notify), commitActionKeyStyle, commitActionTextStyle),
-			renderDialogAction("B", "browser settings", pushActionKeyStyle, pushActionTextStyle),
+			renderDialogAction("b", "browser settings", pushActionKeyStyle, pushActionTextStyle),
 			renderDialogAction("Esc", "dismiss", cancelActionKeyStyle, cancelActionTextStyle),
 		)
 	}

@@ -2054,7 +2054,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateDiffMode(msg)
 		}
 		if m.codexVisible() {
-			if m.browserAttentionDialogCanTakeFocus() && m.codexInputCopyDialog == nil && m.codexDetailPicker == nil && m.embeddedSidebarDetail == nil {
+			if m.browserAttentionReviewAvailable() && (m.browserAttention.Reviewing || msg.String() == browserAttentionReviewKey) {
 				return m.updateBrowserAttentionMode(msg)
 			}
 			return m.updateCodexMode(msg)

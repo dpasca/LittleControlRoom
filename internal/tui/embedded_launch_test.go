@@ -606,6 +606,42 @@ func TestLaunchOpenCodeForSelectionFailureKeepsErrorPlaceholderVisible(t *testin
 	}
 }
 
+func TestBackgroundEmbeddedOpenFailureKeepsVisibleComposer(t *testing.T) {
+	const visibleProject = "/tmp/visible"
+	const backgroundProject = "/tmp/worker"
+	m := testEmbeddedSidebarModel(visibleProject)
+	m.codexInput.Focus()
+	m.codexInput.SetValue("Draft")
+	m.codexManager = codexapp.NewManagerWithFactory(func(req codexapp.LaunchRequest, _ func()) (codexapp.Session, error) {
+		if req.ProjectPath == backgroundProject {
+			return nil, fmt.Errorf("worker checkout is awaiting review")
+		}
+		return &fakeCodexSession{projectPath: req.ProjectPath, snapshot: m.codexSnapshots[visibleProject]}, nil
+	})
+	if _, _, err := m.codexManager.Open(codexapp.LaunchRequest{ProjectPath: visibleProject}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A background open can run without a pending UI request to supply its visibility.
+	cmd := m.openCodexSessionCmdWithVisibility(codexapp.LaunchRequest{
+		ProjectPath: backgroundProject,
+		Prompt:      "Follow up",
+	}, false)
+	updated, _ := m.Update(cmd())
+	got := updated.(Model)
+	if got.actionNoticeDialog != nil || got.codexVisibleProject != visibleProject {
+		t.Fatal("a failed background open took over the visible session")
+	}
+	if len(got.errorLogEntries) != 1 || got.errorLogEntries[0].Message != "worker checkout is awaiting review" {
+		t.Fatalf("background open failure should remain in /errors: %#v", got.errorLogEntries)
+	}
+	updated, _ = got.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(" continues")})
+	got = updated.(Model)
+	if got.codexInput.Value() != "Draft continues" {
+		t.Fatalf("composer = %q, want dictation to stay in the visible draft", got.codexInput.Value())
+	}
+}
+
 func TestVisibleCodexSlashNewWarnsWhenActiveSessionIsReopenedReadOnly(t *testing.T) {
 	const threadID = "019cccc3abcd"
 

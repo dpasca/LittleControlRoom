@@ -1661,37 +1661,32 @@ func (m *Model) openCodexSessionCmdPreparedWithModelPreference(
 	launchCmd = func() tea.Msg {
 		startedAt := time.Now()
 		label := provider.Label()
-		if prepare != nil {
-			if err := prepare(); err != nil {
-				return codexSessionOpenedMsg{
-					projectPath:   req.ProjectPath,
-					provider:      provider,
-					openRequestID: openRequestID,
-					perfOpID:      perfOpID,
-					perfDuration:  time.Since(startedAt),
-					restartWarmup: restartWarmup,
-					err:           err,
-				}
-			}
-		}
-		if manager == nil {
+		openFailed := func(err error) codexSessionOpenedMsg {
 			return codexSessionOpenedMsg{
 				projectPath:   req.ProjectPath,
 				provider:      provider,
 				openRequestID: openRequestID,
+				hideOnOpen:    !revealOnOpen,
 				perfOpID:      perfOpID,
 				perfDuration:  time.Since(startedAt),
 				restartWarmup: restartWarmup,
-				err:           fmt.Errorf("%s manager unavailable", label),
+				err:           err,
 			}
+		}
+		if prepare != nil {
+			if err := prepare(); err != nil {
+				return openFailed(err)
+			}
+		}
+		if manager == nil {
+			return openFailed(fmt.Errorf("%s manager unavailable", label))
 		}
 		if svc != nil && !req.ForceNew && strings.TrimSpace(req.ResumeID) != "" && strings.TrimSpace(req.TodoCaptureSessionKey) == "" {
 			ctx, cancel := context.WithTimeout(context.Background(), tuiQuickActionTimeout)
 			key, err := svc.TaskResumeControlKey(ctx, req.ProjectPath, embeddedSessionSource(provider), req.ResumeID)
 			cancel()
 			if err != nil {
-				return codexSessionOpenedMsg{projectPath: req.ProjectPath, provider: provider, openRequestID: openRequestID,
-					perfOpID: perfOpID, perfDuration: time.Since(startedAt), restartWarmup: restartWarmup, err: err}
+				return openFailed(err)
 			}
 			if key != "" {
 				req.TodoCaptureSessionKey = key
@@ -1700,15 +1695,7 @@ func (m *Model) openCodexSessionCmdPreparedWithModelPreference(
 		}
 		if provider == codexapp.ProviderLCAgent && strings.TrimSpace(req.Prompt) != "" {
 			if err := codexapp.CheckLCAgentProviderAccess(context.Background(), req); err != nil {
-				return codexSessionOpenedMsg{
-					projectPath:   req.ProjectPath,
-					provider:      provider,
-					openRequestID: openRequestID,
-					perfOpID:      perfOpID,
-					perfDuration:  time.Since(startedAt),
-					restartWarmup: restartWarmup,
-					err:           err,
-				}
+				return openFailed(err)
 			}
 		}
 		attemptLimit := 1
@@ -1734,9 +1721,7 @@ func (m *Model) openCodexSessionCmdPreparedWithModelPreference(
 							return launchCmd()
 						},
 						cancelCmd: func() tea.Msg {
-							return codexSessionOpenedMsg{projectPath: req.ProjectPath, provider: provider,
-								openRequestID: openRequestID, perfOpID: perfOpID, restartWarmup: restartWarmup,
-								err: errBusySessionReplacementCanceled}
+							return openFailed(errBusySessionReplacementCanceled)
 						},
 					}
 				}
@@ -1746,15 +1731,7 @@ func (m *Model) openCodexSessionCmdPreparedWithModelPreference(
 					}
 					continue
 				}
-				return codexSessionOpenedMsg{
-					projectPath:   req.ProjectPath,
-					provider:      provider,
-					openRequestID: openRequestID,
-					perfOpID:      perfOpID,
-					perfDuration:  time.Since(startedAt),
-					restartWarmup: restartWarmup,
-					err:           err,
-				}
+				return openFailed(err)
 			}
 			snapshot = session.Snapshot()
 			// Codex can occasionally hand back the last thread on a forced-new

@@ -1214,7 +1214,7 @@ func TestBrowserAttentionEnterShowsBlockedStatusWhenLeaseOwnedElsewhere(t *testi
 		t.Fatal("blocked browser reveal should retain the lease owner for explicit takeover")
 	}
 	rendered := ansi.Strip(got.renderBrowserAttentionContent(76))
-	for _, want := range []string{"other browser flow remains available", "R  take over browser"} {
+	for _, want := range []string{"other browser flow remains available", "r  take over browser"} {
 		if !strings.Contains(rendered, want) {
 			t.Fatalf("blocked browser dialog is missing %q:\n%s", want, rendered)
 		}
