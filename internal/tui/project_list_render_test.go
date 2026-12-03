@@ -456,6 +456,42 @@ func TestRenderProjectListIncludesAssessmentColumn(t *testing.T) {
 	}
 }
 
+func TestProjectDetailShowsOtherSavedProvidersByDefault(t *testing.T) {
+	project := model.ProjectSummary{
+		Path: "/repo", PresentOnDisk: true, LatestSessionSource: model.SessionSourceCodex,
+		LatestSessionID: "codex:codex-latest",
+	}
+	detail := model.ProjectDetail{Summary: project, Sessions: []model.SessionEvidence{
+		{Source: model.SessionSourceCodex, SessionID: project.LatestSessionID},
+		{Source: model.SessionSourceCodex, SessionID: "codex:codex-older"},
+		{Source: model.SessionSourceClaudeCode, SessionID: "claude_code:director-thread"},
+	}}
+	m := Model{}
+	surface := m.buildProjectDetailSurface(project, detail)
+	rendered := ansi.Strip(renderProjectDetailSurface(surface, 120))
+	for _, want := range []string{"Session providers", "Codex codex-la (latest saved)", "Claude Code director (saved)"} {
+		if !strings.Contains(rendered, want) {
+			t.Fatalf("detail is missing %q:\n%s", want, rendered)
+		}
+	}
+	if strings.Contains(rendered, "codex-ol") {
+		t.Fatalf("provider overview repeated Codex:\n%s", rendered)
+	}
+
+	session := &fakeCodexSession{projectPath: project.Path, snapshot: codexapp.Snapshot{
+		Provider: codexapp.ProviderClaudeCode, ThreadID: "director-thread", Started: true,
+	}}
+	m.codexManager = codexapp.NewManagerWithFactory(func(codexapp.LaunchRequest, func()) (codexapp.Session, error) { return session, nil })
+	if _, _, err := m.codexManager.Open(codexapp.LaunchRequest{ProjectPath: project.Path, Provider: codexapp.ProviderClaudeCode}); err != nil {
+		t.Fatal(err)
+	}
+	surface = m.buildProjectDetailSurface(project, detail)
+	rendered = ansi.Strip(renderProjectDetailSurface(surface, 120))
+	if !strings.Contains(rendered, "Claude Code director (open)") || !strings.Contains(rendered, "Codex codex-la (latest saved)") {
+		t.Fatalf("detail does not distinguish the open provider from the latest saved one:\n%s", rendered)
+	}
+}
+
 func TestRenderProjectListHighlightsEmbeddedSessionDraft(t *testing.T) {
 	prevProfile := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.ANSI256)

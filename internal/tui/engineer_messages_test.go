@@ -15,6 +15,56 @@ type fakeResumeAliasSession struct {
 	resumeIDs map[string]struct{}
 }
 
+func TestQueuedEngineerMessagesHandleProviderMismatch(t *testing.T) {
+	path := t.TempDir()
+	director := &fakeCodexSession{projectPath: path, snapshot: codexapp.Snapshot{
+		Provider: codexapp.ProviderClaudeCode, ThreadID: "director", Started: true, Phase: codexapp.SessionPhaseIdle,
+	}}
+	launches := 0
+	manager := codexapp.NewManagerWithFactory(func(codexapp.LaunchRequest, func()) (codexapp.Session, error) {
+		launches++
+		return director, nil
+	})
+	if _, _, err := manager.Open(codexapp.LaunchRequest{ProjectPath: path, Provider: codexapp.ProviderClaudeCode}); err != nil {
+		t.Fatal(err)
+	}
+	svc := newControlTestService(t)
+	m := Model{svc: svc, codexManager: manager, allProjects: []model.ProjectSummary{{
+		Path: path, PresentOnDisk: true, LatestSessionSource: model.SessionSourceClaudeCode, LatestRawSessionID: "director",
+	}}}
+	for _, tc := range []struct {
+		name   string
+		mode   control.SessionMode
+		follow bool
+		state  control.EngineerMessageState
+	}{
+		{"implicit legacy send", control.SessionModeResumeOrNew, false, control.EngineerMessageFailed},
+		{"fresh legacy send", control.SessionModeNew, false, control.EngineerMessageFailed},
+		{"explicit wait", control.SessionModeResumeOrNew, true, control.EngineerMessageQueued},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			message, err := svc.Store().CreateEngineerMessage(t.Context(), control.EngineerMessage{
+				ProjectPath: path, Provider: control.ProviderCodex, SessionMode: tc.mode, FollowCurrentSession: tc.follow, Prompt: "Review the project.",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, cmd := m.applyEngineerMessagesLoaded(engineerMessagesLoadedMsg{messages: []control.EngineerMessage{message}})
+			if cmd == nil {
+				t.Fatal("mailbox did not record a refusal or wait reason")
+			}
+			receipt := cmd().(engineerMessageDeliveryRecordedMsg)
+			if receipt.recordErr != nil || receipt.message.State != tc.state ||
+				!strings.Contains(receipt.message.LastError, "Claude Code") || !strings.Contains(receipt.message.LastError, "Codex") {
+				t.Fatalf("recorded delivery = %+v, error = %v", receipt.message, receipt.recordErr)
+			}
+		})
+	}
+	if session, ok := manager.Session(path); !ok || session != director || director.snapshot.Closed || launches != 1 {
+		t.Fatalf("director was displaced: current=%v found=%t launches=%d", session, ok, launches)
+	}
+}
+
 func TestEngineerMessageCanReachManagedClaudeWithRunningWorker(t *testing.T) {
 	path := t.TempDir()
 	live := &fakeCodexSession{projectPath: path, snapshot: codexapp.Snapshot{

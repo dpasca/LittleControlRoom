@@ -5,6 +5,26 @@ import (
 	"testing"
 )
 
+func TestPromptDeliveryKeepsProviderThatOpenedBeforeLaunch(t *testing.T) {
+	director := &fakeSession{projectPath: "/project", snapshot: Snapshot{
+		Provider: ProviderClaudeCode, ThreadID: "director", Started: true,
+	}}
+	created := 0
+	manager := NewManagerWithFactory(func(LaunchRequest, func()) (Session, error) {
+		created++
+		return director, nil
+	})
+	if _, _, err := manager.Open(LaunchRequest{ProjectPath: "/project", Provider: ProviderClaudeCode}); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := manager.Open(LaunchRequest{
+		ProjectPath: "/project", Provider: ProviderCodex, ForceNew: true, KeepExistingProvider: true, Prompt: "Review the project.",
+	})
+	if !errors.Is(err, ErrSessionChanged) || director.closed || created != 1 {
+		t.Fatalf("delivery changed the director: error=%v closed=%t created=%d", err, director.closed, created)
+	}
+}
+
 func TestCurrentSessionDeliveryDoesNotLaunchOrReplace(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

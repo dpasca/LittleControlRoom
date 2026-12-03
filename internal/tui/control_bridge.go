@@ -994,6 +994,12 @@ func (m Model) executeEngineerSendPromptWithTrackedTodo(input control.EngineerSe
 		m.status = "Control request failed: " + err.Error()
 		return controlInvocationOutcome{model: m, err: err}
 	}
+	if input.TargetSessionID == "" {
+		if err := m.engineerSendProviderConflict(project, provider, input.SessionMode); err != nil {
+			m.status = "Control request refused: " + err.Error()
+			return controlInvocationOutcome{model: m, err: err}
+		}
+	}
 	input.TodoText = strings.TrimSpace(firstNonEmptyTrimmed(input.TodoText, trackedTodo.Text))
 	input.TodoLabel = strings.TrimSpace(firstNonEmptyTrimmed(input.TodoLabel, todoDisplayLabelFromItem(trackedTodo)))
 	prompt := m.engineerPromptWithRuntimeContext(project, input.Prompt, trackedTodo, provider)

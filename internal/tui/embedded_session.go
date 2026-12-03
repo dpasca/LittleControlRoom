@@ -1103,6 +1103,7 @@ type embeddedLaunchOptions struct {
 	taskAdmission            codexapp.TurnAdmission
 	requireLiveIdle          bool
 	requireLiveSession       bool
+	keepExistingProvider     bool
 	submissionCheck          func() error
 	modelSelection           control.EngineerModelSelection
 	forceNew                 bool
@@ -1129,6 +1130,7 @@ func (m Model) embeddedLaunchRequest(p model.ProjectSummary, provider codexapp.P
 		RequireResumeID:            options.requireResumeID,
 		RequireLiveIdle:            options.requireLiveIdle,
 		RequireLiveSession:         options.requireLiveSession,
+		KeepExistingProvider:       options.keepExistingProvider,
 		SubmissionCheck:            options.submissionCheck,
 		ForceNew:                   options.forceNew,
 		Prompt:                     options.prompt,

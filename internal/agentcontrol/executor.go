@@ -2,6 +2,7 @@ package agentcontrol
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -206,6 +207,11 @@ func (e *Executor) Propose(ctx context.Context, capabilityName string, arguments
 			return nil, fmt.Errorf("%s preflight: %w", invocation.Capability, err)
 		}
 	}
+	if !replaying && capability.Name == control.CapabilityEngineerSendPrompt {
+		if err := e.preflightEngineerSend(ctx, invocation); err != nil {
+			return nil, err
+		}
+	}
 	var preflight *submodulealign.Plan
 	if capability.Name == control.CapabilityGitSubmoduleAlign {
 		plan, err := e.preflightSubmoduleAlign(ctx, invocation)
@@ -238,6 +244,34 @@ func (e *Executor) Propose(ctx context.Context, capabilityName string, arguments
 	report["preflight"] = preflight
 	report["preflight_summary"] = preflight.Preview()
 	return report, nil
+}
+
+func (e *Executor) preflightEngineerSend(ctx context.Context, invocation control.Invocation) error {
+	var input control.EngineerSendPromptInput
+	if err := json.Unmarshal(invocation.Args, &input); err != nil {
+		return err
+	}
+	if input.Provider == control.ProviderAuto || input.TargetSessionID != "" {
+		return nil
+	}
+	path := input.ProjectPath
+	if input.TodoID > 0 {
+		path = firstNonEmpty(input.DestinationPath, path)
+	}
+	if path == "" {
+		return nil // The host resolves names against its loaded projects.
+	}
+	project, err := e.store.GetProjectSummary(ctx, path, true)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil // The host can resolve delegated tasks and unloaded targets.
+	}
+	if err != nil {
+		return err
+	}
+	if project.CategoryPrivate && !sameCheckoutPath(project.Path, e.originProjectPath) {
+		return nil // Avoid disclosing private session metadata in the proposal response.
+	}
+	return control.EngineerSendProviderConflict(input.Provider, control.RecordedEngineerProvider(project))
 }
 
 // preflightSubmoduleAlign runs the read-only inspection at proposal time so an

@@ -10,18 +10,33 @@ import (
 )
 
 // Called only in background preflight commands, never Update or rendering.
-func (m Model) preflightTodoTargetSession(inv control.Invocation) error {
-	if inv.Capability != control.CapabilityEngineerSendPrompt || m.codexManager == nil {
+func (m Model) preflightEngineerSend(inv control.Invocation) error {
+	if inv.Capability != control.CapabilityEngineerSendPrompt {
 		return nil
 	}
 	var input control.EngineerSendPromptInput
 	if err := json.Unmarshal(inv.Args, &input); err != nil {
 		return err
 	}
-	if input.TodoID <= 0 || input.TargetSessionID == "" {
+	path := input.ProjectPath
+	if input.TodoID > 0 {
+		path = firstNonEmptyTrimmed(input.DestinationPath, path)
+	}
+	if input.TargetSessionID == "" {
+		project, err := m.resolveControlProjectRef(path, input.ProjectName)
+		if err != nil {
+			return nil // Execution can resolve persisted destinations the UI has not loaded.
+		}
+		provider, err := m.resolveControlEngineerProvider(input.Provider, project)
+		if err != nil {
+			return err
+		}
+		return m.engineerSendProviderConflict(project, provider, input.SessionMode)
+	}
+	if input.TodoID <= 0 || m.codexManager == nil {
 		return nil
 	}
-	session, live := m.codexManager.Session(input.DestinationPath)
+	session, live := m.codexManager.Session(path)
 	if !live {
 		return nil
 	}
@@ -29,7 +44,7 @@ func (m Model) preflightTodoTargetSession(inv control.Invocation) error {
 	if controlProviderFromCodexProvider(embeddedProvider(snapshot)) != input.Provider {
 		return fmt.Errorf("exact target provider changed before confirmation")
 	}
-	if snapshot.ThreadID != "" && snapshot.ThreadID != input.TargetSessionID && !m.embeddedSessionMatchesResumeID(input.DestinationPath, input.TargetSessionID) {
+	if snapshot.ThreadID != "" && snapshot.ThreadID != input.TargetSessionID && !m.embeddedSessionMatchesResumeID(path, input.TargetSessionID) {
 		return fmt.Errorf("exact target session changed before confirmation: expected %s, found %s", input.TargetSessionID, snapshot.ThreadID)
 	}
 	return nil

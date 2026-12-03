@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"lcroom/internal/control"
 	"lcroom/internal/model"
 	"lcroom/internal/uisurface"
 
@@ -114,6 +115,7 @@ func (m Model) buildProjectDetailSurface(p model.ProjectSummary, d model.Project
 	}
 
 	surface.RenderedField("Last activity", m.projectDetailLastActivityText(p), projectDetailLastActivityTone(p), m.projectDetailLastActivityRenderedText(p))
+	m.addProjectSessionProviders(&surface, p, d.Sessions)
 	if p.MovedFromPath != "" && moveStatusActive(p.MovedAt, p.Path, p.LatestSessionDetectedProjectPath) {
 		movedFields := []projectDetailSurfaceFieldValue{
 			projectDetailFieldValue("Moved from", p.MovedFromPath, projectDetailToneValue),
@@ -264,7 +266,12 @@ func (m Model) buildProjectDetailSurface(p model.ProjectSummary, d model.Project
 			limit := min(6, len(d.Sessions))
 			for i := 0; i < limit; i++ {
 				s := d.Sessions[i]
-				surface.Text(fmt.Sprintf("- %s | %s | errors=%d", shortID(s.SessionID), s.LastEventAt.Format("01-02 15:04"), s.ErrorCount), projectDetailToneValue)
+				s = model.NormalizeSessionEvidenceIdentity(s)
+				provider := "Unknown provider"
+				if s.Source != model.SessionSourceUnknown {
+					provider = control.Provider(s.Source).Label()
+				}
+				surface.Text(fmt.Sprintf("- %s | %s | %s | errors=%d", provider, shortID(s.ExternalID()), s.LastEventAt.Format("01-02 15:04"), s.ErrorCount), projectDetailToneValue)
 			}
 		}
 	}
@@ -283,6 +290,29 @@ func (m Model) buildProjectDetailSurface(p model.ProjectSummary, d model.Project
 	}
 
 	return surface
+}
+
+func (m Model) addProjectSessionProviders(surface *projectDetailSurface, project model.ProjectSummary, sessions []model.SessionEvidence) {
+	seen := make(map[control.Provider]bool)
+	var labels []string
+	add := func(provider control.Provider, id, state string) {
+		if provider == "" || id == "" || seen[provider] {
+			return
+		}
+		seen[provider] = true
+		labels = append(labels, fmt.Sprintf("%s %s (%s)", provider.Label(), shortID(id), state))
+	}
+	if snapshot, ok := m.liveCodexSnapshot(project.Path); ok {
+		add(controlProviderFromCodexProvider(embeddedProvider(snapshot)), snapshot.ThreadID, "open")
+	}
+	add(control.RecordedEngineerProvider(project), project.ExternalLatestSessionID(), "latest saved")
+	for _, session := range sessions {
+		session = model.NormalizeSessionEvidenceIdentity(session)
+		add(control.Provider(session.Source), session.ExternalID(), "saved")
+	}
+	if len(labels) > 1 {
+		surface.WrappedField("Session providers", strings.Join(labels, " · "), projectDetailToneValue)
+	}
 }
 
 func renderProjectDetailSurface(surface projectDetailSurface, width int) string {

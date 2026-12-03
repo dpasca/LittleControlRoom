@@ -86,7 +86,7 @@ func (m Model) loadExternalControlProposalCmd(operationID string) tea.Cmd {
 			var plan todocontrol.Plan
 			operation.Invocation, plan, err = todocontrol.Inspect(ctx, svc.Store(), operation.Invocation)
 			if err == nil {
-				err = m.preflightTodoTargetSession(operation.Invocation)
+				err = m.preflightEngineerSend(operation.Invocation)
 			}
 
 			cancel()

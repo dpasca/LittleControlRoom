@@ -337,12 +337,18 @@ For a project update intended for whichever engineer is currently open, supply
 `session_mode: resume_or_new`, without `target_session_id`. The host resolves
 the open session when delivery is possible, rather than binding to a historical
 session from a persisted query. If no matching session is open, the message
-waits and sends its exact caller a durable notice offering an explicit session
-launch; this mode never launches a session, changes models, or redirects TODO work. It can follow a replacement while waiting or after a proven refusal
-before submission. Once submission may have occurred, restart retries retain
+waits and sends its exact caller a durable notice naming the provider it needs.
+This mode never launches a session, changes models, or redirects TODO work.
+It can follow a replacement while waiting or after a proven refusal before
+submission. Once submission may have occurred, restart retries retain
 the bound recipient to avoid duplicating the message into another conversation.
 Replies intended for the original caller, task reviews, and automatic completion
 reports continue to use exact session addresses.
+
+When a send without an exact target requests a different provider from the
+project's session, LCR refuses the proposal and names the existing provider.
+This also applies to `session_mode: new`. Use `agent_task.create` or a dedicated
+worktree for separate work with another provider.
 
 After confirmation, the host writes the message to SQLite before attempting a
 provider call. It resumes an exact idle target and starts a turn. An eligible

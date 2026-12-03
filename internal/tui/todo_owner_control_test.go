@@ -196,12 +196,12 @@ func TestTodoSessionPreflightRefusesLiveReplacement(t *testing.T) {
 	input := control.EngineerSendPromptInput{ProjectPath: f.Worker, DestinationPath: f.Worker, TodoOwnerPath: f.Root, TodoID: 1618, TargetSessionID: "original", Provider: control.ProviderCodex, SessionMode: control.SessionModeResumeOrNew, Prompt: "continue"}
 	args, _ := json.Marshal(input)
 	inv := control.Invocation{Capability: control.CapabilityEngineerSendPrompt, Args: args}
-	if err := m.preflightTodoTargetSession(inv); err == nil {
+	if err := m.preflightEngineerSend(inv); err == nil {
 		t.Fatal("live replacement accepted before confirmation")
 	}
 	input.TargetSessionID = "replacement"
 	inv.Args, _ = json.Marshal(input)
-	if err := m.preflightTodoTargetSession(inv); err != nil {
+	if err := m.preflightEngineerSend(inv); err != nil {
 		t.Fatal(err)
 	}
 }

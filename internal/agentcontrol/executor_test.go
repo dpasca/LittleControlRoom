@@ -6,11 +6,55 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"lcroom/internal/control"
 	"lcroom/internal/model"
 	"lcroom/internal/store"
 )
+
+func TestEngineerSendPromptProposalProtectsRecordedProvider(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "lcr.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	path := t.TempDir()
+	ctx := t.Context()
+	err = st.UpsertProjectState(ctx, model.ProjectState{
+		Path: path, PresentOnDisk: true, InScope: true,
+		Sessions: []model.SessionEvidence{{
+			Source: model.SessionSourceClaudeCode, SessionID: "director",
+			Format: "claude_code", LastEventAt: time.Now(), LatestTurnStateKnown: true, LatestTurnCompleted: true,
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	executor, err := NewExecutor(Options{Store: st, OriginProjectPath: t.TempDir(), Scope: control.AuthorityScopePortfolio, Source: "codex", SessionKey: "sender"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []control.SessionMode{control.SessionModeResumeOrNew, control.SessionModeNew} {
+		args, _ := json.Marshal(control.EngineerSendPromptInput{
+			ProjectPath: path, Provider: control.ProviderCodex, SessionMode: mode, Prompt: "Review the project.",
+		})
+		_, err := executor.Propose(ctx, string(control.CapabilityEngineerSendPrompt), args, string(mode))
+		if err == nil || !strings.Contains(err.Error(), "Claude Code session") || !strings.Contains(err.Error(), "dedicated worktree") {
+			t.Fatalf("%s proposal error = %v, want provider and separate-work guidance", mode, err)
+		}
+		if _, found, err := st.FindControlOperationByClientRequest(ctx, "codex", "sender", string(mode)); err != nil || found {
+			t.Fatalf("refused proposal persisted: found=%t err=%v", found, err)
+		}
+	}
+	args, _ := json.Marshal(control.EngineerSendPromptInput{
+		ProjectPath: path, Provider: control.ProviderClaudeCode, SessionMode: control.SessionModeResumeOrNew,
+		TargetSessionID: "director", Prompt: "Review the project.",
+	})
+	if _, err := executor.Propose(ctx, string(control.CapabilityEngineerSendPrompt), args, "director"); err != nil {
+		t.Fatalf("exact director proposal failed: %v", err)
+	}
+}
 
 func TestExecutorProgressiveControlProposalAndThreadOwnership(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "lcr.sqlite"))

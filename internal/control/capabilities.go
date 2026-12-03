@@ -1662,8 +1662,9 @@ func engineerSendPromptInputSchema() map[string]any {
 				"enum": ProviderStrings(false),
 			},
 			"session_mode": map[string]any{
-				"type": "string",
-				"enum": SessionModeStrings(false),
+				"type":        "string",
+				"enum":        SessionModeStrings(false),
+				"description": "Use new when explicitly requesting a fresh conversation. Starting work with a different provider requires a separate agent task or worktree.",
 			},
 			"target_session_id": map[string]any{
 				"type":        "string",

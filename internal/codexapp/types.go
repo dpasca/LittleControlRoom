@@ -775,10 +775,12 @@ type LaunchRequest struct {
 	RequireLiveIdle bool
 	// RequireLiveSession prevents a project-directed message from launching or
 	// replacing a conversation if its selected recipient disappears.
-	RequireLiveSession  bool
-	SubmissionCheck     func() error  `json:"-"`
-	TurnAdmission       TurnAdmission `json:"-"`
-	SubmissionAdmission TurnAdmission `json:"-"`
+	RequireLiveSession bool
+	// KeepExistingProvider protects a session opened while a prompt delivery is preparing.
+	KeepExistingProvider bool
+	SubmissionCheck      func() error  `json:"-"`
+	TurnAdmission        TurnAdmission `json:"-"`
+	SubmissionAdmission  TurnAdmission `json:"-"`
 	// ImageReviewEnabled is operator-selected for this session only, never a global default.
 	ImageReviewEnabled bool
 	// ImageReviewAPIKey is passed only to the recovery MCP helper environment.
@@ -1268,6 +1270,9 @@ func (m *Manager) Open(req LaunchRequest) (Session, bool, error) {
 			requestedProvider = ProviderCodex
 		}
 		if existingProvider != requestedProvider {
+			if req.KeepExistingProvider {
+				return nil, false, fmt.Errorf("%w: this project has an open %s session. Send to that session, or use a separate task or worktree for %s work", ErrSessionChanged, existingProvider.Label(), requestedProvider.Label())
+			}
 			replaceExisting = true
 			ok = false
 		}

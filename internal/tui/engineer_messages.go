@@ -140,6 +140,19 @@ func (m Model) createEngineerMessageCmd(inv control.Invocation, input control.En
 	}
 }
 
+func (m Model) engineerSendProviderConflict(project model.ProjectSummary, provider codexapp.Provider, mode control.SessionMode) error {
+	requested := controlProviderFromCodexProvider(provider)
+	if current, ok := m.managedEmbeddedProviderForProject(project.Path); ok {
+		if err := control.EngineerSendProviderConflict(requested, controlProviderFromCodexProvider(current)); err != nil {
+			return err
+		}
+		if mode != control.SessionModeNew {
+			return nil
+		}
+	}
+	return control.EngineerSendProviderConflict(requested, control.RecordedEngineerProvider(project))
+}
+
 func (m Model) loadEngineerMessagesCmd(recoverDeliveries bool) tea.Cmd {
 	svc := m.svc
 	parent := m.ctx
@@ -236,7 +249,11 @@ func engineerMessageStatus(message control.EngineerMessage) string {
 			status += " " + compactEngineerNoticeText(label, 48)
 		}
 	}
-	return status + "."
+	status += "."
+	if message.State == control.EngineerMessageQueued && message.LastError != "" {
+		status += " " + message.LastError
+	}
+	return status
 }
 
 type engineerMessageDisposition struct {
@@ -264,33 +281,31 @@ func (m Model) engineerMessageDisposition(message control.EngineerMessage) engin
 	forceNew := message.SessionMode == control.SessionModeNew
 	snapshot, live := m.liveEmbeddedSnapshotForProject(project.Path, provider)
 	if !forceNew && !live && message.FollowCurrentSession {
+		status := fmt.Sprintf("Message is waiting for an open %s session.", provider.Label())
+		if current, ok := m.managedEmbeddedProviderForProject(project.Path); ok && current != provider {
+			status += fmt.Sprintf(" The open session is %s.", current.Label())
+		}
 		return engineerMessageDisposition{
 			project:    project,
 			wait:       true,
 			waitReason: "no-current-session",
-			waitStatus: "Message is waiting: no current engineer session is open. Open or start a session to receive it before its delivery deadline.",
+			waitStatus: status + " Open the requested session before the delivery deadline.",
 		}
 	}
-	// Task-result callbacks record why they are still pending so the caller's
-	// task record never shows a silent gap between "queued" and "delivered".
-	taskWait := func(reason, status string) engineerMessageDisposition {
-		d := engineerMessageDisposition{project: project, wait: true}
-		if strings.TrimSpace(message.AgentTaskID) != "" {
-			d.waitReason, d.waitStatus = reason, status
+	if !message.FollowCurrentSession && (forceNew || strings.TrimSpace(message.TargetSessionID) == "") {
+		if err := m.engineerSendProviderConflict(project, provider, message.SessionMode); err != nil {
+			return engineerMessageDisposition{project: project, failure: err}
 		}
-		return d
 	}
 	if !forceNew && !live && message.AgentTaskRevision > 0 && strings.TrimSpace(message.TargetSessionID) == "" {
-		return taskWait("recipient-unavailable", "Recipient unavailable: the originating session is not open; the result will be delivered when it is.")
+		return engineerMessageDisposition{project: project, wait: true, waitReason: "recipient-unavailable", waitStatus: "The originating session is closed. Delivery will retry when it opens."}
 	}
 	if block, blocked := m.embeddedLaunchBlock(project, provider, forceNew); blocked {
-		d := taskWait("recipient-unavailable", "Recipient unavailable: "+block.Message)
-		d.failure = errors.New(block.Message)
-		return d
+		return engineerMessageDisposition{project: project, wait: true, waitReason: "recipient-unavailable", waitStatus: block.Message}
 	}
 	if forceNew {
-		if _, blocked := m.controlFreshSessionBlockedByActiveEngineerTurn(project, provider, "this message"); blocked {
-			return taskWait("recipient-busy", "Recipient busy: an engineer turn is active in the destination; delivery retries automatically.")
+		if status, blocked := m.controlFreshSessionBlockedByActiveEngineerTurn(project, provider, "this message"); blocked {
+			return engineerMessageDisposition{project: project, wait: true, waitReason: "recipient-busy", waitStatus: status + " Delivery retries automatically."}
 		}
 		return engineerMessageDisposition{project: project, deliver: true}
 	}
@@ -316,9 +331,10 @@ func (m Model) engineerMessageDisposition(message control.EngineerMessage) engin
 		if message.AgentTaskRevision == 0 && message.Model == "" && canAccept {
 			return engineerMessageDisposition{project: project, deliver: true, bindSessionID: targetSessionID}
 		}
-		d := taskWait("recipient-busy", "Recipient busy: waiting for the originating session to become idle; delivery retries automatically.")
-		d.bindSessionID = targetSessionID
-		return d
+		return engineerMessageDisposition{
+			project: project, bindSessionID: targetSessionID, wait: true, waitReason: "recipient-busy",
+			waitStatus: fmt.Sprintf("The target %s session is busy. Delivery will retry as the session becomes idle.", provider.Label()),
+		}
 	}
 	return engineerMessageDisposition{project: project, deliver: true, bindSessionID: targetSessionID}
 }
@@ -420,9 +436,16 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 		return m, m.recordEngineerMessageWaitingCmd(message, "project-unloaded", "Message is waiting for the destination project to load; delivery will retry automatically until its deadline.")
 	}
 	provider := codexProviderFromControlProvider(message.Provider)
+	forceNew := message.SessionMode == control.SessionModeNew
+	if !message.FollowCurrentSession && (forceNew || strings.TrimSpace(message.TargetSessionID) == "") {
+		if err := m.engineerSendProviderConflict(project, provider, message.SessionMode); err != nil {
+			return m, m.recordEngineerMessageStateCmd(message, control.EngineerMessageFailed, "", "Engineer message delivery failed: "+err.Error(), err)
+		}
+	}
 	updated, cmd := m.launchEmbeddedForProjectWithOptions(project, provider, embeddedLaunchOptions{
-		requireLiveIdle:    message.AgentTaskRevision > 0,
-		requireLiveSession: message.FollowCurrentSession,
+		requireLiveIdle:      message.AgentTaskRevision > 0,
+		requireLiveSession:   message.FollowCurrentSession,
+		keepExistingProvider: true,
 		submissionCheck: func() error {
 			if message.AgentTaskRevision == 0 {
 				return nil
@@ -432,7 +455,7 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 			return m.svc.Store().ValidateTaskReviewDelivery(ctx, message)
 		},
 		modelSelection:  message.EngineerModelSelection,
-		forceNew:        message.SessionMode == control.SessionModeNew,
+		forceNew:        forceNew,
 		prompt:          engineerMessageDeliveryPrompt(message),
 		reveal:          message.Reveal,
 		resumeID:        message.TargetSessionID,

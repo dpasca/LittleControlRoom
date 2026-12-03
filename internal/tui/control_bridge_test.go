@@ -1389,7 +1389,7 @@ func TestExecuteBossTrackedWorktreeLaunchRejectsNonGitBeforeCreatingTodo(t *test
 	waitForControlAsyncRefreshes(t, svc)
 }
 
-func TestExecuteBossControlInvocationQueuesBehindBlockedProvider(t *testing.T) {
+func TestExecuteBossControlInvocationRefusesImplicitProviderChange(t *testing.T) {
 	projectPath := "/tmp/control-boss-blocked"
 	svc := newControlTestService(t)
 	m := Model{
@@ -1429,15 +1429,11 @@ func TestExecuteBossControlInvocationQueuesBehindBlockedProvider(t *testing.T) {
 			break
 		}
 	}
-	if result.Err != nil || !result.OperationPending {
-		t.Fatalf("result = %#v, want pending durable handoff", result)
+	if result.Err == nil || result.OperationPending || result.Delivery != nil {
+		t.Fatalf("result = %#v, want a refusal before queueing", result)
 	}
-	if !strings.Contains(result.Status, "queued for the OpenCode engineer") {
-		t.Fatalf("result status = %q, want queue receipt", result.Status)
-	}
-	message, err := svc.Store().GetEngineerMessage(context.Background(), result.Delivery.MessageID)
-	if err != nil || message.State != control.EngineerMessageQueued {
-		t.Fatalf("queued message = %#v, err=%v", message, err)
+	if !strings.Contains(result.Err.Error(), "Codex session") || !strings.Contains(result.Err.Error(), "separate OpenCode work") {
+		t.Fatalf("result error = %q, want provider conflict and alternatives", result.Err)
 	}
 }
 
