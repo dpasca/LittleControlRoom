@@ -590,6 +590,7 @@ type ProjectSummary struct {
 	MovedAt                                       time.Time
 	PreferredSessionSource                        SessionSource
 	LastOpenedSessionSource                       SessionSource
+	RecordedSessionSources                        []SessionSource `json:",omitempty"`
 	LatestSessionSource                           SessionSource
 	LatestSessionID                               string
 	LatestRawSessionID                            string

@@ -506,6 +506,7 @@ Use `demo_data = true` when you want a reproducible sample set, or a local confi
 - `/` open the command palette
 - Backtick or `/chat` opens Chat over the dashboard, or prompts for setup when its backend is not configured; `Esc` or backtick hides it
 - `↑/↓` move selection
+- The dashboard's AGENT column shows additional saved providers for a checkout, for example `CX+CC` when Codex is displayed and a Claude Code session is also saved. Project detail names the providers and shows which session is open.
 - `Enter` open or resume the selected project's embedded assistant: an open session first, then the assistant you last opened there, then the latest session's assistant; fresh projects and scratch tasks default to Codex unless their create flow preselected another assistant
 - `Esc` hide the visible embedded session pane
 - `alt+o` opens the file/link picker on the latest assistant reply, falling back to all transcript links when that reply has no openable files. `Tab` switches between **Latest reply** and **All transcript**; `←/→` filters **All / Images / Videos / Docs / Folders**. Type to search filenames, link labels, and folders; `ctrl+l` clears filters while keeping the selected file when possible. Counts grow while earlier messages scan in the background. Images have inline previews sized to the terminal; `Enter` opens the selected file in its associated application, and `alt+f` reveals it in its folder when supported, otherwise opens the containing folder.

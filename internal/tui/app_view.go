@@ -1392,6 +1392,10 @@ func (m Model) renderProjectList(width, height int) string {
 		}
 		assessmentText = projectListCellText(assessmentText)
 		runLabel = projectListCellText(runLabel)
+		agentColumn, agentSummary := projectAgentColumn(agentLabel, agentTag, p)
+		if agentSummary != "" {
+			assessmentText = agentSummary + " · " + assessmentText
+		}
 		assessment := truncateText(assessmentText, assessmentW)
 		runRender := truncateText(runLabel, projectListRunWidth)
 		if selectedRow && ansi.StringWidth(runLabel) > projectListRunWidth {
@@ -1416,7 +1420,7 @@ func (m Model) renderProjectList(width, height int) string {
 			" ",
 			cellStyle(lipgloss.NewStyle().Width(10)).Render(last),
 			" ",
-			cellStyle(agentStyle.Width(projectListAgentWidth).Align(lipgloss.Left)).Render(truncateText(agentLabel, projectListAgentWidth)),
+			cellStyle(agentStyle.Width(projectListAgentWidth).Align(lipgloss.Left)).Render(truncateText(agentColumn, projectListAgentWidth)),
 			" ",
 			cellStyle(todoListIndicatorStyle.Width(projectListTODOWidth).Align(lipgloss.Right)).Render(todoCount),
 			" ",

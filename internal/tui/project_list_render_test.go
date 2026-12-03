@@ -492,6 +492,56 @@ func TestProjectDetailShowsOtherSavedProvidersByDefault(t *testing.T) {
 	}
 }
 
+func TestProjectListShowsSavedProvidersOnUnselectedWorktree(t *testing.T) {
+	svc := newControlTestService(t)
+	now := time.Now()
+	root := t.TempDir()
+	worktree := root + "--director"
+	projects := []model.ProjectState{
+		{Path: root, Name: "game", PresentOnDisk: true, InScope: true, WorktreeKind: model.WorktreeKindMain},
+		{
+			Path: worktree, Name: "game--director", PresentOnDisk: true, InScope: true,
+			WorktreeKind: model.WorktreeKindLinked, WorktreeRootPath: root, RepoBranch: "spike/director",
+			Sessions: []model.SessionEvidence{
+				{SessionID: "codex-newest", Format: "modern", LastEventAt: now},
+				{SessionID: "codex-previous", Format: "modern", LastEventAt: now.Add(-time.Minute)},
+				{SessionID: "claude-director", Format: "claude_code", LastEventAt: now.Add(-time.Hour)},
+			},
+		},
+	}
+	for _, project := range projects {
+		if err := svc.Store().UpsertProjectState(t.Context(), project); err != nil {
+			t.Fatal(err)
+		}
+	}
+	summaries, err := svc.Store().ListProjects(t.Context(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := Model{allProjects: summaries, projects: summaries, visibility: visibilityAllFolders}
+	if summaries[0].Path == worktree {
+		m.selected = 1
+	}
+	rendered := ansi.Strip(m.renderProjectList(145, 10))
+	for _, line := range strings.Split(rendered, "\n") {
+		if strings.Contains(line, "game--director") || strings.Contains(line, "spike/director") {
+			if strings.HasPrefix(line, ">") || !strings.Contains(line, "CX+CC") || strings.Contains(line, "CX+CX") {
+				t.Fatalf("want both providers once on the unselected worktree row, got %q", line)
+			}
+			return
+		}
+	}
+	t.Fatalf("worktree row missing:\n%s", rendered)
+}
+
+func TestMixedProviderAgentColumnPreservesRunningTimer(t *testing.T) {
+	project := model.ProjectSummary{RecordedSessionSources: []model.SessionSource{model.SessionSourceClaudeCode, model.SessionSourceCodex}}
+	column, summaryPrefix := projectAgentColumn("CC 06:09", "CC", project)
+	if column != "CC+CX" || summaryPrefix != "CC 06:09" {
+		t.Fatalf("agent cell=%q, summary prefix=%q", column, summaryPrefix)
+	}
+}
+
 func TestRenderProjectListHighlightsEmbeddedSessionDraft(t *testing.T) {
 	prevProfile := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.ANSI256)

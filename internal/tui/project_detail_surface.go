@@ -296,11 +296,15 @@ func (m Model) addProjectSessionProviders(surface *projectDetailSurface, project
 	seen := make(map[control.Provider]bool)
 	var labels []string
 	add := func(provider control.Provider, id, state string) {
-		if provider == "" || id == "" || seen[provider] {
+		if provider == "" || seen[provider] {
 			return
 		}
 		seen[provider] = true
-		labels = append(labels, fmt.Sprintf("%s %s (%s)", provider.Label(), shortID(id), state))
+		label := provider.Label()
+		if id != "" {
+			label += " " + shortID(id)
+		}
+		labels = append(labels, fmt.Sprintf("%s (%s)", label, state))
 	}
 	if snapshot, ok := m.liveCodexSnapshot(project.Path); ok {
 		add(controlProviderFromCodexProvider(embeddedProvider(snapshot)), snapshot.ThreadID, "open")
@@ -309,6 +313,9 @@ func (m Model) addProjectSessionProviders(surface *projectDetailSurface, project
 	for _, session := range sessions {
 		session = model.NormalizeSessionEvidenceIdentity(session)
 		add(control.Provider(session.Source), session.ExternalID(), "saved")
+	}
+	for _, source := range project.RecordedSessionSources {
+		add(control.Provider(source), "", "saved")
 	}
 	if len(labels) > 1 {
 		surface.WrappedField("Session providers", strings.Join(labels, " · "), projectDetailToneValue)

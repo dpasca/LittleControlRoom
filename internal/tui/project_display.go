@@ -374,6 +374,36 @@ func (m Model) projectAgentDisplay(project model.ProjectSummary, now time.Time) 
 	return tag, tag, false
 }
 
+// The AGENT cell shows the row's current provider first. When its state or timer
+// does not fit alongside the saved providers, the row puts that text in Summary.
+func projectAgentColumn(label, tag string, project model.ProjectSummary) (column, summaryPrefix string) {
+	if tag == "" {
+		return label, ""
+	}
+	providers := tag
+	for _, source := range project.RecordedSessionSources {
+		provider := codexProviderFromSessionSource(source)
+		if provider != "" && provider.SourceTag() != tag {
+			if len(providers)+3 > projectListAgentWidth {
+				providers += "+"
+				break
+			}
+			providers += "+" + provider.SourceTag()
+		}
+	}
+	if providers == tag {
+		return label, ""
+	}
+	withState := providers + strings.TrimPrefix(label, tag)
+	if ansi.StringWidth(withState) <= projectListAgentWidth {
+		return withState, ""
+	}
+	if label != tag {
+		summaryPrefix = label
+	}
+	return providers, summaryPrefix
+}
+
 func (m Model) projectLiveEngineerAssessmentSummary(project model.ProjectSummary, now time.Time) (string, bool) {
 	if resolver, ok := m.mergeConflictResolverForProject(project.Path); ok && resolver.active() {
 		return resolver.summary(now), true

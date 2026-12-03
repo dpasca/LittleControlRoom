@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"lcroom/internal/model"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -23,6 +24,7 @@ func projectSummaryBaseQuery() string {
 			p.moved_from_path, p.moved_at,
 			COALESCE(p.preferred_session_source, ''),
 			COALESCE(p.last_opened_session_source, ''),
+			COALESCE((SELECT GROUP_CONCAT(DISTINCT saved.source) FROM project_sessions saved WHERE saved.project_path = p.path), ''),
 			COALESCE(ps.session_id, ''),
 			COALESCE(ps.source, ''),
 			COALESCE(ps.raw_session_id, ''),
@@ -349,7 +351,7 @@ func scanSummaryRow(scanner interface {
 		worktreeKind                                                                                                string
 		worktreeOriginTodoID                                                                                        int64
 		lastActivity, snoozedUntil, lastSessionSeenAt, createdAt, movedAt                                           sql.NullInt64
-		preferredSessionSource, lastOpenedSessionSource                                                             string
+		preferredSessionSource, lastOpenedSessionSource, recordedSessionSources                                     string
 		latestSessionLastEventAt, latestTurnStartedAt                                                               sql.NullInt64
 		latestSessionID, latestSessionSource, latestRawSessionID                                                    sql.NullString
 		latestSessionFormat, latestSessionDetectedPath, latestSessionSnapshotHash                                   sql.NullString
@@ -406,6 +408,7 @@ func scanSummaryRow(scanner interface {
 		&movedAt,
 		&preferredSessionSource,
 		&lastOpenedSessionSource,
+		&recordedSessionSources,
 		&latestSessionID,
 		&latestSessionSource,
 		&latestRawSessionID,
@@ -484,6 +487,12 @@ func scanSummaryRow(scanner interface {
 		LatestCompletedSessionClassificationType: model.SessionCategory(latestCompletedClassificationCategory.String),
 		LatestCompletedSessionSummary:            latestCompletedClassificationSummary.String,
 	}
+	for _, source := range strings.Split(recordedSessionSources, ",") {
+		if normalized := model.NormalizeSessionSource(model.SessionSource(source)); normalized != model.SessionSourceUnknown {
+			p.RecordedSessionSources = append(p.RecordedSessionSources, normalized)
+		}
+	}
+	slices.Sort(p.RecordedSessionSources)
 	if lastActivity.Valid {
 		p.LastActivity = time.Unix(lastActivity.Int64, 0)
 	}
