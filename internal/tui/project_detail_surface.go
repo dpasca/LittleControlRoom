@@ -320,6 +320,9 @@ func (m Model) addProjectSessionProviders(surface *projectDetailSurface, project
 	if len(labels) > 1 {
 		surface.WrappedField("Session providers", strings.Join(labels, " · "), projectDetailToneValue)
 	}
+	if chosen := control.ChosenEngineerProvider(project); chosen != "" && chosen != control.RecordedEngineerProvider(project) {
+		surface.Field("Default engineer", chosen.Label(), projectDetailToneValue)
+	}
 }
 
 func renderProjectDetailSurface(surface projectDetailSurface, width int) string {

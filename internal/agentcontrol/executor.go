@@ -271,6 +271,9 @@ func (e *Executor) preflightEngineerSend(ctx context.Context, invocation control
 	if project.CategoryPrivate && !sameCheckoutPath(project.Path, e.originProjectPath) {
 		return nil // Avoid disclosing private session metadata in the proposal response.
 	}
+	if chosen := control.ChosenEngineerProvider(project); chosen != "" && !input.FollowCurrentSession {
+		return control.EngineerSendPreferenceConflict(input.Provider, chosen)
+	}
 	return control.EngineerSendProviderConflict(input.Provider, control.RecordedEngineerProvider(project))
 }
 

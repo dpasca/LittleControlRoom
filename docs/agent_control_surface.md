@@ -345,10 +345,13 @@ the bound recipient to avoid duplicating the message into another conversation.
 Replies intended for the original caller, task reviews, and automatic completion
 reports continue to use exact session addresses.
 
-When a send without an exact target requests a different provider from the
-project's session, LCR refuses the proposal and names the existing provider.
-This also applies to `session_mode: new`. Use `agent_task.create` or a dedicated
-worktree for separate work with another provider.
+For ordinary sends without a session address, use the provider the operator
+last chose for the project. A newer conversation from another provider leaves
+that choice in place. For projects without an operator choice, use the
+project's current provider. LCR checks for a conflicting provider before
+dispatch, including in `session_mode: new`. Use `agent_task.create` or a
+dedicated worktree for separate work. Exact addresses and
+`follow_current_session` retain their explicit routing.
 
 After confirmation, the host writes the message to SQLite before attempting a
 provider call. It resumes an exact idle target and starts a turn. An eligible

@@ -535,10 +535,44 @@ func TestProjectListShowsSavedProvidersOnUnselectedWorktree(t *testing.T) {
 }
 
 func TestMixedProviderAgentColumnPreservesRunningTimer(t *testing.T) {
-	project := model.ProjectSummary{RecordedSessionSources: []model.SessionSource{model.SessionSourceClaudeCode, model.SessionSourceCodex}}
-	column, summaryPrefix := projectAgentColumn("CC 06:09", "CC", project)
+	now := time.Now()
+	project := model.ProjectSummary{PreviousSessionSource: model.SessionSourceCodex, SessionProviderSwitchedAt: now}
+	column, summaryPrefix := (Model{}).projectAgentColumn("CC 06:09", "CC", project, now)
 	if column != "CC+CX" || summaryPrefix != "CC 06:09" {
 		t.Fatalf("agent cell=%q, summary prefix=%q", column, summaryPrefix)
+	}
+}
+
+func TestOlderProviderBadgeExpiresUnlessOpenOrAwaitingDelivery(t *testing.T) {
+	now := time.Now()
+	project := model.ProjectSummary{
+		Path: t.TempDir(), LatestSessionFormat: "modern",
+		PreviousSessionSource: model.SessionSourceClaudeCode, SessionProviderSwitchedAt: now.Add(-projectProviderSwitchWindow),
+		RecordedSessionSources: []model.SessionSource{model.SessionSourceClaudeCode, model.SessionSourceCodex},
+	}
+	m := Model{}
+	if got, _ := m.projectAgentColumn("CX", "CX", project, now.Add(-time.Second)); got != "CX+CC" {
+		t.Fatalf("badge just before expiry = %q", got)
+	}
+	if got, _ := m.projectAgentColumn("CX", "CX", project, now); got != "CX" {
+		t.Fatalf("badge at expiry = %q", got)
+	}
+	project.PendingTargetSessionSources = []model.SessionSource{model.SessionSourceClaudeCode}
+	if got, _ := m.projectAgentColumn("CX", "CX", project, now); got != "CX+CC" {
+		t.Fatalf("badge with exact queued message = %q", got)
+	}
+	project.PendingTargetSessionSources = nil
+	m.codexManager = codexapp.NewManagerWithFactory(func(req codexapp.LaunchRequest, _ func()) (codexapp.Session, error) {
+		return &fakeCodexSession{projectPath: req.ProjectPath, snapshot: codexapp.Snapshot{
+			Provider: req.Provider, ThreadID: "old-director", Started: true,
+			PendingApproval: &codexapp.ApprovalRequest{ID: "approval"},
+		}}, nil
+	})
+	if _, _, err := m.codexManager.Open(codexapp.LaunchRequest{ProjectPath: project.Path, Provider: codexapp.ProviderClaudeCode}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := m.projectAgentColumn("CC", "CC", project, now); got != "CC+CX" {
+		t.Fatalf("badge with older provider awaiting approval = %q", got)
 	}
 }
 

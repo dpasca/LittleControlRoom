@@ -24,7 +24,15 @@ func projectSummaryBaseQuery() string {
 			p.moved_from_path, p.moved_at,
 			COALESCE(p.preferred_session_source, ''),
 			COALESCE(p.last_opened_session_source, ''),
+			COALESCE((SELECT chosen.raw_session_id FROM project_sessions chosen
+				WHERE chosen.project_path = p.path AND chosen.source = p.last_opened_session_source AND chosen.source <> ''
+				ORDER BY chosen.last_event_at DESC LIMIT 1), ''),
 			COALESCE((SELECT GROUP_CONCAT(DISTINCT saved.source) FROM project_sessions saved WHERE saved.project_path = p.path), ''),
+			COALESCE((SELECT GROUP_CONCAT(DISTINCT pending.provider) FROM engineer_messages pending
+				WHERE pending.project_path = p.path AND pending.state IN ('queued', 'delivering')
+				  AND pending.target_session_id <> '' AND pending.follow_current_session = 0
+				  AND (pending.expires_at = 0 OR pending.expires_at > unixepoch())), ''),
+			p.previous_session_source, p.session_provider_switched_at,
 			COALESCE(ps.session_id, ''),
 			COALESCE(ps.source, ''),
 			COALESCE(ps.raw_session_id, ''),
@@ -351,7 +359,9 @@ func scanSummaryRow(scanner interface {
 		worktreeKind                                                                                                string
 		worktreeOriginTodoID                                                                                        int64
 		lastActivity, snoozedUntil, lastSessionSeenAt, createdAt, movedAt                                           sql.NullInt64
-		preferredSessionSource, lastOpenedSessionSource, recordedSessionSources                                     string
+		preferredSessionSource, lastOpenedSessionSource, lastOpenedProviderSessionID                                string
+		recordedSessionSources, pendingTargetSessionSources, previousSessionSource                                  string
+		sessionProviderSwitchedAt                                                                                   sql.NullInt64
 		latestSessionLastEventAt, latestTurnStartedAt                                                               sql.NullInt64
 		latestSessionID, latestSessionSource, latestRawSessionID                                                    sql.NullString
 		latestSessionFormat, latestSessionDetectedPath, latestSessionSnapshotHash                                   sql.NullString
@@ -408,7 +418,11 @@ func scanSummaryRow(scanner interface {
 		&movedAt,
 		&preferredSessionSource,
 		&lastOpenedSessionSource,
+		&lastOpenedProviderSessionID,
 		&recordedSessionSources,
+		&pendingTargetSessionSources,
+		&previousSessionSource,
+		&sessionProviderSwitchedAt,
 		&latestSessionID,
 		&latestSessionSource,
 		&latestRawSessionID,
@@ -472,6 +486,10 @@ func scanSummaryRow(scanner interface {
 		MovedFromPath:                            movedFromPath,
 		PreferredSessionSource:                   model.NormalizeSessionSource(model.SessionSource(preferredSessionSource)),
 		LastOpenedSessionSource:                  model.NormalizeSessionSource(model.SessionSource(lastOpenedSessionSource)),
+		LastOpenedProviderSessionID:              lastOpenedProviderSessionID,
+		RecordedSessionSources:                   parseProjectSessionSources(recordedSessionSources),
+		PendingTargetSessionSources:              parseProjectSessionSources(pendingTargetSessionSources),
+		PreviousSessionSource:                    model.NormalizeSessionSource(model.SessionSource(previousSessionSource)),
 		LatestSessionSource:                      normalizedSource,
 		LatestSessionID:                          normalizedSessionID,
 		LatestRawSessionID:                       normalizedRawSessionID,
@@ -487,12 +505,9 @@ func scanSummaryRow(scanner interface {
 		LatestCompletedSessionClassificationType: model.SessionCategory(latestCompletedClassificationCategory.String),
 		LatestCompletedSessionSummary:            latestCompletedClassificationSummary.String,
 	}
-	for _, source := range strings.Split(recordedSessionSources, ",") {
-		if normalized := model.NormalizeSessionSource(model.SessionSource(source)); normalized != model.SessionSourceUnknown {
-			p.RecordedSessionSources = append(p.RecordedSessionSources, normalized)
-		}
+	if sessionProviderSwitchedAt.Valid {
+		p.SessionProviderSwitchedAt = time.Unix(sessionProviderSwitchedAt.Int64, 0)
 	}
-	slices.Sort(p.RecordedSessionSources)
 	if lastActivity.Valid {
 		p.LastActivity = time.Unix(lastActivity.Int64, 0)
 	}
@@ -525,6 +540,17 @@ func scanSummaryRow(scanner interface {
 		p.LatestCompletedSessionClassificationUpdatedAt = time.Unix(latestCompletedClassificationUpdatedAt.Int64, 0)
 	}
 	return p, nil
+}
+
+func parseProjectSessionSources(value string) []model.SessionSource {
+	var sources []model.SessionSource
+	for _, source := range strings.Split(value, ",") {
+		if normalized := model.NormalizeSessionSource(model.SessionSource(source)); normalized != model.SessionSourceUnknown {
+			sources = append(sources, normalized)
+		}
+	}
+	slices.Sort(sources)
+	return slices.Compact(sources)
 }
 
 func (s *Store) GetSessionClassificationCounts(ctx context.Context, inScopeOnly bool) (map[model.SessionClassificationStatus]int, error) {
@@ -737,6 +763,11 @@ func (s *Store) UpsertProjectState(ctx context.Context, state model.ProjectState
 				session_format = ?
 			WHERE session_id = ?
 		`, state.Path, string(session.Source), session.RawSessionID, session.SessionFile, session.Format, session.SessionID); err != nil {
+			return err
+		}
+	}
+	if len(state.Sessions) > 0 {
+		if err = recordProjectSessionProviderSwitch(ctx, tx, state.Path); err != nil {
 			return err
 		}
 	}
@@ -1157,8 +1188,8 @@ func (s *Store) MoveProjectPath(ctx context.Context, oldPath, newPath string, mo
 	}
 
 	result, err := tx.ExecContext(ctx, `
-		INSERT INTO projects(path, name, kind, last_activity, status, attention_score, present_on_disk, missing_since, worktree_root_path, worktree_kind, worktree_parent_branch, worktree_initial_branch, worktree_merge_status, worktree_origin_todo_id, repo_branch, repo_dirty, repo_conflict, repo_sync_status, repo_ahead_count, repo_behind_count, repo_submodule_dirty_count, repo_submodule_unpushed_count, forgotten, manually_added, in_scope, archived, pinned, snoozed_until, last_session_seen_at, run_command, moved_from_path, moved_at, preferred_session_source, last_opened_session_source, created_at, updated_at)
-		SELECT ?, name, kind, last_activity, status, attention_score, present_on_disk, missing_since, worktree_root_path, worktree_kind, worktree_parent_branch, worktree_initial_branch, worktree_merge_status, worktree_origin_todo_id, repo_branch, repo_dirty, repo_conflict, repo_sync_status, repo_ahead_count, repo_behind_count, repo_submodule_dirty_count, repo_submodule_unpushed_count, forgotten, manually_added, in_scope, archived, pinned, snoozed_until, last_session_seen_at, run_command, ?, ?, preferred_session_source, last_opened_session_source, created_at, ?
+		INSERT INTO projects(path, name, kind, last_activity, status, attention_score, present_on_disk, missing_since, worktree_root_path, worktree_kind, worktree_parent_branch, worktree_initial_branch, worktree_merge_status, worktree_origin_todo_id, repo_branch, repo_dirty, repo_conflict, repo_sync_status, repo_ahead_count, repo_behind_count, repo_submodule_dirty_count, repo_submodule_unpushed_count, forgotten, manually_added, in_scope, archived, pinned, snoozed_until, last_session_seen_at, run_command, moved_from_path, moved_at, preferred_session_source, last_opened_session_source, observed_session_source, previous_session_source, session_provider_switched_at, created_at, updated_at)
+		SELECT ?, name, kind, last_activity, status, attention_score, present_on_disk, missing_since, worktree_root_path, worktree_kind, worktree_parent_branch, worktree_initial_branch, worktree_merge_status, worktree_origin_todo_id, repo_branch, repo_dirty, repo_conflict, repo_sync_status, repo_ahead_count, repo_behind_count, repo_submodule_dirty_count, repo_submodule_unpushed_count, forgotten, manually_added, in_scope, archived, pinned, snoozed_until, last_session_seen_at, run_command, ?, ?, preferred_session_source, last_opened_session_source, observed_session_source, previous_session_source, session_provider_switched_at, created_at, ?
 		FROM projects
 		WHERE path = ?
 	`, newPath, oldPath, movedAt.Unix(), movedAt.Unix(), oldPath)

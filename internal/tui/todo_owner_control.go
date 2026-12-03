@@ -27,11 +27,11 @@ func (m Model) preflightEngineerSend(inv control.Invocation) error {
 		if err != nil {
 			return nil // Execution can resolve persisted destinations the UI has not loaded.
 		}
-		provider, err := m.resolveControlEngineerProvider(input.Provider, project)
+		provider, err := m.resolveEngineerSendProvider(input.Provider, project)
 		if err != nil {
 			return err
 		}
-		return m.engineerSendProviderConflict(project, provider, input.SessionMode)
+		return m.engineerSendProviderConflict(project, provider, input.SessionMode, input.FollowCurrentSession)
 	}
 	if input.TodoID <= 0 || m.codexManager == nil {
 		return nil

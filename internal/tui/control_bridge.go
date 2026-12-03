@@ -930,7 +930,7 @@ func (m Model) queueUnloadedEngineerMessageCmd(inv control.Invocation, input con
 				return engineerMessageQueuedMsg{err: err}
 			}
 		}
-		provider, err := m.resolveControlEngineerProvider(input.Provider, project)
+		provider, err := m.resolveEngineerSendProvider(input.Provider, project)
 		if err != nil {
 			return engineerMessageQueuedMsg{err: err}
 		}
@@ -989,13 +989,13 @@ func (m Model) executeEngineerSendPromptWithTrackedTodo(input control.EngineerSe
 		return controlInvocationOutcome{model: m, err: err}
 	}
 	project = resolvedProject
-	provider, err := m.resolveControlEngineerProvider(input.Provider, project)
+	provider, err := m.resolveEngineerSendProvider(input.Provider, project)
 	if err != nil {
 		m.status = "Control request failed: " + err.Error()
 		return controlInvocationOutcome{model: m, err: err}
 	}
 	if input.TargetSessionID == "" {
-		if err := m.engineerSendProviderConflict(project, provider, input.SessionMode); err != nil {
+		if err := m.engineerSendProviderConflict(project, provider, input.SessionMode, input.FollowCurrentSession); err != nil {
 			m.status = "Control request refused: " + err.Error()
 			return controlInvocationOutcome{model: m, err: err}
 		}
@@ -3587,4 +3587,11 @@ func (m Model) resolveControlEngineerProvider(provider control.Provider, project
 	default:
 		return "", fmt.Errorf("unsupported engineer provider: %s", provider)
 	}
+}
+
+func (m Model) resolveEngineerSendProvider(requested control.Provider, project model.ProjectSummary) (codexapp.Provider, error) {
+	if chosen := control.ChosenEngineerProvider(project); requested.Normalized() == control.ProviderAuto && chosen != "" {
+		return codexProviderFromControlProvider(chosen), nil
+	}
+	return m.resolveControlEngineerProvider(requested, project)
 }

@@ -77,6 +77,10 @@ func TestCurrentSessionMessageSchemaMigrationPreservesExactTargets(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The legacy schema predates both the follow-current column and this index.
+	if _, err := st.db.ExecContext(ctx, `DROP INDEX idx_engineer_messages_pending_targets`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := st.db.ExecContext(ctx, `ALTER TABLE engineer_messages DROP COLUMN follow_current_session`); err != nil {
 		t.Fatal(err)
 	}

@@ -81,6 +81,13 @@ func (m Model) createEngineerMessageCmd(inv control.Invocation, input control.En
 	targetSessionID := strings.TrimSpace(input.TargetSessionID)
 	if targetSessionID == "" && !input.FollowCurrentSession && input.SessionMode == control.SessionModeResumeOrNew {
 		targetSessionID = m.selectedProjectSessionID(project, provider)
+		if requested := controlProviderFromCodexProvider(provider); targetSessionID == "" &&
+			requested == control.ChosenEngineerProvider(project) &&
+			control.RecordedEngineerProvider(project) != "" && requested != control.RecordedEngineerProvider(project) {
+			return func() tea.Msg {
+				return engineerMessageQueuedMsg{err: fmt.Errorf("LCR could not find a saved %s session to resume. Choose an exact session or request a fresh session explicitly", provider.Label())}
+			}
+		}
 	}
 	message := control.EngineerMessage{
 		EngineerModelSelection: input.EngineerModelSelection,
@@ -140,8 +147,14 @@ func (m Model) createEngineerMessageCmd(inv control.Invocation, input control.En
 	}
 }
 
-func (m Model) engineerSendProviderConflict(project model.ProjectSummary, provider codexapp.Provider, mode control.SessionMode) error {
+func (m Model) engineerSendProviderConflict(project model.ProjectSummary, provider codexapp.Provider, mode control.SessionMode, followCurrent bool) error {
 	requested := controlProviderFromCodexProvider(provider)
+	chosen := control.ChosenEngineerProvider(project)
+	if !followCurrent {
+		if err := control.EngineerSendPreferenceConflict(requested, chosen); err != nil {
+			return err
+		}
+	}
 	if current, ok := m.managedEmbeddedProviderForProject(project.Path); ok {
 		if err := control.EngineerSendProviderConflict(requested, controlProviderFromCodexProvider(current)); err != nil {
 			return err
@@ -149,6 +162,9 @@ func (m Model) engineerSendProviderConflict(project model.ProjectSummary, provid
 		if mode != control.SessionModeNew {
 			return nil
 		}
+	}
+	if chosen != "" && !followCurrent {
+		return nil
 	}
 	return control.EngineerSendProviderConflict(requested, control.RecordedEngineerProvider(project))
 }
@@ -293,7 +309,7 @@ func (m Model) engineerMessageDisposition(message control.EngineerMessage) engin
 		}
 	}
 	if !message.FollowCurrentSession && (forceNew || strings.TrimSpace(message.TargetSessionID) == "") {
-		if err := m.engineerSendProviderConflict(project, provider, message.SessionMode); err != nil {
+		if err := m.engineerSendProviderConflict(project, provider, message.SessionMode, false); err != nil {
 			return engineerMessageDisposition{project: project, failure: err}
 		}
 	}
@@ -438,7 +454,7 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 	provider := codexProviderFromControlProvider(message.Provider)
 	forceNew := message.SessionMode == control.SessionModeNew
 	if !message.FollowCurrentSession && (forceNew || strings.TrimSpace(message.TargetSessionID) == "") {
-		if err := m.engineerSendProviderConflict(project, provider, message.SessionMode); err != nil {
+		if err := m.engineerSendProviderConflict(project, provider, message.SessionMode, false); err != nil {
 			return m, m.recordEngineerMessageStateCmd(message, control.EngineerMessageFailed, "", "Engineer message delivery failed: "+err.Error(), err)
 		}
 	}

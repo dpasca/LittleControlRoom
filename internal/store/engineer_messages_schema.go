@@ -34,7 +34,11 @@ func (s *Store) ensureEngineerMessagesFollowCurrentColumn(ctx context.Context) e
 			return fmt.Errorf("add engineer_messages.%s column: %w", column, err)
 		}
 	}
-	return nil
+	_, err = s.db.ExecContext(ctx, `
+		CREATE INDEX IF NOT EXISTS idx_engineer_messages_pending_targets ON engineer_messages(project_path)
+		WHERE state IN ('queued', 'delivering') AND target_session_id <> '' AND follow_current_session = 0
+	`)
+	return err
 }
 
 func (s *Store) ensureEngineerMessagesWakeupColumns(ctx context.Context) error {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"lcroom/internal/codexapp"
 	"lcroom/internal/control"
@@ -13,6 +14,45 @@ import (
 type fakeResumeAliasSession struct {
 	*fakeCodexSession
 	resumeIDs map[string]struct{}
+}
+
+func TestUntargetedEngineerSendResumesChosenProviderAfterNewerProvider(t *testing.T) {
+	svc := newControlTestService(t)
+	path := t.TempDir()
+	now := time.Now()
+	if err := svc.Store().UpsertProjectState(t.Context(), model.ProjectState{
+		Path: path, PresentOnDisk: true, InScope: true,
+		Sessions: []model.SessionEvidence{
+			{SessionID: "codex-recent", Format: "modern", LastEventAt: now},
+			{SessionID: "claude-director", Format: "claude_code", LastEventAt: now.Add(-7 * 24 * time.Hour)},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Store().SetProjectLastOpenedSessionSource(t.Context(), path, model.SessionSourceClaudeCode); err != nil {
+		t.Fatal(err)
+	}
+	project, err := svc.Store().GetProjectSummary(t.Context(), path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := Model{svc: svc, allProjects: []model.ProjectSummary{project}}
+	input := control.EngineerSendPromptInput{
+		ProjectPath: path, Provider: control.ProviderAuto, SessionMode: control.SessionModeResumeOrNew, Prompt: "Continue.",
+	}
+	outcome := m.executeEngineerSendPromptWithTrackedTodo(input, project, model.TodoItem{ProjectPath: path})
+	if outcome.err != nil || outcome.cmd == nil {
+		t.Fatalf("automatic send rejected: %v", outcome.err)
+	}
+	queued := outcome.cmd().(engineerMessageQueuedMsg)
+	if queued.err != nil || queued.message.Provider != control.ProviderClaudeCode || queued.message.TargetSessionID != "claude-director" {
+		t.Fatalf("queued send did not bind the director: %+v", queued)
+	}
+	input.Provider = control.ProviderCodex
+	outcome = m.executeEngineerSendPromptWithTrackedTodo(input, project, model.TodoItem{ProjectPath: path})
+	if outcome.err == nil || !strings.Contains(outcome.err.Error(), "operator chose Claude Code") {
+		t.Fatalf("untargeted Codex send was not refused: %v", outcome.err)
+	}
 }
 
 func TestQueuedEngineerMessagesHandleProviderMismatch(t *testing.T) {

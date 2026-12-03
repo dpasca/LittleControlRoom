@@ -46,6 +46,7 @@ type codexSessionOpenedMsg struct {
 	restartIntentKey string
 	restartWarmup    bool
 	deliveryDeferred bool
+	rememberProvider bool
 	trackingErr      error
 	err              error
 }
@@ -228,6 +229,9 @@ func (m Model) applyCodexSessionOpenedMsg(msg codexSessionOpenedMsg) (tea.Model,
 	renameRefreshCmd = batchCmds(renameRefreshCmd, m.recordEmbeddedSessionTransitionCmd(msg.projectPath, msg.snapshot))
 	revealOnOpen := m.revealEmbeddedOpenOnSessionOpened(msg)
 	superseded := msg.openRequestID != 0 && msg.openRequestID < m.codexOpenRequestSeq
+	if msg.rememberProvider && !superseded {
+		renameRefreshCmd = batchCmds(renameRefreshCmd, m.rememberOpenedEmbeddedProvider(msg.projectPath, embeddedProvider(msg.snapshot)))
+	}
 	focusInput := revealOnOpen
 	draft, hasTodoLaunchDraft := m.todoLaunchDraftFor(msg.projectPath)
 	if hasTodoLaunchDraft {
@@ -1189,6 +1193,12 @@ func (m Model) launchEmbeddedForProjectWithOptions(p model.ProjectSummary, provi
 		}
 	}
 	if !options.forceNew && strings.TrimSpace(options.prompt) == "" {
+		if pending := m.codexPendingOpen; pending != nil && normalizeProjectPath(pending.projectPath) == normalizeProjectPath(p.Path) {
+			if pendingProvider := m.codexPendingOpenProvider(); pendingProvider != provider {
+				m.status = fmt.Sprintf("The %s session is still opening. Wait for it to settle before opening %s.", pendingProvider.Label(), provider.Label())
+				return m, nil
+			}
+		}
 		if updated, ok := m.revealPendingEmbeddedOpen(p.Path); ok {
 			rememberCmd := updated.rememberUserOpenedEmbeddedProvider(options, p.Path, updated.codexPendingOpenProvider())
 			return updated, rememberCmd
@@ -1805,6 +1815,9 @@ func (m Model) selectedProjectSessionID(project model.ProjectSummary, provider c
 	if providerForSessionFormat(project.LatestSessionFormat) == provider.Normalized() {
 		return strings.TrimSpace(project.ExternalLatestSessionID())
 	}
+	if codexProviderFromSessionSource(project.LastOpenedSessionSource) == provider.Normalized() {
+		return project.LastOpenedProviderSessionID
+	}
 	return ""
 }
 
@@ -2039,6 +2052,7 @@ func (m *Model) rememberOpenedEmbeddedProvider(projectPath string, provider code
 		for i := range projects {
 			if filepath.Clean(projects[i].Path) == path && projects[i].LastOpenedSessionSource != source {
 				projects[i].LastOpenedSessionSource = source
+				projects[i].LastOpenedProviderSessionID = ""
 				changed = true
 			}
 		}
@@ -2048,6 +2062,7 @@ func (m *Model) rememberOpenedEmbeddedProvider(projectPath string, provider code
 	remember(m.projects)
 	if filepath.Clean(m.detail.Summary.Path) == path && m.detail.Summary.LastOpenedSessionSource != source {
 		m.detail.Summary.LastOpenedSessionSource = source
+		m.detail.Summary.LastOpenedProviderSessionID = ""
 		changed = true
 	}
 	if !changed || m.svc == nil || m.svc.Store() == nil || m.isAgentTaskProjectPath(path) {

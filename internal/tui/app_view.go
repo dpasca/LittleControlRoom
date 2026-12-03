@@ -1392,7 +1392,7 @@ func (m Model) renderProjectList(width, height int) string {
 		}
 		assessmentText = projectListCellText(assessmentText)
 		runLabel = projectListCellText(runLabel)
-		agentColumn, agentSummary := projectAgentColumn(agentLabel, agentTag, p)
+		agentColumn, agentSummary := m.projectAgentColumn(agentLabel, agentTag, p, now)
 		if agentSummary != "" {
 			assessmentText = agentSummary + " · " + assessmentText
 		}

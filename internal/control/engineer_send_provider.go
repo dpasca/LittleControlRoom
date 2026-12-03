@@ -13,6 +13,18 @@ func RecordedEngineerProvider(project model.ProjectSummary) Provider {
 	return Provider(source)
 }
 
+// ChosenEngineerProvider is the last provider explicitly opened by the operator.
+func ChosenEngineerProvider(project model.ProjectSummary) Provider {
+	return Provider(model.NormalizeSessionSource(project.LastOpenedSessionSource))
+}
+
+func EngineerSendPreferenceConflict(requested, chosen Provider) error {
+	if chosen == "" || requested == ProviderAuto || requested == chosen {
+		return nil
+	}
+	return fmt.Errorf("the operator chose %s for this project. Send to that session, target a specific session explicitly, or start separate %s work with agent_task.create or in a dedicated worktree", chosen.Label(), requested.Label())
+}
+
 func EngineerSendProviderConflict(requested, existing Provider) error {
 	if existing == "" || requested == ProviderAuto || requested == existing {
 		return nil

@@ -67,7 +67,9 @@ func (m Model) updateNormalMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if updated, cmd, handled := m.inspectMergeConflictResolverForProject(project); handled {
 				return updated, cmd
 			}
-			return m.launchEmbeddedForSelection(m.preferredEmbeddedProviderForProject(project), false, "")
+			return m.launchEmbeddedForProjectWithOptions(project, m.preferredEmbeddedProviderForProject(project), embeddedLaunchOptions{
+				reveal: true, userOpened: project.LastOpenedSessionSource == "",
+			})
 		}
 		if m.focusedPane == focusRuntime {
 			return m, m.activateRuntimePaneAction()

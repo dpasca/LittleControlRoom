@@ -2270,6 +2270,7 @@ func (m *Model) handoffVisibleCodexSessionToSelectionCmd(
 		opened.status = prefix + strings.TrimSpace(opened.status)
 		opened.visibleStatus = prefix + strings.TrimSpace(opened.visibleStatus)
 		opened.backgroundStatus = prefix + strings.TrimSpace(opened.backgroundStatus)
+		opened.rememberProvider = modelSelected
 		return opened
 	})
 }

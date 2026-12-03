@@ -42,7 +42,7 @@ func (m Model) engineerHandoffModelPickerInvocation(inv control.Invocation) (con
 		if err != nil {
 			return inv, err
 		}
-		provider, err := m.resolveControlEngineerProvider(input.Provider, project)
+		provider, err := m.resolveEngineerSendProvider(input.Provider, project)
 		if err != nil {
 			return inv, err
 		}

@@ -13,6 +13,7 @@ import (
 	"lcroom/internal/projectrun"
 	"lcroom/internal/uisurface"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -374,25 +375,38 @@ func (m Model) projectAgentDisplay(project model.ProjectSummary, now time.Time) 
 	return tag, tag, false
 }
 
-// The AGENT cell shows the row's current provider first. When its state or timer
-// does not fit alongside the saved providers, the row puts that text in Summary.
-func projectAgentColumn(label, tag string, project model.ProjectSummary) (column, summaryPrefix string) {
+const projectProviderSwitchWindow = 48 * time.Hour
+
+// The AGENT cell shows the current provider, a recent predecessor, and any
+// provider that still has an open session or an exact message awaiting delivery.
+func (m Model) projectAgentColumn(label, tag string, project model.ProjectSummary, now time.Time) (column, summaryPrefix string) {
 	if tag == "" {
 		return label, ""
 	}
-	providers := tag
-	for _, source := range project.RecordedSessionSources {
-		provider := codexProviderFromSessionSource(source)
-		if provider != "" && provider.SourceTag() != tag {
-			if len(providers)+3 > projectListAgentWidth {
-				providers += "+"
-				break
-			}
-			providers += "+" + provider.SourceTag()
+	tags := []string{tag}
+	add := func(provider codexapp.Provider) {
+		if provider != "" && !slices.Contains(tags, provider.SourceTag()) {
+			tags = append(tags, provider.SourceTag())
 		}
 	}
-	if providers == tag {
+	for _, source := range project.PendingTargetSessionSources {
+		add(codexProviderFromSessionSource(source))
+	}
+	latest := providerForSessionFormat(project.LatestSessionFormat)
+	if live, ok := m.liveCodexSnapshot(project.Path); ok && embeddedProvider(live) != latest {
+		add(embeddedProvider(live))
+		add(latest)
+	}
+	if switched := project.SessionProviderSwitchedAt; !switched.IsZero() && now.Before(switched.Add(projectProviderSwitchWindow)) {
+		add(codexProviderFromSessionSource(project.PreviousSessionSource))
+		add(latest)
+	}
+	if len(tags) == 1 {
 		return label, ""
+	}
+	providers := strings.Join(tags, "+")
+	if len(providers) > projectListAgentWidth {
+		providers = strings.Join(tags[:3], "+") + "+"
 	}
 	withState := providers + strings.TrimPrefix(label, tag)
 	if ansi.StringWidth(withState) <= projectListAgentWidth {

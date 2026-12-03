@@ -83,6 +83,9 @@ func (s *Store) initSchema(ctx context.Context) error {
 			moved_at INTEGER,
 			preferred_session_source TEXT NOT NULL DEFAULT '',
 			last_opened_session_source TEXT NOT NULL DEFAULT '',
+			observed_session_source TEXT NOT NULL DEFAULT '',
+			previous_session_source TEXT NOT NULL DEFAULT '',
+			session_provider_switched_at INTEGER,
 			created_at INTEGER,
 			updated_at INTEGER NOT NULL
 		);`,
@@ -634,6 +637,9 @@ func (s *Store) initSchema(ctx context.Context) error {
 		return err
 	}
 	if err := s.ensureProjectSessionsIdentityColumns(ctx); err != nil {
+		return err
+	}
+	if err := s.ensureProjectSessionProviderSwitchColumns(ctx); err != nil {
 		return err
 	}
 	if err := s.ensureSessionClassificationStageColumns(ctx); err != nil {
