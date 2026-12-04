@@ -1310,7 +1310,7 @@ func (m Model) renderProjectList(width, height int) string {
 		if !selectedRow && p.WorktreeKind == model.WorktreeKindLinked && projectWorktreeDetached(p) {
 			nameLabel = truncateMiddleText(projectListCellText(nameLabel), projectW-ansi.StringWidth(namePrefix))
 		}
-		nameRender := projectListNameCellText(namePrefix, nameLabel, projectW, selectedRow, m.marqueeOffset)
+		nameRender := projectListMarqueeCellText(namePrefix, nameLabel, projectW, selectedRow, m.marqueeOffset)
 		runtimeSnapshot := m.projectRuntimeSnapshot(p.Path)
 		agentLabel, agentTag, agentLive := m.projectAgentDisplay(p, now)
 		agentStyle := sourceStyleForTag(agentTag, agentLive)
@@ -1390,20 +1390,15 @@ func (m Model) renderProjectList(width, height int) string {
 			}
 			runState = projectRunError
 		}
-		assessmentText = projectListCellText(assessmentText)
 		runLabel = projectListCellText(runLabel)
 		agentColumn, agentSummary := m.projectAgentColumn(agentLabel, agentTag, p, now)
-		if agentSummary != "" {
-			assessmentText = agentSummary + " · " + assessmentText
+		if agentSummary != "" && assessmentText != "" {
+			agentSummary += " · "
 		}
-		assessment := truncateText(assessmentText, assessmentW)
+		assessmentRender := projectListMarqueeCellText(agentSummary, assessmentText, assessmentW, selectedRow, m.marqueeOffset)
 		runRender := truncateText(runLabel, projectListRunWidth)
 		if selectedRow && ansi.StringWidth(runLabel) > projectListRunWidth {
 			runRender = marqueeScrollText(runLabel, projectListRunWidth, m.marqueeOffset)
-		}
-		assessmentRender := assessment
-		if selectedRow && ansi.StringWidth(assessmentText) > assessmentW {
-			assessmentRender = marqueeScrollText(assessmentText, assessmentW, m.marqueeOffset)
 		}
 		selectionMarker := " "
 		selectionMarkerStyle := lipgloss.NewStyle().Width(projectListSelectionGutterWidth)

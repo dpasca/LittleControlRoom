@@ -377,8 +377,8 @@ func (m Model) projectAgentDisplay(project model.ProjectSummary, now time.Time) 
 
 const projectProviderSwitchWindow = 48 * time.Hour
 
-// The AGENT cell shows the current provider, a recent predecessor, and any
-// provider that still has an open session or an exact message awaiting delivery.
+// Keep the current provider's state visible in AGENT. When the additional
+// provider badges do not fit alongside it, show them in SUMMARY.
 func (m Model) projectAgentColumn(label, tag string, project model.ProjectSummary, now time.Time) (column, summaryPrefix string) {
 	if tag == "" {
 		return label, ""
@@ -401,21 +401,16 @@ func (m Model) projectAgentColumn(label, tag string, project model.ProjectSummar
 		add(codexProviderFromSessionSource(project.PreviousSessionSource))
 		add(latest)
 	}
-	if len(tags) == 1 {
-		return label, ""
-	}
 	providers := strings.Join(tags, "+")
-	if len(providers) > projectListAgentWidth {
-		providers = strings.Join(tags[:3], "+") + "+"
-	}
-	withState := providers + strings.TrimPrefix(label, tag)
+	state := strings.TrimPrefix(label, tag)
+	withState := providers + state
 	if ansi.StringWidth(withState) <= projectListAgentWidth {
 		return withState, ""
 	}
-	if label != tag {
-		summaryPrefix = label
+	if ansi.StringWidth(label) > projectListAgentWidth {
+		return strings.TrimSpace(state), providers
 	}
-	return providers, summaryPrefix
+	return label, providers
 }
 
 func (m Model) projectLiveEngineerAssessmentSummary(project model.ProjectSummary, now time.Time) (string, bool) {
@@ -793,9 +788,9 @@ func projectListCellText(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
-// projectListNameCellText keeps hierarchy markers fixed while the selected
-// project's label scrolls inside the remaining cell width.
-func projectListNameCellText(prefix, label string, width int, selected bool, offset int) string {
+// projectListMarqueeCellText keeps the prefix fixed while the selected row's
+// text scrolls inside the remaining cell width.
+func projectListMarqueeCellText(prefix, label string, width int, selected bool, offset int) string {
 	if width <= 0 {
 		return ""
 	}

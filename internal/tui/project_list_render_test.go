@@ -538,8 +538,56 @@ func TestMixedProviderAgentColumnPreservesRunningTimer(t *testing.T) {
 	now := time.Now()
 	project := model.ProjectSummary{PreviousSessionSource: model.SessionSourceCodex, SessionProviderSwitchedAt: now}
 	column, summaryPrefix := (Model{}).projectAgentColumn("CC 06:09", "CC", project, now)
-	if column != "CC+CX" || summaryPrefix != "CC 06:09" {
+	if column != "CC 06:09" || summaryPrefix != "CC+CX" {
 		t.Fatalf("agent cell=%q, summary prefix=%q", column, summaryPrefix)
+	}
+	column, summaryPrefix = (Model{}).projectAgentColumn("CC 12:06:09", "CC", project, now)
+	if column != "12:06:09" || summaryPrefix != "CC+CX" {
+		t.Fatalf("agent cell=%q, summary prefix=%q", column, summaryPrefix)
+	}
+}
+
+func TestRenderProjectListKeepsClaudeTimerVisibleAcrossSummaryScroll(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	project := model.ProjectSummary{
+		Path:                        "/tmp/demo",
+		Name:                        "demo",
+		PresentOnDisk:               true,
+		LatestSessionFormat:         "modern",
+		PendingTargetSessionSources: []model.SessionSource{model.SessionSourceOpenCode},
+	}
+	snapshot := codexapp.Snapshot{
+		Provider:             codexapp.ProviderClaudeCode,
+		Started:              true,
+		Busy:                 true,
+		BusySince:            now.Add(-3*time.Minute - 2*time.Second),
+		Phase:                codexapp.SessionPhaseRunning,
+		LatestTurnStateKnown: true,
+		LatestTurnCompleted:  true,
+		ParentTurnActive:     true,
+		Status:               strings.Repeat("Processing the current request. ", 8),
+	}
+	m := Model{
+		projects:                     []model.ProjectSummary{project},
+		codexSnapshots:               map[string]codexapp.Snapshot{project.Path: snapshot},
+		renderCachedSessionStateOnly: true,
+		nowFn:                        func() time.Time { return now },
+	}
+	for _, width := range []int{64, 120} {
+		for _, offset := range []int{0, 18, 100} {
+			m.marqueeOffset = offset
+			rendered := ansi.Strip(m.renderProjectList(width, 4))
+			if !strings.Contains(rendered, "CC 03:02") {
+				t.Fatalf("width %d, offset %d: timer missing from project row:\n%s", width, offset, rendered)
+			}
+			if width == 120 && !strings.Contains(rendered, "CC+OC+CX") {
+				t.Fatalf("offset %d: provider badges missing from project row:\n%s", offset, rendered)
+			}
+		}
+	}
+	now = now.Add(time.Second)
+	if got := ansi.Strip(m.renderProjectList(120, 4)); !strings.Contains(got, "CC 03:03") {
+		t.Fatalf("timer did not advance:\n%s", got)
 	}
 }
 
