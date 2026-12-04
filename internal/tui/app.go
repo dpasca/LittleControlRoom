@@ -131,6 +131,7 @@ type Model struct {
 	todoPendingSave             *todoPendingSaveState
 	todoPendingLaunch           *todoPendingLaunchState
 	todoCopyDialog              *todoCopyDialogState
+	codexLaunchDefault          *codexLaunchDefaultPreview
 	todoWorktreeEditor          *todoWorktreeEditorState
 	todoExistingWorktree        *todoExistingWorktreeDialogState
 	todoPendingLaunchDialog     *todoPendingLaunchDialogState
@@ -3366,6 +3367,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.applyCodexActionMsg(msg)
 	case codexModelListMsg:
 		return m.applyCodexModelListMsg(msg)
+	case codexLaunchDefaultMsg:
+		if msg.request != nil && m.codexLaunchDefault == msg.request {
+			m.codexLaunchDefault = &codexLaunchDefaultPreview{projectPath: msg.request.projectPath, value: msg.value}
+		}
+		return m, nil
 	case codexResumeChoicesMsg:
 		return m.applyCodexResumeChoices(msg)
 	case busMsg:

@@ -177,6 +177,10 @@ func (c *threadAdminClient) deleteThread(ctx context.Context, id string) error {
 }
 
 func startThreadAdminClient(ctx context.Context, codexHome string) (*threadAdminClient, error) {
+	return startAppServerClient(ctx, codexHome, "")
+}
+
+func startAppServerClient(ctx context.Context, codexHome, cwd string) (*threadAdminClient, error) {
 	codexHome = filepath.Clean(strings.TrimSpace(codexstate.ResolveHomeRoot(codexHome)))
 	if codexHome == "" || codexHome == "." {
 		return nil, fmt.Errorf("Codex home is unavailable")
@@ -192,7 +196,7 @@ func startThreadAdminClient(ctx context.Context, codexHome string) (*threadAdmin
 	if cmd == nil {
 		return nil, fmt.Errorf("Codex app-server command is unavailable")
 	}
-	cmd.Dir = codexHome
+	cmd.Dir = firstNonEmpty(cwd, codexHome)
 	baseEnv := cmd.Env
 	if len(baseEnv) == 0 {
 		baseEnv = os.Environ()
@@ -238,7 +242,7 @@ func startThreadAdminClient(ctx context.Context, codexHome string) (*threadAdmin
 		},
 	}); err != nil {
 		client.close()
-		return nil, fmt.Errorf("initialize Codex app-server cleanup client: %w", err)
+		return nil, fmt.Errorf("initialize Codex app-server client: %w", err)
 	}
 	if err := client.send(rpcNotification{Method: "initialized", Params: map[string]any{}}); err != nil {
 		client.close()
@@ -252,7 +256,7 @@ func (c *threadAdminClient) call(ctx context.Context, method string, params any)
 		return nil, err
 	}
 	if c == nil {
-		return nil, fmt.Errorf("Codex app-server cleanup client is unavailable")
+		return nil, fmt.Errorf("Codex app-server client is unavailable")
 	}
 	c.nextID++
 	id := c.nextID
@@ -281,7 +285,7 @@ func (c *threadAdminClient) call(ctx context.Context, method string, params any)
 					ID: decodeRequestID(idKey(envelope.ID)),
 					Error: rpcError{
 						Code:    -32601,
-						Message: "Little Control Room cleanup does not support server requests",
+						Message: "Little Control Room app-server client does not support server requests",
 					},
 				})
 				continue

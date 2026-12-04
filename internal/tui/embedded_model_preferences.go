@@ -1,11 +1,61 @@
 package tui
 
 import (
+	"context"
 	"strings"
+	"time"
 
 	"lcroom/internal/codexapp"
 	"lcroom/internal/config"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
+
+type codexLaunchDefaultPreview struct {
+	projectPath string
+	loading     bool
+	value       codexapp.CodexLaunchDefault
+}
+
+type codexLaunchDefaultMsg struct {
+	request *codexLaunchDefaultPreview
+	value   codexapp.CodexLaunchDefault
+}
+
+func (m *Model) refreshCodexLaunchDefaultCmd(projectPath string) tea.Cmd {
+	projectPath = normalizeProjectPath(projectPath)
+	if current := m.codexLaunchDefault; current != nil && current.loading && current.projectPath == projectPath {
+		return nil
+	}
+	request := &codexLaunchDefaultPreview{projectPath: projectPath, loading: true}
+	m.codexLaunchDefault = request
+	ctx, home := m.ctx, m.codexHome()
+	return func() tea.Msg {
+		return codexLaunchDefaultMsg{request: request, value: loadCodexLaunchDefault(ctx, home, projectPath)}
+	}
+}
+
+func loadCodexLaunchDefault(ctx context.Context, home, projectPath string) codexapp.CodexLaunchDefault {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	value, _ := codexapp.ResolveCodexLaunchDefault(ctx, home, projectPath)
+	return value
+}
+
+func (m Model) codexLaunchModelLabel(projectPath string) (string, string) {
+	preview := m.codexLaunchDefault
+	if preview == nil || preview.projectPath != normalizeProjectPath(projectPath) || preview.value.Model == "" {
+		return "Codex default", ""
+	}
+	label := preview.value.Model + " (default)"
+	if preview.value.ConfiguredModel {
+		label = preview.value.Model + " (Codex config)"
+	}
+	return label, preview.value.ReasoningEffort
+}
 
 type embeddedModelPreference struct {
 	Model         string
@@ -136,7 +186,7 @@ func (m Model) applyEmbeddedModelPreference(req codexapp.LaunchRequest) codexapp
 		return req
 	}
 	// The default is for fresh sessions only; a resumed session keeps its own model.
-	if strings.TrimSpace(req.ResumeID) != "" {
+	if !req.ForceNew && strings.TrimSpace(req.ResumeID) != "" {
 		return req
 	}
 	if pref, ok := m.embeddedModelPreference(req.Provider); ok {

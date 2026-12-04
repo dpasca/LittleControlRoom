@@ -698,7 +698,10 @@ func (m *Model) openTodoCopyDialog(todo model.TodoItem) tea.Cmd {
 		return nil
 	}
 	m.status = "Start TODO"
-	return m.ensureTodoWorktreeSuggestionCmd(m.todoDialog.ProjectPath, todo.ID)
+	return batchCmds(
+		m.ensureTodoWorktreeSuggestionCmd(m.todoDialog.ProjectPath, todo.ID),
+		m.refreshCodexLaunchDefaultCmd(m.todoDialog.ProjectPath),
+	)
 }
 
 func (m *Model) closeTodoCopyDialog(status string) tea.Cmd {
@@ -1055,7 +1058,7 @@ func (m Model) openTodoModelPicker() (tea.Model, tea.Cmd) {
 	if copyDialog.OpenModelFirst {
 		m.status = "The " + provider.Label() + " model picker will open when the fresh TODO session is ready."
 	} else {
-		m.status = "The TODO will use the saved " + provider.Label() + " model preference."
+		m.status = "The TODO will use the " + provider.Label() + " launch default."
 	}
 	return m, nil
 }
@@ -2098,10 +2101,18 @@ func (m Model) embeddedModelLabelForProject(projectPath string, provider codexap
 	return label
 }
 
-// embeddedModelSelectionForProject returns the display model and reasoning
-// effort the next launch will request. Empty values mean the provider default.
+// embeddedModelSelectionForProject returns the model and effort labels for a
+// fresh launch. The Codex preview is display-only.
 func (m Model) embeddedModelSelectionForProject(projectPath string, provider codexapp.Provider) (string, string) {
-	if pref, ok := m.embeddedModelPreference(provider); ok {
+	pref, hasPref := m.embeddedModelPreference(provider)
+	if provider.Normalized() == codexapp.ProviderCodex {
+		if pref.Model != "" {
+			return embeddedModelDisplayLabel(provider, pref.Model, pref.ModelProvider), pref.Reasoning
+		}
+		label, reasoning := m.codexLaunchModelLabel(projectPath)
+		return label, firstNonEmptyTrimmed(pref.Reasoning, reasoning)
+	}
+	if hasPref {
 		return embeddedModelDisplayLabel(provider, pref.Model, pref.ModelProvider), pref.Reasoning
 	}
 	if snapshot, ok := m.liveEmbeddedSnapshotForProject(projectPath, provider); ok {

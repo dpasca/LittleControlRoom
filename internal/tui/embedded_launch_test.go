@@ -1841,4 +1841,8 @@ func TestEmbeddedModelPreferenceSkipsResumedSessions(t *testing.T) {
 	if resumed.PendingModel != "" || resumed.PendingReasoning != "" {
 		t.Fatalf("resumed launch = %#v, want no default preference", resumed)
 	}
+	forced := m.applyEmbeddedModelPreference(codexapp.LaunchRequest{Provider: codexapp.ProviderCodex, ResumeID: "thread-1", ForceNew: true})
+	if forced.PendingModel != "gpt-5.4" || forced.PendingReasoning != "high" {
+		t.Fatalf("forced fresh launch = %#v, want default preference", forced)
+	}
 }

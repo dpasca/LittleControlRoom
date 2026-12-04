@@ -37,7 +37,7 @@ func (m *Model) openNewTaskDialog(request string, provider codexapp.Provider) te
 	}
 	m.err = nil
 	m.status = "New task dialog open. Enter create, m model, j/k choose agent, Esc cancel"
-	return nil
+	return m.refreshCodexLaunchDefaultCmd("")
 }
 
 func (m Model) updateNewTaskDialogMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {

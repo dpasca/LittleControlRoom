@@ -45,8 +45,11 @@ func TestDispatchNewTaskCommandOpensProviderDialogBeforeCreate(t *testing.T) {
 		Prompt: "answer Sarah about API docs",
 	})
 	got := updated.(Model)
-	if cmd != nil {
-		t.Fatalf("/new-task should wait for provider confirmation")
+	if cmd == nil || got.codexLaunchDefault == nil || !got.codexLaunchDefault.loading {
+		t.Fatal("/new-task should look up the Codex default before confirmation")
+	}
+	if _, err := os.Stat(cfg.ScratchRoot); !os.IsNotExist(err) {
+		t.Fatalf("scratch root should be absent before confirmation, stat error = %v", err)
 	}
 	if got.newTaskDialog == nil {
 		t.Fatalf("/new-task should open the provider dialog")
@@ -122,9 +125,6 @@ func TestNewTaskDialogAssignsSelectedCategory(t *testing.T) {
 		Prompt: "answer Sarah about API docs",
 	})
 	got := updated.(Model)
-	if cmd != nil {
-		t.Fatalf("/new-task should wait for provider confirmation")
-	}
 	updated, cmd = got.updateNewTaskDialogMode(tea.KeyMsg{Type: tea.KeyEnter})
 	got = updated.(Model)
 	if cmd == nil {
@@ -219,9 +219,6 @@ func TestDispatchNewTaskCommandCanPreselectAssistant(t *testing.T) {
 		Assistant: "opencode",
 	})
 	got := updated.(Model)
-	if cmd != nil {
-		t.Fatalf("/new-task with assistant should wait for provider confirmation")
-	}
 	if got.newTaskDialog == nil {
 		t.Fatalf("/new-task with assistant should open the provider dialog")
 	}

@@ -58,6 +58,47 @@ func TestDeleteThreadsUsesAppServerThreadDelete(t *testing.T) {
 	}
 }
 
+func TestResolveCodexLaunchDefaultUsesNativeConfigAndCatalog(t *testing.T) {
+	project := t.TempDir()
+	for _, tt := range []struct {
+		name string
+		pin  string
+		want CodexLaunchDefault
+	}{
+		{"recommended model", "", CodexLaunchDefault{Model: "catalog-model", ReasoningEffort: "high"}},
+		{"configured model", "custom-model", CodexLaunchDefault{Model: "custom-model", ReasoningEffort: "high", ConfiguredModel: true}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			logPath := filepath.Join(t.TempDir(), "requests.log")
+			original := newThreadAdminCommand
+			t.Cleanup(func() { newThreadAdminCommand = original })
+			newThreadAdminCommand = func() *exec.Cmd {
+				cmd := exec.Command(os.Args[0], "-test.run=TestThreadDeleteHelperProcess")
+				cmd.Env = append(os.Environ(), threadDeleteHelperEnv+"=1", "LCROOM_THREAD_DELETE_LOG="+logPath, "LCROOM_TEST_CODEX_MODEL="+tt.pin)
+				return cmd
+			}
+
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			got, err := ResolveCodexLaunchDefault(ctx, t.TempDir(), project)
+			if err != nil || got != tt.want {
+				t.Fatalf("ResolveCodexLaunchDefault() = %+v, %v, want %+v", got, err, tt.want)
+			}
+			requests, err := os.ReadFile(logPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "initialize\ninitialized\nconfig/read:" + project + "\n"
+			if tt.pin == "" {
+				want += "model/list\nmodel/list\n"
+			}
+			if string(requests) != want {
+				t.Fatalf("app-server requests = %q, want %q", requests, want)
+			}
+		})
+	}
+}
+
 func TestDeleteThreadsCancellationStopsBlockedAppServer(t *testing.T) {
 	codexHome := t.TempDir()
 	logPath := filepath.Join(t.TempDir(), "requests.log")
@@ -137,6 +178,9 @@ func TestThreadDeleteHelperProcess(t *testing.T) {
 		if request.Method == "thread/delete" {
 			entry += ":" + fmt.Sprint(request.Params["threadId"])
 		}
+		if request.Method == "config/read" {
+			entry += ":" + fmt.Sprint(request.Params["cwd"])
+		}
 		file, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 		if err == nil {
 			_, _ = fmt.Fprintln(file, entry)
@@ -162,9 +206,21 @@ func TestThreadDeleteHelperProcess(t *testing.T) {
 			continue
 		}
 
+		result := map[string]any{}
+		switch request.Method {
+		case "config/read":
+			result["config"] = map[string]any{"model": os.Getenv("LCROOM_TEST_CODEX_MODEL"), "model_reasoning_effort": "high"}
+		case "model/list":
+			if request.Params["cursor"] == "next" {
+				result["data"] = []modelListEntry{{Model: "catalog-model", IsDefault: true}}
+			} else {
+				result["data"] = []modelListEntry{{Model: "other-model"}}
+				result["nextCursor"] = "next"
+			}
+		}
 		_ = encoder.Encode(map[string]interface{}{
 			"id":     json.RawMessage(request.ID),
-			"result": map[string]interface{}{},
+			"result": result,
 		})
 	}
 }

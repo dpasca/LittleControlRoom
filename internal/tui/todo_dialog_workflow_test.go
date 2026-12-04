@@ -244,6 +244,32 @@ func TestTodoCopyDialogShowsProviderReadinessWarnings(t *testing.T) {
 	}
 }
 
+func TestTodoCopyDialogShowsResolvedCodexDefaultWithoutPinningLaunch(t *testing.T) {
+	projectPath := t.TempDir()
+	m := Model{todoCopyDialog: &todoCopyDialogState{
+		ProjectPath: projectPath, ProjectName: "demo", TodoText: "Start a task", RunMode: todoCopyModeHere, Provider: codexapp.ProviderCodex,
+	}}
+	cmd := m.refreshCodexLaunchDefaultCmd(projectPath)
+	if cmd == nil || m.refreshCodexLaunchDefaultCmd(projectPath) != nil {
+		t.Fatal("expected one model lookup for the project")
+	}
+	value := codexapp.CodexLaunchDefault{Model: "catalog-model", ReasoningEffort: "medium"}
+	updated, _ := m.Update(codexLaunchDefaultMsg{request: m.codexLaunchDefault, value: value})
+	m = updated.(Model)
+	rendered := ansi.Strip(m.renderTodoCopyDialogOverlay("", 100, 30))
+	if !strings.Contains(rendered, "catalog-model (default)") || !strings.Contains(rendered, "medium") {
+		t.Fatalf("rendered copy dialog = %q, want model and effort", rendered)
+	}
+	req := m.applyEmbeddedModelPreference(codexapp.LaunchRequest{Provider: codexapp.ProviderCodex, ForceNew: true})
+	if req.PendingModel != "" || req.PendingReasoning != "" {
+		t.Fatalf("preview changed the launch request: %+v", req)
+	}
+	m.rememberEmbeddedModelPreference(codexapp.ProviderCodex, "explicit-model", "high")
+	if got := m.embeddedModelLabelForProject(projectPath, codexapp.ProviderCodex); got != "explicit-model, high" {
+		t.Fatalf("model label = %q, want explicit-model, high", got)
+	}
+}
+
 func TestTodoCopyDialogShowsFullModelAndReasoningPerAgent(t *testing.T) {
 	m := Model{
 		embeddedModelPrefs: map[codexapp.Provider]embeddedModelPreference{
@@ -395,8 +421,8 @@ func TestTodoDialogEnterIgnoresPinnedSessionWhenWorktreeIsMissing(t *testing.T) 
 
 	updated, cmd := m.updateTodoDialogMode(tea.KeyMsg{Type: tea.KeyEnter})
 	got := updated.(Model)
-	if cmd != nil {
-		t.Fatalf("missing pinned worktree should fall through to the normal launcher without a command")
+	if cmd == nil || got.codexLaunchDefault == nil || !got.codexLaunchDefault.loading {
+		t.Fatal("missing pinned worktree should fall through to the launch model preview")
 	}
 	if got.todoDialog == nil || got.todoCopyDialog == nil {
 		t.Fatalf("missing pinned worktree should open TODO launcher, todo=%#v copy=%#v", got.todoDialog, got.todoCopyDialog)
@@ -611,9 +637,15 @@ func TestTodoDialogDedicatedWorktreeEnsuresMissingWorktreeSuggestion(t *testing.
 	if cmd == nil {
 		t.Fatalf("opening the TODO launcher should ensure a missing worktree suggestion")
 	}
-	msg, ok := cmd().(todoActionMsg)
+	batchResult := cmd()
+	batch, ok := batchResult.(tea.BatchMsg)
+	if !ok || len(batch) != 2 {
+		t.Fatalf("expected worktree suggestion and model lookup commands, got %T", batchResult)
+	}
+	result := batch[0]()
+	msg, ok := result.(todoActionMsg)
 	if !ok {
-		t.Fatalf("cmd() returned %T, want todoActionMsg", msg)
+		t.Fatalf("worktree suggestion command returned %T, want todoActionMsg", result)
 	}
 	if msg.err != nil {
 		t.Fatalf("todoActionMsg.err = %v, want nil", msg.err)
@@ -703,9 +735,15 @@ func TestTodoDialogDedicatedWorktreeRetriesFailedWorktreeSuggestion(t *testing.T
 	if cmd == nil {
 		t.Fatalf("opening the TODO launcher should retry a failed worktree suggestion")
 	}
-	msg, ok := cmd().(todoActionMsg)
+	batchResult := cmd()
+	batch, ok := batchResult.(tea.BatchMsg)
+	if !ok || len(batch) != 2 {
+		t.Fatalf("expected worktree suggestion and model lookup commands, got %T", batchResult)
+	}
+	result := batch[0]()
+	msg, ok := result.(todoActionMsg)
 	if !ok {
-		t.Fatalf("cmd() returned %T, want todoActionMsg", msg)
+		t.Fatalf("worktree suggestion command returned %T, want todoActionMsg", result)
 	}
 	if msg.err != nil {
 		t.Fatalf("todoActionMsg.err = %v, want nil", msg.err)

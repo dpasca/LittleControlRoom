@@ -3,9 +3,79 @@ package codexapp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os/exec"
 	"strings"
 )
+
+// CodexLaunchDefault describes what Codex will use when no model override is sent.
+type CodexLaunchDefault struct {
+	Model           string
+	ReasoningEffort string
+	ConfiguredModel bool
+}
+
+// ResolveCodexLaunchDefault reads Codex's layered config and its recommended
+// model for the selected provider without creating a thread.
+func ResolveCodexLaunchDefault(ctx context.Context, codexHome, cwd string) (CodexLaunchDefault, error) {
+	codexHome, err := effectiveCodexHome(codexHome)
+	if err != nil {
+		return CodexLaunchDefault{}, err
+	}
+	client, err := startAppServerClient(ctx, codexHome, cwd)
+	if err != nil {
+		return CodexLaunchDefault{}, err
+	}
+	defer client.close()
+
+	params := map[string]any{"includeLayers": false}
+	if cwd != "" {
+		params["cwd"] = cwd
+	}
+	raw, err := client.call(ctx, "config/read", params)
+	if err != nil {
+		return CodexLaunchDefault{}, err
+	}
+	var response struct {
+		Config struct {
+			Model           string `json:"model"`
+			ReasoningEffort string `json:"model_reasoning_effort"`
+		} `json:"config"`
+	}
+	if err := json.Unmarshal(raw, &response); err != nil {
+		return CodexLaunchDefault{}, err
+	}
+	result := CodexLaunchDefault{
+		Model:           strings.TrimSpace(response.Config.Model),
+		ReasoningEffort: strings.TrimSpace(response.Config.ReasoningEffort),
+	}
+	if result.Model != "" {
+		result.ConfiguredModel = true
+		return result, nil
+	}
+
+	list := modelListParams{}
+	for {
+		raw, err := client.call(ctx, "model/list", list)
+		if err != nil {
+			return result, err
+		}
+		var page modelListResponse
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return result, err
+		}
+		for _, model := range page.Data {
+			if model.IsDefault && strings.TrimSpace(model.Model) != "" {
+				result.Model = strings.TrimSpace(model.Model)
+				return result, nil
+			}
+		}
+		if page.NextCursor == nil || stringValue(page.NextCursor) == stringValue(list.Cursor) || stringValue(page.NextCursor) == "" {
+			return result, errors.New("Codex did not report a recommended model")
+		}
+		list.Cursor = page.NextCursor
+	}
+}
 
 // CodexModelCatalog lists models from the installed CLI without starting a thread.
 func CodexModelCatalog(ctx context.Context, codexHome string) ([]ModelOption, error) {

@@ -117,6 +117,17 @@ func (m *Model) openPrelaunchCodexModelPickerCmd(provider codexapp.Provider, tar
 		state.ListOpID = perfOpID
 	}
 	model := *m
+	projectPath := ""
+	switch target {
+	case codexModelPickerTargetHandoff:
+		if m.codexHandoffDialog != nil {
+			projectPath = m.codexHandoffDialog.Source.ProjectPath
+		}
+	case codexModelPickerTargetWorktreeRecovery:
+		if m.worktreeMergeRecoveryDialog != nil {
+			projectPath = m.worktreeMergeRecoveryDialog.Confirm.ProjectPath
+		}
+	}
 	return func() tea.Msg {
 		startedAt := time.Now()
 		ctx := model.ctx
@@ -129,6 +140,9 @@ func (m *Model) openPrelaunchCodexModelPickerCmd(provider codexapp.Provider, tar
 		models, err := model.prelaunchEmbeddedModelOptions(ctx, provider, true)
 		if provider == codexapp.ProviderClaudeCode {
 			models = claudePrelaunchModelOptions(models)
+		} else if provider == codexapp.ProviderCodex && target != codexModelPickerTargetControl {
+			value := loadCodexLaunchDefault(ctx, model.codexHome(), projectPath)
+			models = codexPrelaunchModelOptions(models, value)
 		} else if target == codexModelPickerTargetHandoff || target == codexModelPickerTargetSettings {
 			models = mergePrelaunchModelOptions([]codexapp.ModelOption{providerDefaultModelOption(provider)}, models)
 		}
@@ -141,6 +155,26 @@ func (m *Model) openPrelaunchCodexModelPickerCmd(provider codexapp.Provider, tar
 			err:          err,
 		}
 	}
+}
+
+func codexPrelaunchModelOptions(listed []codexapp.ModelOption, value codexapp.CodexLaunchDefault) []codexapp.ModelOption {
+	option := providerDefaultModelOption(codexapp.ProviderCodex)
+	if value.Model != "" {
+		option.DisplayName += " · " + value.Model
+		if value.ConfiguredModel {
+			option.Description = "Use the model set in Codex config."
+		} else {
+			option.Description = "Follow the model recommended by Codex at launch."
+		}
+	}
+	options := []codexapp.ModelOption{option}
+	for _, model := range listed {
+		if model.Model != "" {
+			model.IsDefault = false
+			options = append(options, model)
+		}
+	}
+	return options
 }
 
 func (m Model) prelaunchEmbeddedModelOptions(ctx context.Context, provider codexapp.Provider, refreshCodexCatalog bool) ([]codexapp.ModelOption, error) {
@@ -1512,7 +1546,7 @@ func (m Model) renderCodexModelPickerRow(option codexapp.ModelOption, selected b
 		parts = append(parts, modelName)
 	}
 	// Claude Code's own "default" choice already names itself.
-	if option.IsDefault && !strings.EqualFold(strings.TrimSpace(option.Model), "default") {
+	if option.IsDefault && option.Model != "" && !strings.EqualFold(strings.TrimSpace(option.Model), "default") {
 		parts = append(parts, "default")
 	}
 	if m.codexModelPickerProvider() == codexapp.ProviderLCAgent {
