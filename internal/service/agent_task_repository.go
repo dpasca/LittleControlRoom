@@ -316,6 +316,9 @@ func (s *Service) beginRepositoryTurnLocked(ctx context.Context, projectPath, se
 }
 
 func (s *Service) checkRepositoryOwner(ctx context.Context, target, taskID, sessionKey string) error {
+	if repositoryPathsOverlap(s.storageCleanupPath, target) {
+		return fmt.Errorf("LCR is reclaiming generated output in %s; retry when disk cleanup finishes", s.storageCleanupPath)
+	}
 	leases, err := s.store.AgentTaskRepositoryLeases(ctx)
 	if err != nil {
 		return err

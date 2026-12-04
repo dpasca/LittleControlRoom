@@ -50,6 +50,7 @@ func TestKnowledgeDiscoveryAndReadWithoutProjectData(t *testing.T) {
 			"can be continued only in their exact uncommitted state",
 			"Never commit in a checkout a worker currently holds",
 		},
+		"storage-cleanup": {"df -h .", "storage-cleanup.toml", "worktree.remove", "lsof"},
 	}
 	if len(topics) != len(wantByTopic) {
 		t.Fatalf("topics = %#v, want exactly %d with expectations", topics, len(wantByTopic))

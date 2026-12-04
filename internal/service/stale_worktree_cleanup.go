@@ -37,6 +37,10 @@ type StaleWorktreeCleanupAudit struct {
 // cleanup policy. Live runtimes, in-flight Git actions, and managed engineer
 // sessions are intentionally checked by the host immediately before removal.
 func EvaluateStaleWorktreeCleanupCandidate(summary model.ProjectSummary, now time.Time) (StaleWorktreeCleanupCandidate, string, bool) {
+	return evaluateStaleWorktreeCleanupCandidate(summary, now, StaleWorktreeCleanupWindow)
+}
+
+func evaluateStaleWorktreeCleanupCandidate(summary model.ProjectSummary, now time.Time, idleWindow time.Duration) (StaleWorktreeCleanupCandidate, string, bool) {
 	if now.IsZero() {
 		now = time.Now()
 	}
@@ -93,8 +97,11 @@ func EvaluateStaleWorktreeCleanupCandidate(summary model.ProjectSummary, now tim
 	if lastActivity.IsZero() {
 		return StaleWorktreeCleanupCandidate{}, "last activity is unknown", false
 	}
-	if !lastActivity.Before(now.Add(-StaleWorktreeCleanupWindow)) {
-		return StaleWorktreeCleanupCandidate{}, "worktree was used within the last 24 hours", false
+	if !lastActivity.Before(now.Add(-idleWindow)) {
+		if idleWindow == StaleWorktreeCleanupWindow {
+			return StaleWorktreeCleanupCandidate{}, "worktree was used within the last 24 hours", false
+		}
+		return StaleWorktreeCleanupCandidate{}, "worktree was used within the last hour", false
 	}
 
 	return StaleWorktreeCleanupCandidate{

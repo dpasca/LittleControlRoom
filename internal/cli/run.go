@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -629,6 +630,12 @@ func runDoctor(ctx context.Context, svc *service.Service, cfg config.AppConfig) 
 		mode = "fresh scan"
 	}
 	fmt.Printf("doctor report (%s, %s)\n", mode, report.At.Format(time.RFC3339))
+	if space, err := service.DiskSpaceAt(filepath.Dir(cfg.DBPath)); err == nil {
+		const gib = 1 << 30
+		fmt.Printf("database volume: %.1f GiB available (cleanup starts below %.1f GiB, target %.1f GiB)\n", float64(space.Available)/gib, float64(space.Low)/gib, float64(space.Target)/gib)
+	} else {
+		fmt.Printf("database volume: could not measure free space: %v\n", err)
+	}
 	fmt.Printf("projects: %d\n\n", len(states))
 	if !cfg.DoctorScan && len(states) == 0 {
 		fmt.Println("No cached project state yet. Run `lcroom scan` or `lcroom doctor --scan` to populate the store.")
@@ -1096,9 +1103,6 @@ func runTUI(ctx context.Context, svc *service.Service, mobileListenAddress strin
 
 	startManagedPlaywrightStateCleanup(runCtx, svc.Config())
 	go svc.StartScheduler(runCtx)
-	go svc.StartCodexCleanupAuditor(runCtx, func() []string {
-		return codexapp.LoadedThreadIDs(codexManager)
-	})
 	go svc.StartSessionClassifier(runCtx)
 	go svc.StartTodoWorktreeSuggester(runCtx)
 	go svc.StartTodoCaptureRelay(runCtx)
@@ -1107,6 +1111,17 @@ func runTUI(ctx context.Context, svc *service.Service, mobileListenAddress strin
 	svc.StartBackgroundDiscovery(runCtx)
 
 	m := tui.NewWithManagers(runCtx, svc, codexManager, runtimeManager)
+	var storageMaintenance sync.WaitGroup
+	storageMaintenance.Go(func() { svc.RunStorageCleanup(runCtx) })
+	storageMaintenance.Go(func() {
+		svc.StartCodexCleanupAuditor(runCtx, func() []string {
+			return codexapp.LoadedThreadIDs(codexManager)
+		})
+	})
+	defer func() {
+		cancel()
+		storageMaintenance.Wait()
+	}()
 	m.SetMobileServerStatus(mobileStatus)
 	m.SetDemoRecordingController(recordingController)
 	if recordingController.Active() {

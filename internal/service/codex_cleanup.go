@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -193,6 +194,8 @@ type DeleteCodexCleanupWorktreeRequest struct {
 	CurrentLoadedThreadIDs func() []string
 	// Progress runs on the background caller; callbacks must return promptly.
 	Progress func(CodexCleanupProgress)
+	// Only the host's scheduled retention policy can supply a byte ceiling.
+	automaticMaxBytes int64
 }
 
 type CodexCleanupProgress struct {
@@ -589,9 +592,9 @@ func (s *Service) AuditCodexSessionStorage(ctx context.Context, options CodexCle
 	return audit, nil
 }
 
-// StartCodexCleanupAuditor performs read-only background audits. It never
-// deletes threads; /codex-gc always performs another fresh audit with an explicit
-// selection and confirmation before the mutation path becomes reachable.
+// StartCodexCleanupAuditor performs read-only periodic audits by default.
+// Only an interactive host with live thread snapshots and a standing retention
+// policy may also reclaim verified session trees over the configured ceiling.
 func (s *Service) StartCodexCleanupAuditor(ctx context.Context, loadedThreadIDs func() []string) {
 	if s == nil {
 		return
@@ -605,6 +608,22 @@ func (s *Service) StartCodexCleanupAuditor(ctx context.Context, loadedThreadIDs 
 			options.LoadedThreadIDs = append([]string(nil), loadedThreadIDs()...)
 		}
 		audit, err := s.AuditCodexSessionStorage(ctx, options)
+		if err == nil && ctx.Err() == nil && loadedThreadIDs != nil && !s.Config().AllowMultipleInstances {
+			policy, policyErr := loadStorageCleanupPolicy(s.Config().DataDir)
+			switch {
+			case policyErr != nil:
+				log.Printf("Automatic Codex cleanup stopped: %v", policyErr)
+			case policy.CodexSessions != nil:
+				retention := *policy.CodexSessions
+				cleanupCtx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+				removed := s.reclaimCodexSessionStorage(cleanupCtx, audit, retention.MaxGiB*gib, retention.StaleDays, loadedThreadIDs)
+				cancel()
+				if removed > 0 && ctx.Err() == nil {
+					options.LoadedThreadIDs = append([]string(nil), loadedThreadIDs()...)
+					audit, err = s.AuditCodexSessionStorage(ctx, options)
+				}
+			}
+		}
 		snapshot := CodexCleanupAuditSnapshot{
 			Audit:       cloneCodexCleanupAudit(audit),
 			CompletedAt: time.Now(),
@@ -990,6 +1009,12 @@ func (s *Service) DeleteCodexCleanupWorktree(ctx context.Context, request Delete
 	if len(requestedIDs) == 0 {
 		return result, fmt.Errorf("explicit Codex thread selection is required")
 	}
+	home := s.Config().CodexHome
+	unlockCleanup, err := s.codexCleanupDeleteLocks.LockContext(ctx, canonicalRepositoryPath(home))
+	if err != nil {
+		return result, fmt.Errorf("wait for another Codex session cleanup: %w", err)
+	}
+	defer unlockCleanup()
 	progress := CodexCleanupProgress{Phase: "Waiting for repository operations", TotalRoots: len(requestedIDs)}
 	publish := func() {
 		if request.Progress != nil {
@@ -1018,6 +1043,14 @@ func (s *Service) DeleteCodexCleanupWorktree(ctx context.Context, request Delete
 	audit, err := s.AuditCodexSessionStorage(ctx, CodexCleanupAuditOptions{LoadedThreadIDs: request.LoadedThreadIDs, Category: request.Category, InactiveDays: request.InactiveDays})
 	if err != nil {
 		return result, fmt.Errorf("repeat Codex cleanup safety audit: %w", err)
+	}
+	if request.automaticMaxBytes > 0 {
+		if audit.Storage.Partial {
+			return result, fmt.Errorf("repeat Codex storage inventory was incomplete")
+		}
+		if audit.Storage.SessionBytes <= request.automaticMaxBytes {
+			return result, errCodexRetentionUnderLimit
+		}
 	}
 	var group CodexCleanupWorktreeGroup
 	for _, candidate := range audit.Groups {

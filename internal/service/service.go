@@ -70,6 +70,7 @@ type Service struct {
 	repositoryMu        sync.Mutex
 	repositoryEngineers func() []codexapp.Snapshot
 	repositoryProcesses func() []projectrun.Snapshot
+	storageCleanupPath  string // protected by repositoryMu, shared with writer admission
 	cfg                 config.AppConfig
 	store               *store.Store
 	bus                 *events.Bus
@@ -125,6 +126,7 @@ type Service struct {
 	commitTodoStartOnce sync.Once
 
 	codexThreadDeleter      func(context.Context, string, []string, func(codexapp.ThreadDeleteProgress)) ([]string, error)
+	codexCleanupDeleteLocks keyedmutex.Locker
 	codexCleanupAuditMu     sync.RWMutex
 	codexCleanupAuditLatest CodexCleanupAuditSnapshot
 	codexCleanupAuditEvery  time.Duration

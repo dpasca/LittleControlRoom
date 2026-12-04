@@ -21,6 +21,45 @@ active engineers/runtimes but does not require them to stop.
 preservation. The following sections document that archive format and management of
 existing recoveries. Archive verification is never a prerequisite for deletion.
 
+## Automatic disk-pressure cleanup
+
+The running TUI checks available space at startup and after one-minute pauses
+between passes. A volume enters cleanup below 40 GiB or 10% of its capacity,
+whichever is lower. It stays eligible until it reaches 60 GiB or 15%, whichever
+is lower. The monitor checks the database volume and volumes containing covered
+worktrees. `lcroom doctor` shows the database volume's current space and
+thresholds. The TUI diagnostic log records remaining pressure, blockers, and
+each successful removal with available space before and after. Other processes
+can change those readings during a pass.
+
+The operator grants standing permission for specific disposable directories
+using `storage-cleanup.toml` in the LCR data directory beside the database,
+normally `~/.little-control-room/`. LCR reloads it each pass. Use an absolute
+primary checkout path and exact checkout-relative directory names. For a parent
+that contains current and obsolete builds, name only the obsolete children.
+
+```toml
+[[worktree_outputs]]
+repository = "/Users/you/dev/repos/example"
+directories = ["build", "_artifacts/obsolete-export"]
+```
+
+Entries permit permanent deletion of the named directories and their contents.
+Use reproducible output locations and keep valuable files outside them. With
+no policy file, the monitor reports pressure without deleting files. It considers
+only LCR-tracked linked worktrees on their recorded branch, with no local
+changes, a completed latest turn assessed as done, and over one hour of
+inactivity. It verifies that HEAD is an ancestor of the recorded parent and
+that each approved directory is ignored by Git and has no tracked paths.
+Pins, Git locks, active writers, inconclusive process checks, nested Git
+metadata, symlinked directories, and mount boundaries protect the relevant
+worktree or output. The process check requires `lsof`.
+
+The worktree, branch, Git registration, and conversation remain available.
+This policy applies to generated worktree outputs. Entire checkout retirement,
+worktrees still in use, and artifacts outside the checkout use their existing
+review and ownership workflows.
+
 ## User flow
 
 While removal runs, the panel shows the current stage, file path, processed

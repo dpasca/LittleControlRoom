@@ -495,7 +495,7 @@ counts including descendants, last activity, the exact highlighted folder path,
 and logical rollout bytes that can be recovered. The preview revision includes the
 selected tree identities plus rollout paths, sizes, and modification times.
 
-Deletion is reachable only after selecting one or more worktree groups with
+In the manual flow, deletion is reachable after selecting one or more worktree groups with
 Space, the select-all control (or `A` while the table is focused), and opening
 **Review cleanup**. The separate permanent-deletion review reports exact remove
 and keep counts and defaults to **Back**. The user must explicitly focus and
@@ -530,6 +530,36 @@ separate bounded post-cancel verification pass and reports only bytes it can
 still prove were reclaimed. Each destructive group also shares the repository
 family's worktree-operation lock, preventing an in-process create or restore
 from changing the missing-path evidence between the repeat audit and deletion.
+
+### Periodic Codex session retention
+
+The TUI audits on startup and once a day while running. The audit is read-only
+until the operator adds a Codex session ceiling to `storage-cleanup.toml`
+beside the LCR database (normally `~/.little-control-room/`).
+
+```toml
+[codex_sessions]
+max_gib = 20
+stale_days = 90
+```
+
+`max_gib` covers the combined logical sizes of `sessions` and
+`archived_sessions` under the configured Codex home. When the complete audit
+exceeds the ceiling, LCR processes the oldest eligible orphaned-worktree
+groups first. With `stale_days` set, LCR also considers existing-folder groups
+at that inactivity threshold if usage remains above the ceiling. Omit
+`stale_days` or set it to zero for orphaned-worktree deletion only.
+Supported stale thresholds are 7, 14, 30, and 90 days.
+
+Each group uses the same repeat audit, current loaded-thread checks, preview
+revision, app-server deletion, and verification as `/codex-gc`. LCR checks
+the ceiling again before starting each group. A group is the unit of deletion,
+so the last group may take the store below the ceiling. The ceiling is a
+reclamation target. Recent, pinned, loaded, newest-in-folder, or uncertain
+sessions can keep storage above it. An incomplete storage audit stops
+automatic deletion. The TUI diagnostic log reports verified logical bytes
+removed and remaining usage. The policy never applies to Claude Code or to
+other files in the Codex home.
 
 ### Claude Code session cleanup
 
