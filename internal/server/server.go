@@ -28,6 +28,7 @@ import (
 
 type Server struct {
 	svc                 *service.Service
+	configPath          string
 	liveSessions        LiveSessionSource
 	runtimeManager      *projectrun.Manager
 	mobileAuth          *MobileAuth
@@ -53,7 +54,11 @@ const DefaultListenAddress = config.DefaultMobileListenAddress
 var mobileWebFiles embed.FS
 
 func New(svc *service.Service) *Server {
-	return &Server{svc: svc}
+	s := &Server{svc: svc}
+	if svc != nil {
+		s.configPath = svc.Config().ConfigPath
+	}
+	return s
 }
 
 func (s *Server) WithMobileAuth(auth *MobileAuth) *Server {
@@ -89,7 +94,7 @@ func (s *Server) Start(ctx context.Context, addr string) (*RunningServer, error)
 		ctx = context.Background()
 	}
 
-	listener, err := net.Listen("tcp", strings.TrimSpace(addr))
+	listener, err := listenExclusive(ctx, strings.TrimSpace(addr))
 	if err != nil {
 		return nil, fmt.Errorf("listen on %s: %w", addr, err)
 	}
@@ -252,7 +257,11 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if !requireGET(w, r) {
 		return
 	}
-	writeJSON(w, map[string]string{"status": "ok"})
+	health := map[string]string{"status": "ok"}
+	if s.configPath != "" && mobileAuthRemoteIsLoopback(r.RemoteAddr) {
+		health["config_path"] = s.configPath
+	}
+	writeJSON(w, health)
 }
 
 func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {

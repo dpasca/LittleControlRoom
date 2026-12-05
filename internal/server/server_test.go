@@ -3,11 +3,15 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -278,7 +282,10 @@ func TestListenAddressValidation(t *testing.T) {
 func TestStartBindsBeforeReturningAndStopsWithContext(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
-	running, err := New(nil).Start(ctx, "127.0.0.1:0")
+	defer cancel()
+	cfg := config.Default()
+	cfg.ConfigPath = filepath.Join(t.TempDir(), "config.toml")
+	running, err := New(service.New(cfg, nil, events.NewBus(), nil)).Start(ctx, "127.0.0.1:0")
 	if err != nil {
 		cancel()
 		t.Fatalf("start server: %v", err)
@@ -290,10 +297,17 @@ func TestStartBindsBeforeReturningAndStopsWithContext(t *testing.T) {
 		cancel()
 		t.Fatalf("GET health: %v", err)
 	}
-	_ = response.Body.Close()
+	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		cancel()
 		t.Fatalf("GET health status = %d, want 200", response.StatusCode)
+	}
+	var health map[string]string
+	if err := json.NewDecoder(response.Body).Decode(&health); err != nil {
+		t.Fatalf("decode health: %v", err)
+	}
+	if health["status"] != "ok" || health["config_path"] != cfg.ConfigPath {
+		t.Fatalf("GET health = %v, want status ok and config path %q", health, cfg.ConfigPath)
 	}
 
 	cancel()
@@ -326,5 +340,69 @@ func TestStartReportsBindConflictSynchronously(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "listen on") {
 		t.Fatalf("bind error = %q, want explicit listen context", err)
+	}
+	if owner := fmt.Sprintf("PID %d", os.Getpid()); !strings.Contains(err.Error(), owner) {
+		t.Fatalf("bind error = %q, want listener %s", err, owner)
+	}
+}
+
+func TestStartRejectsPortHeldOnAnotherAddress(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name    string
+		network string
+		owner   string
+		address string
+	}{
+		{"IPv6 loopback", "tcp6", "[::1]:0", "127.0.0.1"},
+		{"IPv6 wildcard", "tcp6", "[::]:0", "127.0.0.1"},
+		{"wildcard", "tcp", ":0", "127.0.0.1"},
+		{"IPv4 loopback", "tcp4", "127.0.0.1:0", "::1"},
+		{"IPv4 wildcard", "tcp4", "0.0.0.0:0", "127.0.0.1"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if test.network == "tcp6" || test.address == "::1" {
+				probe, err := net.Listen("tcp6", "[::1]:0")
+				if err != nil && (errors.Is(err, syscall.EAFNOSUPPORT) || errors.Is(err, syscall.EADDRNOTAVAIL)) {
+					t.Skipf("IPv6 unavailable: %v", err)
+				}
+				if err != nil {
+					t.Fatalf("probe IPv6: %v", err)
+				}
+				_ = probe.Close()
+			}
+			owner, err := net.Listen(test.network, test.owner)
+			if err != nil {
+				t.Fatalf("start existing listener: %v", err)
+			}
+			defer owner.Close()
+			_, port, _ := net.SplitHostPort(owner.Addr().String())
+			addr := net.JoinHostPort(test.address, port)
+			running, err := New(nil).Start(context.Background(), addr)
+			if running != nil {
+				_ = running.Close()
+				t.Fatalf("started a second listener at %s while %s was listening", addr, owner.Addr())
+			}
+			if !errors.Is(err, syscall.EADDRINUSE) || !strings.Contains(err.Error(), fmt.Sprintf("PID %d", os.Getpid())) {
+				t.Fatalf("start error = %v, want address-in-use with listener PID", err)
+			}
+		})
+	}
+}
+
+func TestHealthOmitsConfigPathForLANClients(t *testing.T) {
+	cfg := config.Default()
+	handler := New(service.New(cfg, nil, events.NewBus(), nil)).Handler(context.Background())
+	request := httptest.NewRequest(http.MethodGet, "/health", nil)
+	request.RemoteAddr = "192.168.0.8:54321"
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	var health map[string]string
+	if err := json.Unmarshal(response.Body.Bytes(), &health); err != nil {
+		t.Fatalf("decode health: %v", err)
+	}
+	if health["status"] != "ok" || health["config_path"] != "" {
+		t.Fatalf("LAN health = %v, want status ok without config path", health)
 	}
 }

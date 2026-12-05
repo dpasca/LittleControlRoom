@@ -258,6 +258,45 @@ func TestDefaultEnablesLoopbackMobileClient(t *testing.T) {
 	}
 }
 
+func TestParseIsolatesMobileDefaultsForNonUserConfig(t *testing.T) {
+	useTempHome(t)
+	primary, err := Parse("tui", []string{"--config", Default().ConfigPath})
+	if err != nil {
+		t.Fatalf("parse user config: %v", err)
+	}
+	if !primary.MobileEnabled || primary.MobileListenAddress != DefaultMobileListenAddress {
+		t.Fatalf("user config mobile settings = %v, %q", primary.MobileEnabled, primary.MobileListenAddress)
+	}
+
+	for _, test := range []struct {
+		name    string
+		content string
+		enabled bool
+		address string
+	}{
+		{"validation", "", false, isolatedMobileListenAddress},
+		{"copied settings", "mobile_enabled = true\nmobile_listen_address = \"0.0.0.0:7777\"\n", true, isolatedMobileListenAddress},
+		{"explicit isolated port", "mobile_enabled = true\nmobile_listen_address = \"127.0.0.1:8787\"\n", true, "127.0.0.1:8787"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.toml")
+			if err := os.WriteFile(path, []byte(test.content), 0o600); err != nil {
+				t.Fatalf("write config file: %v", err)
+			}
+			cfg, err := Parse("tui", []string{"--config", path})
+			if err != nil {
+				t.Fatalf("parse alternate config: %v", err)
+			}
+			if cfg.MobileEnabled != test.enabled || cfg.MobileListenAddress != test.address {
+				t.Fatalf("mobile settings = %v, %q, want %v, %q", cfg.MobileEnabled, cfg.MobileListenAddress, test.enabled, test.address)
+			}
+		})
+	}
+	if _, err := Parse("tui", []string{"--config", filepath.Join(t.TempDir(), "validation.toml"), "--config", primary.ConfigPath}); err == nil {
+		t.Fatal("accepted different paths for the loaded and reported config")
+	}
+}
+
 func TestParseRejectsInvalidMobileListenAddress(t *testing.T) {
 	useTempHome(t)
 	configPath := filepath.Join(t.TempDir(), "config.toml")

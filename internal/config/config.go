@@ -143,6 +143,8 @@ const (
 	DefaultMobileListenAddress = "127.0.0.1:7777"
 )
 
+const isolatedMobileListenAddress = "127.0.0.1:0"
+
 func (c AppConfig) EffectiveAIBackend() AIBackend {
 	return ResolveAIBackend(c.AIBackend, c.OpenAIAPIKey)
 }
@@ -345,13 +347,19 @@ func Default() AppConfig {
 
 func Parse(subcmd string, args []string) (AppConfig, error) {
 	cfg := Default()
+	userConfigPath := cfg.ConfigPath
 	configPathHint, err := extractPathFlagArg(args, "--config", cfg.ConfigPath)
 	if err != nil {
 		return AppConfig{}, err
 	}
-	cfg.ConfigPath, err = expandHome(configPathHint)
+	cfg.ConfigPath, err = resolveConfigPath(configPathHint)
 	if err != nil {
 		return AppConfig{}, err
+	}
+	isolatedConfig := cfg.ConfigPath != userConfigPath
+	if isolatedConfig {
+		cfg.MobileEnabled = false
+		cfg.MobileListenAddress = isolatedMobileListenAddress
 	}
 	dbPathHint, err := extractPathFlagArg(args, "--db", cfg.DBPath)
 	if err != nil {
@@ -363,6 +371,16 @@ func Parse(subcmd string, args []string) (AppConfig, error) {
 	}
 	if err := applyConfigFile(&cfg); err != nil {
 		return AppConfig{}, err
+	}
+	if isolatedConfig {
+		// A copied config can contain the usual mobile port explicitly.
+		_, port, _ := net.SplitHostPort(cfg.MobileListenAddress)
+		_, defaultPort, _ := net.SplitHostPort(DefaultMobileListenAddress)
+		portNumber, _ := strconv.Atoi(port)
+		defaultPortNumber, _ := strconv.Atoi(defaultPort)
+		if portNumber == defaultPortNumber {
+			cfg.MobileListenAddress = isolatedMobileListenAddress
+		}
 	}
 
 	fs := flag.NewFlagSet(subcmd, flag.ContinueOnError)
@@ -432,15 +450,12 @@ func Parse(subcmd string, args []string) (AppConfig, error) {
 		return AppConfig{}, err
 	}
 
-	cfg.ConfigPath, err = expandHome(*configPath)
+	parsedConfigPath, err := resolveConfigPath(*configPath)
 	if err != nil {
 		return AppConfig{}, err
 	}
-	if cfg.ConfigPath != "" {
-		cfg.ConfigPath, err = filepath.Abs(cfg.ConfigPath)
-		if err != nil {
-			return AppConfig{}, fmt.Errorf("resolve config path: %w", err)
-		}
+	if parsedConfigPath != cfg.ConfigPath {
+		return AppConfig{}, fmt.Errorf("--config must identify a single config file")
 	}
 
 	expandedIncludePaths, err := expandAndSplitPaths(*includePaths)
@@ -610,8 +625,15 @@ func normalizePaths(parts []string) ([]string, error) {
 }
 
 func extractPathFlagArg(args []string, flagName, fallback string) (string, error) {
+	singleDashFlag := strings.TrimPrefix(flagName, "-")
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
+		if arg == "--" {
+			break
+		}
+		if arg == singleDashFlag || strings.HasPrefix(arg, singleDashFlag+"=") {
+			arg = "-" + arg
+		}
 		prefix := flagName + "="
 		if strings.HasPrefix(arg, prefix) {
 			v := strings.TrimSpace(strings.TrimPrefix(arg, prefix))
@@ -632,6 +654,18 @@ func extractPathFlagArg(args []string, flagName, fallback string) (string, error
 		}
 	}
 	return fallback, nil
+}
+
+func resolveConfigPath(path string) (string, error) {
+	expanded, err := expandHome(path)
+	if err != nil || expanded == "" {
+		return expanded, err
+	}
+	path, err = filepath.Abs(expanded)
+	if err != nil {
+		return "", fmt.Errorf("resolve config path: %w", err)
+	}
+	return path, nil
 }
 
 func applyConfigFile(cfg *AppConfig) error {

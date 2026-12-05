@@ -16,6 +16,12 @@ lcroom tui
 
 Then open <http://127.0.0.1:7777> on the same machine.
 
+The default user config is `~/.little-control-room/config.toml`. With another
+config, the TUI defaults to leaving the mobile client off. If enabled, it uses
+a system-assigned loopback port when the address is absent or uses port 7777.
+An explicit `--listen` overrides those defaults. `make tui-parallel` asks for a
+system-assigned loopback port.
+
 For phone access, run `/mobile` in the TUI. That panel shows the active listener,
 the detected LAN URL, the current pairing code, and phone-control state. Press
 `c` to copy the phone URL, or `Enter` to jump to Mobile setup.
@@ -85,6 +91,14 @@ state:
 
 A failed listener does not stop the TUI; the failure is reported in the top
 status line and in the Mobile panel.
+
+Listener startup uses `lsof` to check the entire TCP port, including listeners
+bound to a different local address or IP family. A conflict reports the
+listening command and PID when visible.
+
+Local readers can check `GET /health` for `status: "ok"` and the absolute
+`config_path` before reading projects. Loopback requests include the path so a
+reader can compare it against the config it expects.
 
 ## Security
 

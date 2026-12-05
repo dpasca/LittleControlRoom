@@ -20,7 +20,11 @@ DB ?= $(DB_DEFAULT)
 INTERVAL ?= 60s
 ACTIVE_THRESHOLD ?= 20m
 STUCK_THRESHOLD ?= 4h
+ifeq ($(CONFIG),$(DEFAULT_DATA_DIR_NEW)/config.toml)
 SERVE_LISTEN ?= 127.0.0.1:7777
+else
+SERVE_LISTEN ?= 127.0.0.1:0
+endif
 SCREENSHOT_CONFIG ?= screenshots.local.toml
 SCREENSHOT_OUTPUT_DIR ?=
 MOCKUP_OUTPUT_DIR ?= /tmp/lcroom-mockups
@@ -262,7 +266,7 @@ tui-parallel:
 	@echo "  db:     $(PARALLEL_DB)"
 	@mkdir -p "$(PARALLEL_CRASH_LOG_DIR)"
 	@log="$(PARALLEL_CRASH_LOG_DIR)/$$(date +%Y%m%d-%H%M%S)-tui.stderr.log"; \
-	$(GO) run ./cmd/$(APP) tui $(PARALLEL_FLAGS) $(INTERVAL_FLAG) 2> >(tee "$$log" >&2); \
+	$(GO) run ./cmd/$(APP) tui $(PARALLEL_FLAGS) $(INTERVAL_FLAG) --listen 127.0.0.1:0 2> >(tee "$$log" >&2); \
 	rc=$$?; \
 	if [ $$rc -eq 0 ] && [ ! -s "$$log" ]; then rm -f "$$log"; fi; \
 	if [ $$rc -ne 0 ]; then echo "stderr log: $$log" >&2; fi; \
