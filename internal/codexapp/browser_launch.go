@@ -115,10 +115,16 @@ func codexPlaywrightMCPConfigOverrides(req LaunchRequest) []string {
 		return nil
 	}
 
-	return []string{
+	overrides := []string{
 		fmt.Sprintf("mcp_servers.playwright.command=%s", strconv.Quote(executablePath)),
 		fmt.Sprintf("mcp_servers.playwright.args=%s", formatCodexConfigStringArray(args)),
 	}
+	for _, name := range []string{"LCR_PLAYWRIGHT_MEDIA_BROWSER", "LCR_PLAYWRIGHT_BROWSER_EXECUTABLE", "LCR_PLAYWRIGHT_BROWSER_CHANNEL"} {
+		if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+			overrides = append(overrides, fmt.Sprintf("mcp_servers.playwright.env.%s=%s", name, strconv.Quote(value)))
+		}
+	}
+	return overrides
 }
 
 func codexRuntimeMCPConfigOverrides(req LaunchRequest) []string {

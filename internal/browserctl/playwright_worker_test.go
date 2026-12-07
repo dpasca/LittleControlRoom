@@ -102,8 +102,11 @@ done
 	}
 }
 
-func TestPlaywrightBrowserSessionPrefersChromeForVisibleHandoffs(t *testing.T) {
+func TestPlaywrightBrowserSessionUsesSeparateChromeProfileForVisibleHandoffs(t *testing.T) {
 	t.Setenv("LCR_PLAYWRIGHT_BROWSER_CHANNEL", "")
+	t.Setenv(playwrightBrowserExecutableEnv, "")
+	t.Setenv(playwrightMediaBrowserEnv, "")
+	stubInstalledMediaBrowser(t, mediaBrowserCandidate{"/test/chrome", "chrome"})
 	dir := t.TempDir()
 	fakeWorker := filepath.Join(dir, "fake-worker.sh")
 	seenConfig := filepath.Join(dir, "seen-config.json")
@@ -152,8 +155,11 @@ done
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		t.Fatalf("worker config %q is not JSON: %v", raw, err)
 	}
-	if got := cfg["browserChannel"]; got != "chrome" {
-		t.Fatalf("browserChannel = %#v, want chrome for background handoff", got)
+	if got := cfg["executablePath"]; got != filepath.Join(session.paths.SessionDir, "browser-launcher.sh") {
+		t.Fatalf("executablePath = %#v, want guarded Chrome executable", got)
+	}
+	if want := managedPlaywrightProfileDir(dir, "profile-demo-chrome"); cfg["profileDir"] != want {
+		t.Fatalf("profileDir = %#v, want %q", cfg["profileDir"], want)
 	}
 	if got := cfg["viewport"]; got != nil {
 		t.Fatalf("viewport = %#v, want native window sizing for background handoff", got)

@@ -14,6 +14,9 @@ import (
 )
 
 func TestCodexPlaywrightMCPConfigOverridesManagedHeadless(t *testing.T) {
+	t.Setenv("LCR_PLAYWRIGHT_MEDIA_BROWSER", "1")
+	t.Setenv("LCR_PLAYWRIGHT_BROWSER_EXECUTABLE", "/tmp/browser with spaces")
+	t.Setenv("LCR_PLAYWRIGHT_BROWSER_CHANNEL", "msedge")
 	req := LaunchRequest{
 		Provider:          ProviderCodex,
 		ProjectPath:       "/tmp/demo",
@@ -29,8 +32,8 @@ func TestCodexPlaywrightMCPConfigOverridesManagedHeadless(t *testing.T) {
 	}
 
 	got := codexPlaywrightMCPConfigOverrides(req)
-	if len(got) != 2 {
-		t.Fatalf("codexPlaywrightMCPConfigOverrides() len = %d, want 2", len(got))
+	if len(got) != 5 {
+		t.Fatalf("codexPlaywrightMCPConfigOverrides() len = %d, want 5", len(got))
 	}
 	if got[0] != `mcp_servers.playwright.command="/tmp/lcroom-test-bin"` {
 		t.Fatalf("command override = %q, want configured lcroom executable path", got[0])
@@ -46,6 +49,15 @@ func TestCodexPlaywrightMCPConfigOverridesManagedHeadless(t *testing.T) {
 	} {
 		if !strings.Contains(got[1], want) {
 			t.Fatalf("args override = %q, want substring %q", got[1], want)
+		}
+	}
+	for _, want := range []string{
+		`mcp_servers.playwright.env.LCR_PLAYWRIGHT_MEDIA_BROWSER="1"`,
+		`mcp_servers.playwright.env.LCR_PLAYWRIGHT_BROWSER_EXECUTABLE="/tmp/browser with spaces"`,
+		`mcp_servers.playwright.env.LCR_PLAYWRIGHT_BROWSER_CHANNEL="msedge"`,
+	} {
+		if !containsString(got[2:], want) {
+			t.Fatalf("browser environment overrides = %#v, want %q", got[2:], want)
 		}
 	}
 }
@@ -66,8 +78,8 @@ func TestCodexPlaywrightMCPConfigOverridesManagedHeaded(t *testing.T) {
 	}
 
 	got := codexPlaywrightMCPConfigOverrides(req)
-	if len(got) != 2 {
-		t.Fatalf("codexPlaywrightMCPConfigOverrides() len = %d, want 2", len(got))
+	if len(got) < 2 {
+		t.Fatalf("codexPlaywrightMCPConfigOverrides() len = %d, want at least 2", len(got))
 	}
 	if !strings.Contains(got[1], `--launch-mode","headed"`) {
 		t.Fatalf("args override = %q, want headed launch mode", got[1])
@@ -90,8 +102,8 @@ func TestCodexPlaywrightMCPConfigOverridesUsesCurrentExecutableByDefault(t *test
 	}
 
 	got := codexPlaywrightMCPConfigOverrides(req)
-	if len(got) != 2 {
-		t.Fatalf("codexPlaywrightMCPConfigOverrides() len = %d, want 2", len(got))
+	if len(got) < 2 {
+		t.Fatalf("codexPlaywrightMCPConfigOverrides() len = %d, want at least 2", len(got))
 	}
 	executablePath, err := os.Executable()
 	if err != nil {
@@ -369,8 +381,8 @@ func TestApplyCodexPlaywrightMCPOverridesAppendsConfigArgs(t *testing.T) {
 		},
 	})
 
-	if len(cmd.Args) != 6 {
-		t.Fatalf("cmd.Args len = %d, want 6", len(cmd.Args))
+	if len(cmd.Args) < 6 {
+		t.Fatalf("cmd.Args len = %d, want at least 6", len(cmd.Args))
 	}
 	if cmd.Args[0] != "codex" || cmd.Args[1] != "app-server" || cmd.Args[2] != "-c" || cmd.Args[4] != "-c" {
 		t.Fatalf("cmd.Args prefix = %#v, want codex app-server -c ... -c ...", cmd.Args)
@@ -402,13 +414,14 @@ func TestApplyCodexMCPOverridesAppendsPlaywrightAndRuntimeConfigArgs(t *testing.
 		},
 	})
 
-	if len(cmd.Args) != 10 {
-		t.Fatalf("cmd.Args len = %d, want 10: %#v", len(cmd.Args), cmd.Args)
+	if len(cmd.Args) < 10 {
+		t.Fatalf("cmd.Args len = %d, want at least 10: %#v", len(cmd.Args), cmd.Args)
 	}
+	runtimeArgs := cmd.Args[len(cmd.Args)-4:]
 	if !strings.Contains(cmd.Args[3], `mcp_servers.playwright.command=`) ||
 		!strings.Contains(cmd.Args[5], `"playwright-mcp"`) ||
-		!strings.Contains(cmd.Args[7], `mcp_servers.lcr_runtime.command=`) ||
-		!strings.Contains(cmd.Args[9], `"runtime-mcp"`) {
+		!strings.Contains(runtimeArgs[1], `mcp_servers.lcr_runtime.command=`) ||
+		!strings.Contains(runtimeArgs[3], `"runtime-mcp"`) {
 		t.Fatalf("cmd.Args = %#v, want playwright and runtime MCP overrides", cmd.Args)
 	}
 }

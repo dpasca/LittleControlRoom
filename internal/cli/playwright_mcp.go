@@ -53,12 +53,15 @@ func runPlaywrightMCP(args []string) int {
 		return 2
 	}
 
+	browser := browserctl.SelectManagedPlaywrightBrowser(browserctl.BrowserSessionConfig{
+		DataDir: opts.dataDir, ProfileKey: opts.profileKey, LaunchMode: opts.launchMode,
+	})
 	paths, err := browserctl.ManagedPlaywrightPathsFor(
 		opts.dataDir,
 		opts.provider,
 		opts.projectPath,
 		opts.sessionKey,
-		opts.profileKey,
+		browser.ProfileKey,
 		opts.launchMode,
 	)
 	if err != nil {
@@ -66,10 +69,10 @@ func runPlaywrightMCP(args []string) int {
 		return 1
 	}
 
-	browserExecutable := browserctl.ManagedBrowserExecutablePathForLaunchMode(opts.launchMode)
+	browserExecutable := browser.Executable
 	preflight, err := browserctl.PrepareManagedPlaywrightProfileForLaunch(
 		paths,
-		browserctl.ManagedBrowserExecutablePathForCompatibilityCheck(opts.launchMode),
+		browser.CompatibilityExecutable(opts.launchMode),
 	)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "playwright-mcp profile preflight failed: %v\n", err)
@@ -100,7 +103,7 @@ func runPlaywrightMCP(args []string) int {
 		fmt.Fprintf(os.Stderr, "playwright-mcp launch guard: %v\n", err)
 		return 1
 	}
-	childArgs := playwrightMCPChildArgsWithExecutable(paths, opts.launchMode, guardedExecutable)
+	childArgs := playwrightMCPChildArgs(paths, guardedExecutable, browser.Channel)
 	audio, err := browserctl.PrepareManagedBrowserAudio(paths, browserExecutable)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "playwright-mcp audio setup failed: %v\n", err)
@@ -233,20 +236,18 @@ func writePlaywrightMCPBrowserReleaseNotices(w io.Writer, release browserctl.Man
 	}
 }
 
-func playwrightMCPChildArgs(paths browserctl.ManagedPlaywrightPaths, launchMode browserctl.ManagedLaunchMode) []string {
-	return playwrightMCPChildArgsWithExecutable(paths, launchMode, browserctl.ManagedBrowserExecutablePathForLaunchMode(launchMode))
-}
-
-func playwrightMCPChildArgsWithExecutable(paths browserctl.ManagedPlaywrightPaths, launchMode browserctl.ManagedLaunchMode, browserPath string) []string {
+func playwrightMCPChildArgs(paths browserctl.ManagedPlaywrightPaths, browserPath, browserChannel string) []string {
 	args := []string{
 		"--output-dir", paths.OutputDir,
 		"--user-data-dir", paths.ProfileDir,
 	}
-	if launchMode.Normalize() == browserctl.ManagedLaunchModeHeadless {
+	if paths.LaunchMode.Normalize() == browserctl.ManagedLaunchModeHeadless {
 		args = append([]string{"--headless"}, args...)
 	}
-	if browserPath = strings.TrimSpace(browserPath); browserPath != "" {
+	if browserPath != "" {
 		args = append(args, "--executable-path", browserPath)
+	} else if browserChannel != "" {
+		args = append(args, "--browser", browserChannel)
 	}
 	return args
 }

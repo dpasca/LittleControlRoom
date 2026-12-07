@@ -21,28 +21,130 @@ func TestPlaywrightChromiumExecutableCandidatesPreferNewestRevision(t *testing.T
 	}
 }
 
-func TestManagedBrowserExecutablePathForLaunchModePrefersPlaywrightChromium(t *testing.T) {
+func TestManagedPlaywrightBrowserProtectsLegacyProfile(t *testing.T) {
+	dataDir := t.TempDir()
 	home := t.TempDir()
-	want := fakePlaywrightChromiumExecutable(t, home, runtime.GOOS, "1201")
-	if want == "" {
+	chromium := fakePlaywrightChromiumExecutable(t, home, runtime.GOOS, "1201")
+	if chromium == "" {
 		t.Skipf("no Playwright Chromium candidate path for %s", runtime.GOOS)
 	}
 	t.Setenv("HOME", home)
 	t.Setenv(playwrightBrowserExecutableEnv, "")
+	t.Setenv("LCR_PLAYWRIGHT_BROWSER_CHANNEL", "")
+	t.Setenv(playwrightMediaBrowserEnv, "")
+	stubInstalledMediaBrowser(t, mediaBrowserCandidate{"/test/chrome", "chrome"})
+	cfg := BrowserSessionConfig{DataDir: dataDir, ProfileKey: "project", LaunchMode: ManagedLaunchModeBackground}
+	media := ManagedPlaywrightBrowser{Executable: "/test/chrome", ProfileKey: "project-chrome"}
+	legacy := ManagedPlaywrightBrowser{Executable: chromium, ProfileKey: "project"}
 
-	got := ManagedBrowserExecutablePathForLaunchMode(ManagedLaunchModeBackground)
-	if got != want {
-		t.Fatalf("ManagedBrowserExecutablePathForLaunchMode() = %q, want %q", got, want)
+	if got := SelectManagedPlaywrightBrowser(cfg); got != media {
+		t.Fatalf("new background browser = %+v, want %+v", got, media)
+	}
+	cfg.LaunchMode = ManagedLaunchModeHeaded
+	if got := SelectManagedPlaywrightBrowser(cfg); got != media {
+		t.Fatalf("new headed browser = %+v, want %+v", got, media)
+	}
+	profile := writeProfileMarker(t, dataDir, "project")
+	if got := SelectManagedPlaywrightBrowser(cfg); got != legacy {
+		t.Fatalf("existing headed browser = %+v, want %+v", got, legacy)
+	}
+	t.Setenv(playwrightMediaBrowserEnv, "1")
+	if got := SelectManagedPlaywrightBrowser(cfg); got != media {
+		t.Fatalf("opt-in browser = %+v, want %+v", got, media)
+	}
+	writeProfileMarker(t, dataDir, "project-chrome")
+	t.Setenv(playwrightMediaBrowserEnv, "")
+	if got := SelectManagedPlaywrightBrowser(cfg); got != media {
+		t.Fatalf("returning media browser = %+v, want %+v", got, media)
+	}
+	t.Setenv(playwrightMediaBrowserEnv, "0")
+	if got := SelectManagedPlaywrightBrowser(cfg); got != legacy {
+		t.Fatalf("legacy opt-out browser = %+v, want %+v", got, legacy)
+	}
+	if raw, err := os.ReadFile(profile); err != nil || string(raw) != "legacy data" {
+		t.Fatalf("legacy profile marker = %q, %v", raw, err)
+	}
+	t.Setenv(playwrightMediaBrowserEnv, "1")
+	cfg.LaunchMode = ManagedLaunchModeHeadless
+	got := SelectManagedPlaywrightBrowser(cfg)
+	if got != (ManagedPlaywrightBrowser{ProfileKey: "project"}) ||
+		got.CompatibilityExecutable(cfg.LaunchMode) != chromium {
+		t.Fatalf("headless browser = %+v, compatibility executable = %q", got, got.CompatibilityExecutable(cfg.LaunchMode))
+	}
+	cfg.LaunchMode = ManagedLaunchModeBackground
+	stubInstalledMediaBrowser(t, mediaBrowserCandidate{})
+	if got := SelectManagedPlaywrightBrowser(cfg); got != legacy {
+		t.Fatalf("browser without media executable = %+v, want %+v", got, legacy)
 	}
 }
 
-func TestManagedBrowserExecutablePathForLaunchModeHonorsEnvOverride(t *testing.T) {
-	t.Setenv(playwrightBrowserExecutableEnv, "/tmp/custom-browser")
-
-	got := ManagedBrowserExecutablePathForLaunchMode(ManagedLaunchModeHeadless)
-	if got != "/tmp/custom-browser" {
-		t.Fatalf("ManagedBrowserExecutablePathForLaunchMode() = %q, want env override", got)
+func TestSelectManagedPlaywrightBrowserHonorsOverrides(t *testing.T) {
+	stubInstalledMediaBrowser(t, mediaBrowserCandidate{"/test/chrome", "chrome"})
+	t.Setenv(playwrightMediaBrowserEnv, "1")
+	t.Setenv(playwrightBrowserExecutableEnv, "/test/env-browser")
+	t.Setenv("LCR_PLAYWRIGHT_BROWSER_CHANNEL", "msedge")
+	cfg := BrowserSessionConfig{
+		DataDir: t.TempDir(), ProfileKey: "project", LaunchMode: ManagedLaunchModeBackground,
+		BrowserPath: "/test/config-browser", BrowserChannel: "chrome",
 	}
+	for _, want := range []ManagedPlaywrightBrowser{
+		{Executable: "/test/env-browser", ProfileKey: "project"},
+		{Executable: "/test/config-browser", ProfileKey: "project"},
+		{Channel: "msedge", ProfileKey: "project"},
+		{Channel: "chrome", ProfileKey: "project"},
+	} {
+		if got := SelectManagedPlaywrightBrowser(cfg); got != want {
+			t.Fatalf("overridden browser = %+v, want %+v", got, want)
+		}
+		switch want.Executable {
+		case "/test/env-browser":
+			t.Setenv(playwrightBrowserExecutableEnv, "")
+		case "/test/config-browser":
+			cfg.BrowserPath = ""
+		default:
+			t.Setenv("LCR_PLAYWRIGHT_BROWSER_CHANNEL", "")
+		}
+	}
+}
+
+func TestInstalledMediaBrowserPrefersChromeThenEdgeThenBrave(t *testing.T) {
+	candidates := []mediaBrowserCandidate{
+		{"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "chrome"},
+		{"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "edge"},
+		{"/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "brave"},
+	}
+	exists := map[string]bool{
+		candidates[0].Path: true,
+		candidates[1].Path: true,
+		candidates[2].Path: true,
+	}
+	for _, want := range candidates {
+		got := installedMediaBrowser("darwin", func(path string) bool { return exists[path] })
+		if got != want {
+			t.Fatalf("installed browser = %+v, want %+v", got, want)
+		}
+		delete(exists, want.Path)
+	}
+}
+
+func stubInstalledMediaBrowser(t *testing.T, candidate mediaBrowserCandidate) {
+	t.Helper()
+	old := findInstalledMediaBrowser
+	findInstalledMediaBrowser = func() mediaBrowserCandidate { return candidate }
+	t.Cleanup(func() { findInstalledMediaBrowser = old })
+}
+
+func writeProfileMarker(t *testing.T, dataDir, key string) string {
+	t.Helper()
+	dir := managedPlaywrightProfileDir(dataDir, key)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "Local State")
+	if err := os.WriteFile(path, []byte("legacy data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func TestPrioritizeNonDefaultBrowserMovesDefaultToEnd(t *testing.T) {

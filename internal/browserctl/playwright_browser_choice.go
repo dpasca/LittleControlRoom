@@ -1,6 +1,8 @@
 package browserctl
 
 import (
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,13 +19,123 @@ type browserExecutableCandidate struct {
 	BundleID string
 }
 
-func ManagedBrowserExecutablePathForLaunchMode(launchMode ManagedLaunchMode) string {
-	if path := strings.TrimSpace(os.Getenv(playwrightBrowserExecutableEnv)); path != "" {
-		return path
+// ManagedPlaywrightBrowser binds the executable or channel to the profile that
+// it may open. Use the selected profile key for state, locking, and cleanup.
+type ManagedPlaywrightBrowser struct {
+	Executable string
+	Channel    string
+	ProfileKey string
+}
+
+const playwrightMediaBrowserEnv = "LCR_PLAYWRIGHT_MEDIA_BROWSER"
+
+func SelectManagedPlaywrightBrowser(cfg BrowserSessionConfig) ManagedPlaywrightBrowser {
+	return selectManagedPlaywrightBrowser(cfg, false)
+}
+
+func selectManagedPlaywrightBrowser(cfg BrowserSessionConfig, legacyWorker bool) ManagedPlaywrightBrowser {
+	browser := ManagedPlaywrightBrowser{ProfileKey: strings.TrimSpace(cfg.ProfileKey)}
+	for _, path := range []string{os.Getenv(playwrightBrowserExecutableEnv), cfg.BrowserPath} {
+		if path = strings.TrimSpace(path); path != "" {
+			browser.Executable = path
+			return browser
+		}
 	}
-	if launchMode.Normalize() == ManagedLaunchModeHeadless {
-		return ""
+	for _, channel := range []string{os.Getenv("LCR_PLAYWRIGHT_BROWSER_CHANNEL"), cfg.BrowserChannel} {
+		if channel = strings.TrimSpace(channel); channel != "" {
+			browser.Channel = channel
+			return browser
+		}
 	}
+	mode := cfg.LaunchMode.Normalize()
+	if mode == ManagedLaunchModeHeadless {
+		return browser
+	}
+
+	// An existing profile may contain cookies tied to the old browser's
+	// encryption or be incompatible with a later downgrade. Keep existing
+	// profiles on their original launch path unless the operator opts in.
+	media := strings.TrimSpace(os.Getenv(playwrightMediaBrowserEnv))
+	if browser.ProfileKey != "" && media != "0" {
+		if candidate := findInstalledMediaBrowser(); candidate.Path != "" {
+			mediaKey := browser.ProfileKey + "-" + candidate.ProfileSuffix
+			if media == "1" || hasExistingPlaywrightProfile(cfg.DataDir, mediaKey) ||
+				!hasExistingPlaywrightProfile(cfg.DataDir, browser.ProfileKey) {
+				browser.Executable = candidate.Path
+				browser.ProfileKey = mediaKey
+				return browser
+			}
+		}
+	}
+	if !legacyWorker || mode == ManagedLaunchModeBackground {
+		browser.Executable = legacyInteractiveBrowserExecutable()
+	}
+	// The worker historically tries Chrome's channel when it has no path.
+	if legacyWorker && browser.Executable == "" {
+		browser.Channel = "chrome"
+	}
+	return browser
+}
+
+func (b ManagedPlaywrightBrowser) CompatibilityExecutable(mode ManagedLaunchMode) string {
+	if b.Executable != "" {
+		return b.Executable
+	}
+	if b.Channel == "" && mode.Normalize() == ManagedLaunchModeHeadless {
+		return installedPlaywrightChromiumExecutable()
+	}
+	return ""
+}
+
+func hasExistingPlaywrightProfile(dataDir, key string) bool {
+	profile, err := os.Open(managedPlaywrightProfileDir(EffectiveDataDir(dataDir), key))
+	if err != nil {
+		return !errors.Is(err, os.ErrNotExist)
+	}
+	defer profile.Close()
+	names, err := profile.Readdirnames(1)
+	return len(names) != 0 || !errors.Is(err, io.EOF)
+}
+
+type mediaBrowserCandidate struct {
+	Path          string
+	ProfileSuffix string
+}
+
+var findInstalledMediaBrowser = func() mediaBrowserCandidate {
+	return installedMediaBrowser(runtime.GOOS, func(path string) bool {
+		info, err := os.Stat(path)
+		return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
+	})
+}
+
+func installedMediaBrowser(goos string, executableExists func(string) bool) mediaBrowserCandidate {
+	var candidates []mediaBrowserCandidate
+	switch goos {
+	case "darwin":
+		candidates = []mediaBrowserCandidate{
+			{"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "chrome"},
+			{"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "edge"},
+			{"/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "brave"},
+		}
+	case "linux":
+		candidates = []mediaBrowserCandidate{
+			{"/usr/bin/google-chrome", "chrome"},
+			{"/usr/bin/google-chrome-stable", "chrome"},
+			{"/usr/bin/microsoft-edge", "edge"},
+			{"/usr/bin/microsoft-edge-stable", "edge"},
+			{"/usr/bin/brave-browser", "brave"},
+		}
+	}
+	for _, candidate := range candidates {
+		if executableExists(candidate.Path) {
+			return candidate
+		}
+	}
+	return mediaBrowserCandidate{}
+}
+
+func legacyInteractiveBrowserExecutable() string {
 	if path := installedPlaywrightChromiumExecutable(); path != "" {
 		return path
 	}
@@ -33,53 +145,6 @@ func ManagedBrowserExecutablePathForLaunchMode(launchMode ManagedLaunchMode) str
 		}
 	}
 	return ""
-}
-
-func ManagedBrowserExecutablePathForCompatibilityCheck(launchMode ManagedLaunchMode) string {
-	if path := strings.TrimSpace(os.Getenv(playwrightBrowserExecutableEnv)); path != "" {
-		return path
-	}
-	if launchMode.Normalize() == ManagedLaunchModeHeadless {
-		return installedPlaywrightChromiumExecutable()
-	}
-	return ManagedBrowserExecutablePathForLaunchMode(launchMode)
-}
-
-func managedBrowserExecutablePathForConfig(cfg BrowserSessionConfig, launchMode ManagedLaunchMode) string {
-	if path := strings.TrimSpace(os.Getenv(playwrightBrowserExecutableEnv)); path != "" {
-		return path
-	}
-	if path := strings.TrimSpace(cfg.BrowserPath); path != "" {
-		return path
-	}
-	if launchMode.Normalize() == ManagedLaunchModeHeadless {
-		return ""
-	}
-	if path := installedPlaywrightChromiumExecutable(); path != "" {
-		return path
-	}
-	for _, path := range defaultInteractiveBrowserExecutables() {
-		if fileExists(path) {
-			return path
-		}
-	}
-	return ""
-}
-
-func managedBrowserExecutablePathForConfigCompatibilityCheck(cfg BrowserSessionConfig, launchMode ManagedLaunchMode) string {
-	if path := strings.TrimSpace(os.Getenv(playwrightBrowserExecutableEnv)); path != "" {
-		return path
-	}
-	if path := strings.TrimSpace(cfg.BrowserPath); path != "" {
-		return path
-	}
-	if strings.TrimSpace(cfg.BrowserChannel) != "" {
-		return ""
-	}
-	if launchMode.Normalize() == ManagedLaunchModeHeadless {
-		return installedPlaywrightChromiumExecutable()
-	}
-	return managedBrowserExecutablePathForConfig(cfg, launchMode)
 }
 
 func installedPlaywrightChromiumExecutable() string {

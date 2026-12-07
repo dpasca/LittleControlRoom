@@ -28,6 +28,7 @@ var (
 
 type PlaywrightBrowserSession struct {
 	cfg     BrowserSessionConfig
+	browser ManagedPlaywrightBrowser
 	paths   ManagedPlaywrightPaths
 	mu      sync.Mutex
 	startMu sync.Mutex // Serializes launch-time extension files and bridge ownership.
@@ -51,7 +52,8 @@ func NewPlaywrightBrowserSession(cfg BrowserSessionConfig) (*PlaywrightBrowserSe
 	} else {
 		cfg.Policy = cfg.Policy.Normalize()
 	}
-	paths, err := ManagedPlaywrightPathsFor(cfg.DataDir, cfg.Provider, cfg.ProjectPath, cfg.SessionKey, cfg.ProfileKey, cfg.LaunchMode)
+	browser := selectManagedPlaywrightBrowser(cfg, true)
+	paths, err := ManagedPlaywrightPathsFor(cfg.DataDir, cfg.Provider, cfg.ProjectPath, cfg.SessionKey, browser.ProfileKey, cfg.LaunchMode)
 	if err != nil {
 		return nil, err
 	}
@@ -69,10 +71,11 @@ func NewPlaywrightBrowserSession(cfg BrowserSessionConfig) (*PlaywrightBrowserSe
 		return nil, err
 	}
 	return &PlaywrightBrowserSession{
-		cfg:    cfg,
-		paths:  paths,
-		respCh: map[string]chan playwrightWorkerResponse{},
-		done:   make(chan struct{}),
+		cfg:     cfg,
+		browser: browser,
+		paths:   paths,
+		respCh:  map[string]chan playwrightWorkerResponse{},
+		done:    make(chan struct{}),
 	}, nil
 }
 
@@ -204,18 +207,8 @@ func (s *PlaywrightBrowserSession) ensureStarted(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	browserChannel := s.browserChannel()
-	// Prefer the same revealable Chromium executable as the MCP-backed path.
-	// An explicitly configured channel still selects its own browser.
-	browserPath := ""
-	if s.paths.LaunchMode == ManagedLaunchModeBackground && strings.TrimSpace(s.cfg.BrowserChannel) == "" && strings.TrimSpace(os.Getenv("LCR_PLAYWRIGHT_BROWSER_CHANNEL")) == "" {
-		browserPath = managedBrowserExecutablePathForConfig(s.cfg, s.paths.LaunchMode)
-	}
-	compatibilityPath := browserPath
-	if compatibilityPath == "" {
-		compatibilityPath = s.browserExecutablePathForCompatibilityCheck(browserChannel)
-	}
-	preflight, err := PrepareManagedPlaywrightProfileForLaunch(s.paths, compatibilityPath)
+	browserPath := s.browser.Executable
+	preflight, err := PrepareManagedPlaywrightProfileForLaunch(s.paths, s.browser.CompatibilityExecutable(s.paths.LaunchMode))
 	if err != nil {
 		return err
 	}
@@ -238,7 +231,7 @@ func (s *PlaywrightBrowserSession) ensureStarted(ctx context.Context) error {
 		"profileDir":     s.paths.ProfileDir,
 		"outputDir":      s.paths.OutputDir,
 		"launchMode":     string(s.paths.LaunchMode),
-		"browserChannel": browserChannel,
+		"browserChannel": s.browser.Channel,
 		"viewport":       playwrightWorkerViewport(s.paths.LaunchMode),
 		"executablePath": guardedExecutable,
 		"launchOptions":  audio.LaunchOptions,
@@ -299,31 +292,6 @@ func playwrightWorkerViewport(launchMode ManagedLaunchMode) *playwrightWorkerVie
 		return nil
 	}
 	return &playwrightWorkerViewportSize{Width: 1280, Height: 900}
-}
-
-func (s *PlaywrightBrowserSession) browserChannel() string {
-	if channel := strings.TrimSpace(os.Getenv("LCR_PLAYWRIGHT_BROWSER_CHANNEL")); channel != "" {
-		return channel
-	}
-	if channel := strings.TrimSpace(s.cfg.BrowserChannel); channel != "" {
-		return channel
-	}
-	switch s.paths.LaunchMode.Normalize() {
-	case ManagedLaunchModeHeaded, ManagedLaunchModeBackground:
-		return "chrome"
-	default:
-		return ""
-	}
-}
-
-func (s *PlaywrightBrowserSession) browserExecutablePathForCompatibilityCheck(browserChannel string) string {
-	if strings.TrimSpace(browserChannel) != "" {
-		return ""
-	}
-	if s.paths.LaunchMode.Normalize() == ManagedLaunchModeHeadless {
-		return installedPlaywrightChromiumExecutable()
-	}
-	return ""
 }
 
 func appendBrowserWorkerEnv(base []string, configRaw, projectPath string) []string {

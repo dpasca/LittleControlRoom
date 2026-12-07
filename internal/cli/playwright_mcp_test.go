@@ -29,17 +29,17 @@ func TestWritePlaywrightMCPProfilePreflightNoticesIsQuietWithoutEvent(t *testing
 	}
 }
 
-func TestPlaywrightMCPChildArgsUsesManagedBrowserExecutableOverride(t *testing.T) {
-	t.Setenv("LCR_PLAYWRIGHT_BROWSER_EXECUTABLE", "/tmp/lcr-browser")
+func TestPlaywrightMCPChildArgsUsesGuardedExecutableAndSelectedProfile(t *testing.T) {
 	args := playwrightMCPChildArgs(browserctl.ManagedPlaywrightPaths{
 		OutputDir:  "/tmp/output",
-		ProfileDir: "/tmp/profile",
-	}, browserctl.ManagedLaunchModeBackground)
+		ProfileDir: "/tmp/profile-chrome",
+		LaunchMode: browserctl.ManagedLaunchModeBackground,
+	}, "/tmp/lcr-browser", "")
 
 	got := strings.Join(args, "\n")
 	for _, want := range []string{
 		"--output-dir\n/tmp/output",
-		"--user-data-dir\n/tmp/profile",
+		"--user-data-dir\n/tmp/profile-chrome",
 		"--executable-path\n/tmp/lcr-browser",
 	} {
 		if !strings.Contains(got, want) {
@@ -51,15 +51,15 @@ func TestPlaywrightMCPChildArgsUsesManagedBrowserExecutableOverride(t *testing.T
 	}
 }
 
-func TestPlaywrightMCPChildArgsKeepsHeadlessMode(t *testing.T) {
-	t.Setenv("LCR_PLAYWRIGHT_BROWSER_EXECUTABLE", "")
+func TestPlaywrightMCPChildArgsKeepsHeadlessModeAndExplicitChannel(t *testing.T) {
 	args := playwrightMCPChildArgs(browserctl.ManagedPlaywrightPaths{
 		OutputDir:  "/tmp/output",
 		ProfileDir: "/tmp/profile",
-	}, browserctl.ManagedLaunchModeHeadless)
+		LaunchMode: browserctl.ManagedLaunchModeHeadless,
+	}, "", "msedge")
 
-	if len(args) == 0 || args[0] != "--headless" {
-		t.Fatalf("args = %#v, want --headless first", args)
+	if len(args) == 0 || args[0] != "--headless" || !strings.Contains(strings.Join(args, "\n"), "--browser\nmsedge") {
+		t.Fatalf("args = %#v, want --headless first and explicit browser channel", args)
 	}
 }
 

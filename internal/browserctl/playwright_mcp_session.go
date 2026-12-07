@@ -21,6 +21,7 @@ var playwrightMCPCommand = "mcp-server-playwright"
 
 type PlaywrightMCPBrowserSession struct {
 	cfg     BrowserSessionConfig
+	browser ManagedPlaywrightBrowser
 	paths   ManagedPlaywrightPaths
 	mu      sync.Mutex
 	startMu sync.Mutex // Serializes launch-time extension files and bridge ownership.
@@ -43,7 +44,8 @@ func NewPlaywrightMCPBrowserSession(cfg BrowserSessionConfig) (*PlaywrightMCPBro
 	} else {
 		cfg.Policy = cfg.Policy.Normalize()
 	}
-	paths, err := ManagedPlaywrightPathsFor(cfg.DataDir, cfg.Provider, cfg.ProjectPath, cfg.SessionKey, cfg.ProfileKey, cfg.LaunchMode)
+	browser := SelectManagedPlaywrightBrowser(cfg)
+	paths, err := ManagedPlaywrightPathsFor(cfg.DataDir, cfg.Provider, cfg.ProjectPath, cfg.SessionKey, browser.ProfileKey, cfg.LaunchMode)
 	if err != nil {
 		return nil, err
 	}
@@ -61,9 +63,10 @@ func NewPlaywrightMCPBrowserSession(cfg BrowserSessionConfig) (*PlaywrightMCPBro
 		return nil, err
 	}
 	return &PlaywrightMCPBrowserSession{
-		cfg:    cfg,
-		paths:  paths,
-		respCh: map[string]chan playwrightMCPResponse{},
+		cfg:     cfg,
+		browser: browser,
+		paths:   paths,
+		respCh:  map[string]chan playwrightMCPResponse{},
 	}, nil
 }
 
@@ -309,8 +312,8 @@ func (s *PlaywrightMCPBrowserSession) ensureStarted(ctx context.Context) error {
 	}
 	s.mu.Unlock()
 
-	browserPath := s.browserExecutablePath()
-	preflight, err := PrepareManagedPlaywrightProfileForLaunch(s.paths, s.browserExecutablePathForCompatibilityCheck(browserPath))
+	browserPath := s.browser.Executable
+	preflight, err := PrepareManagedPlaywrightProfileForLaunch(s.paths, s.browser.CompatibilityExecutable(s.paths.LaunchMode))
 	if err != nil {
 		return err
 	}
@@ -326,8 +329,8 @@ func (s *PlaywrightMCPBrowserSession) ensureStarted(ctx context.Context) error {
 	}
 	if guardedExecutable != "" {
 		args = append(args, "--executable-path", guardedExecutable)
-	} else if browser := strings.TrimSpace(s.cfg.BrowserChannel); browser != "" {
-		args = append(args, "--browser", browser)
+	} else if s.browser.Channel != "" {
+		args = append(args, "--browser", s.browser.Channel)
 	}
 	audio, err := PrepareManagedBrowserAudio(s.paths, browserPath)
 	if err != nil {
@@ -460,17 +463,6 @@ func (s *PlaywrightMCPBrowserSession) forget(id string) {
 	s.mu.Lock()
 	delete(s.respCh, id)
 	s.mu.Unlock()
-}
-
-func (s *PlaywrightMCPBrowserSession) browserExecutablePath() string {
-	return managedBrowserExecutablePathForConfig(s.cfg, s.paths.LaunchMode)
-}
-
-func (s *PlaywrightMCPBrowserSession) browserExecutablePathForCompatibilityCheck(browserPath string) string {
-	if browserPath = strings.TrimSpace(browserPath); browserPath != "" {
-		return browserPath
-	}
-	return managedBrowserExecutablePathForConfigCompatibilityCheck(s.cfg, s.paths.LaunchMode)
 }
 
 func (s *PlaywrightMCPBrowserSession) markProfilePreflight(preflight ManagedPlaywrightProfilePreflight) {
