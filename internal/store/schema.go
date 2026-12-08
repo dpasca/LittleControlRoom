@@ -534,6 +534,7 @@ func (s *Store) initSchema(ctx context.Context) error {
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_board_watches_one_active
 			ON board_watches(project_path, board_id)
 			WHERE state IN ('active', 'attention');`,
+		`CREATE INDEX IF NOT EXISTS idx_board_watches_board_history ON board_watches(project_path, board_id);`,
 		`CREATE TABLE IF NOT EXISTS board_watch_events (
 			watch_id TEXT NOT NULL,
 			event_id TEXT NOT NULL,
@@ -544,9 +545,18 @@ func (s *Store) initSchema(ctx context.Context) error {
 			message_id TEXT NOT NULL DEFAULT '',
 			note TEXT NOT NULL DEFAULT '',
 			reviewed_at INTEGER NOT NULL DEFAULT 0,
+			wake_expired INTEGER NOT NULL DEFAULT 0,
 			PRIMARY KEY (watch_id, event_id)
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_board_watch_events_state ON board_watch_events(state, ingested_at);`,
+		`CREATE TABLE IF NOT EXISTS owner_board_observations (
+			board_id TEXT PRIMARY KEY,
+			source_key TEXT NOT NULL,
+			last_checked_at INTEGER NOT NULL,
+			last_seen_at INTEGER NOT NULL,
+			problem TEXT NOT NULL,
+			cards_json TEXT NOT NULL
+		);`,
 		`CREATE TABLE IF NOT EXISTS agent_task_resources (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			task_id TEXT NOT NULL,
@@ -569,6 +579,9 @@ func (s *Store) initSchema(ctx context.Context) error {
 		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("init schema: %w", err)
 		}
+	}
+	if err := s.ensureBoardWatchWakeExpiredColumn(ctx); err != nil {
+		return err
 	}
 	if err := s.ensureControlPermissionScopeColumn(ctx); err != nil {
 		return err
@@ -686,6 +699,19 @@ func (s *Store) initSchema(ctx context.Context) error {
 	}
 	if _, err := s.ReconcileLinkedWorktreeArchiveState(ctx); err != nil {
 		return err
+	}
+	return nil
+}
+
+func (s *Store) ensureBoardWatchWakeExpiredColumn(ctx context.Context) error {
+	var count int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('board_watch_events') WHERE name = 'wake_expired'`).Scan(&count); err != nil {
+		return fmt.Errorf("check board watch expiry schema: %w", err)
+	}
+	if count == 0 {
+		if _, err := s.db.ExecContext(ctx, `ALTER TABLE board_watch_events ADD COLUMN wake_expired INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return fmt.Errorf("add board watch expiry column: %w", err)
+		}
 	}
 	return nil
 }

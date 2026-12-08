@@ -67,6 +67,7 @@ type sessionClassifierRetryer interface {
 
 type Service struct {
 	agentTaskCleanupErrors sync.Map // task ID -> last cleanup failure; refreshed by retention.
+	ownerBoardRefreshMu    sync.Mutex
 
 	repositoryMu        sync.Mutex
 	repositoryEngineers func() []codexapp.Snapshot
@@ -343,6 +344,7 @@ func (s *Service) Config() config.AppConfig {
 
 func cloneAppConfig(cfg config.AppConfig) config.AppConfig {
 	cloned := cfg
+	cloned.OwnerBoards = append([]config.OwnerBoard(nil), cfg.OwnerBoards...)
 	cloned.IncludePaths = append([]string(nil), cfg.IncludePaths...)
 	cloned.ExcludePaths = append([]string(nil), cfg.ExcludePaths...)
 	cloned.ExcludeProjectPatterns = append([]string(nil), cfg.ExcludeProjectPatterns...)

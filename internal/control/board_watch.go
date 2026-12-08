@@ -362,6 +362,7 @@ func validateEngineerBoardWatchUnregisterInvocation(inv Invocation) (Invocation,
 // mailbox message, so delivery is read from the one delivery system.
 type BoardWatchEventStatus struct {
 	BoardWatchEvent
+	WakeExpired      bool                 `json:"wake_expired,omitempty"`
 	MessageState     EngineerMessageState `json:"message_state,omitempty"`
 	MessageError     string               `json:"message_error,omitempty"`
 	MessageExpiresAt time.Time            `json:"message_expires_at,omitempty"`
@@ -381,6 +382,9 @@ func (s BoardWatchEventStatus) Delivery(now time.Time) string {
 		return "delivered"
 	case EngineerMessageDelivering:
 		return "delivering"
+	}
+	if s.WakeExpired {
+		return "expired"
 	}
 	switch s.State {
 	case BoardWatchEventCanceled:

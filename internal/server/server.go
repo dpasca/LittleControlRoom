@@ -198,6 +198,8 @@ func (s *RunningServer) Close() error {
 func (s *Server) Handler(ctx context.Context) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", s.handleHealth)
+	mux.HandleFunc("/boards", s.handleOwnerBoards)
+	mux.HandleFunc("/api/owner-boards", s.handleOwnerBoards)
 	mux.HandleFunc("/api/mobile/auth/status", s.handleMobileAuthStatus)
 	mux.HandleFunc("/api/mobile/auth/pair", s.handleMobileAuthPair)
 	mux.HandleFunc("/api/mobile/auth/logout", s.handleMobileAuthLogout)

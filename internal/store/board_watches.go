@@ -424,8 +424,11 @@ func (s *Store) IngestBoardWatchBatch(ctx context.Context, in BoardWatchIngest) 
 				}
 			case err != nil:
 				return result, err
-			case state == string(control.BoardWatchEventPending) || state == string(control.BoardWatchEventQueued):
-				if target == control.BoardWatchEventCanceled {
+			case state == string(control.BoardWatchEventPending) ||
+				state == string(control.BoardWatchEventQueued) ||
+				state == string(control.BoardWatchEventExpired):
+				wakeExpired := state == string(control.BoardWatchEventExpired)
+				if target == control.BoardWatchEventCanceled && !wakeExpired {
 					// Too late to withdraw once the wake is delivering or delivered.
 					// The wake is found by operation id, so an unlinked one counts.
 					var messageState string
@@ -438,8 +441,8 @@ func (s *Store) IngestBoardWatchBatch(ctx context.Context, in BoardWatchIngest) 
 						continue
 					}
 				}
-				if _, err := tx.ExecContext(ctx, `UPDATE board_watch_events SET state = ?, note = ?, reviewed_at = ? WHERE watch_id = ? AND event_id = ?`,
-					string(target), note, reviewedAtFor(target, now), in.WatchID, event.TargetEventID); err != nil {
+				if _, err := tx.ExecContext(ctx, `UPDATE board_watch_events SET state = ?, note = ?, reviewed_at = ?, wake_expired = ? WHERE watch_id = ? AND event_id = ?`,
+					string(target), note, reviewedAtFor(target, now), wakeExpired, in.WatchID, event.TargetEventID); err != nil {
 					return result, fmt.Errorf("update board watch event: %w", err)
 				}
 			default:
@@ -594,10 +597,14 @@ func (s *Store) ListBoardWatchEventStatuses(ctx context.Context, watchID string,
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT e.watch_id, e.event_id, e.item_id, e.event_created_at, e.ingested_at, e.state, COALESCE(m.id, e.message_id), e.note, e.reviewed_at,
+	return s.listBoardWatchEventStatuses(ctx, `WHERE e.watch_id = ? ORDER BY e.ingested_at DESC, e.event_id DESC LIMIT ?`, strings.TrimSpace(watchID), limit)
+}
+
+func (s *Store) listBoardWatchEventStatuses(ctx context.Context, selection string, args ...any) ([]control.BoardWatchEventStatus, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT e.watch_id, e.event_id, e.item_id, e.event_created_at, e.ingested_at, e.state, COALESCE(m.id, e.message_id), e.note, e.reviewed_at, e.wake_expired,
 			COALESCE(m.state, ''), COALESCE(m.last_error, ''), COALESCE(m.expires_at, 0), COALESCE(m.delivered_at, 0), COALESCE(m.attempt_count, 0)
 		FROM board_watch_events e LEFT JOIN engineer_messages m ON m.operation_id = `+boardWatchOperationIDSQL("e")+`
-		WHERE e.watch_id = ? ORDER BY e.ingested_at DESC, e.event_id DESC LIMIT ?`, strings.TrimSpace(watchID), limit)
+		`+selection, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list board watch events: %w", err)
 	}
@@ -607,7 +614,7 @@ func (s *Store) ListBoardWatchEventStatuses(ctx context.Context, watchID string,
 		var st control.BoardWatchEventStatus
 		var created, ingested, reviewed, expires, delivered int64
 		var state, messageState string
-		if err := rows.Scan(&st.WatchID, &st.EventID, &st.ItemID, &created, &ingested, &state, &st.MessageID, &st.Note, &reviewed,
+		if err := rows.Scan(&st.WatchID, &st.EventID, &st.ItemID, &created, &ingested, &state, &st.MessageID, &st.Note, &reviewed, &st.WakeExpired,
 			&messageState, &st.MessageError, &expires, &delivered, &st.AttemptCount); err != nil {
 			return nil, err
 		}

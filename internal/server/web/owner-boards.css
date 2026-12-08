@@ -1,0 +1,37 @@
+:root {
+  color-scheme: dark;
+  font: 16px/1.5 system-ui, sans-serif;
+  color: #ebeff3;
+  background: #171b20;
+}
+
+body { margin: 0; }
+main { width: min(100% - 2rem, 48rem); margin: 2rem auto 4rem; }
+header { margin-bottom: 1.5rem; }
+h1 { margin: .25rem 0 .5rem; font-size: clamp(1.8rem, 5vw, 2.5rem); }
+h2 { margin: 0; font-size: 1.25rem; }
+h3 { margin: 1.25rem 0 .35rem; font-size: 1rem; }
+p { margin: .4rem 0; }
+a { color: #acd3ff; text-underline-offset: .2em; overflow-wrap: anywhere; }
+a:focus-visible { outline: 2px solid #acd3ff; outline-offset: 4px; }
+section {
+  padding: clamp(1rem, 3vw, 1.5rem);
+  margin-bottom: 1rem;
+  border: 1px solid #475361;
+  border-radius: .7rem;
+  background: #232a32;
+}
+.board-heading, .status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .35rem 1rem;
+}
+.board-heading { justify-content: space-between; }
+.status, li span { color: #c1cbd5; font-size: .9rem; }
+.status { margin-top: .4rem; }
+.status strong, .problem { color: #ffd294; }
+.problem { overflow-wrap: anywhere; }
+ul { padding: 0; margin: 0; list-style: none; }
+li { display: grid; padding: .5rem 0; border-bottom: 1px solid #3e4955; }
+li:last-child { border-bottom: 0; }

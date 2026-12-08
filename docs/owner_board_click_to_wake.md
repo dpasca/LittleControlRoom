@@ -2,6 +2,9 @@
 
 Status: implemented in this branch, uncommitted. TODO 1926 tracks follow-ups.
 
+See [Owner boards in Little Control Room](owner_boards.md) for the inventory,
+last-seen status and owner-facing receipts.
+
 One explicit owner review or decision click on a registered owner board becomes
 one durable engineer-mailbox message for one exact director session. Nothing
 else wakes anyone: LCR never reads owner-answer files, so note autosaves,

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Owner boards · Little Control Room</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/owner-boards.css">
+</head>
+<body>
+  <main>
+    <header>
+      <a href="/">Little Control Room</a>
+      <h1>Owner boards</h1>
+      <a href="/boards">Refresh</a>
+    </header>
+
+    {{range .Boards}}
+    <section aria-labelledby="board-{{.ID}}">
+      <div class="board-heading">
+        <h2 id="board-{{.ID}}">{{.Title}}</h2>
+        <a href="{{.URL}}">Open board</a>
+      </div>
+      <div class="status">
+        {{if eq .Availability "online"}}
+        <span>Online</span>
+        {{else}}
+        <strong>Board unavailable</strong>
+        {{end}}
+        {{if not .LastSeenAt.IsZero}}
+        <span>Last seen <time datetime="{{.LastSeenAt.Format "2006-01-02T15:04:05Z07:00"}}">{{timestamp .LastSeenAt}}</time></span>
+        {{end}}
+        <span>{{label .Director.State}}</span>
+        <span>{{label .ReviewWatch}}</span>
+      </div>
+      {{if .Problem}}<p class="problem">{{.Problem}}</p>{{end}}
+
+      <h3>{{if eq .Availability "online"}}Needs you{{else}}Last known open cards{{end}}</h3>
+      {{if .OpenCards}}
+      <ul>
+        {{range .OpenCards}}
+        <li><a href="{{.URL}}">{{.Title}}</a><span>{{label .Kind}}</span></li>
+        {{end}}
+      </ul>
+      {{else if eq .Availability "online"}}
+      <p>No open cards.</p>
+      {{else}}
+      <p>Current cards could not be verified.</p>
+      {{end}}
+
+      {{if .Receipts}}
+      <h3>Answer receipts</h3>
+      <ul>
+        {{range .Receipts}}
+        <li>
+          <a href="{{.URL}}">{{.Title}}</a>
+          {{if eq .Review "unknown"}}
+          <span>Answer saved · Review status unknown</span>
+          {{else}}
+          <span>{{label .Review}} · {{label .Delivery}}</span>
+          {{end}}
+        </li>
+        {{end}}
+      </ul>
+      {{end}}
+    </section>
+    {{else}}
+    <section><p>No owner boards are registered for visible projects.</p></section>
+    {{end}}
+  </main>
+</body>
+</html>

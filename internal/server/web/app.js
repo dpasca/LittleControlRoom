@@ -48,6 +48,7 @@
     connectionDot: document.getElementById("connection-dot"),
     connectionLabel: document.getElementById("connection-label"),
     authStateLabel: document.getElementById("auth-state-label"),
+    ownerBoardsLink: document.getElementById("owner-boards-link"),
     authView: document.getElementById("auth-view"),
     authLockState: document.getElementById("auth-lock-state"),
     authChecking: document.getElementById("auth-checking"),
@@ -250,6 +251,7 @@
     elements.authLockState.textContent = "Paired";
     elements.authLockState.className = "metal-status tone-positive";
     elements.authStateLabel.textContent = status.required ? "Paired" : "Local";
+    elements.ownerBoardsLink.hidden = status.required;
   }
 
   async function readAuthStatus() {

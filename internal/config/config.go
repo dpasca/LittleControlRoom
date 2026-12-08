@@ -113,6 +113,7 @@ type AppConfig struct {
 	MobileEnabled             bool
 	MobileInputEnabled        bool
 	MobileListenAddress       string
+	OwnerBoards               []OwnerBoard
 	AllowMultipleInstances    bool
 	SanitizeApply             bool
 	SanitizeDryRun            bool
@@ -300,6 +301,7 @@ type fileConfig struct {
 	MobileEnabled             *bool                    `toml:"mobile_enabled"`
 	MobileInputEnabled        *bool                    `toml:"mobile_input_enabled"`
 	MobileListenAddress       *string                  `toml:"mobile_listen_address"`
+	OwnerBoards               []OwnerBoard             `toml:"owner_boards"`
 	HideReasoningSections     *bool                    `toml:"hide_reasoning_sections"`
 	PrivacyMode               *bool                    `toml:"privacy_mode"`
 }
@@ -949,6 +951,10 @@ func applyConfigFile(cfg *AppConfig) error {
 			cfg.MobileListenAddress = value
 		}
 	}
+	if err := normalizeOwnerBoards(fc.OwnerBoards); err != nil {
+		return err
+	}
+	cfg.OwnerBoards = fc.OwnerBoards
 	if fc.HideReasoningSections != nil {
 		cfg.HideReasoningSections = *fc.HideReasoningSections
 	}

@@ -704,6 +704,16 @@ body.auth-locked .session-view {
   box-shadow: inset 0 1px 0 #3f5558, inset 3px 0 0 var(--cyan), inset 0 -2px 0 #0e1215;
 }
 
+.owner-boards-link {
+  display: block;
+  width: fit-content;
+  margin: .5rem 0;
+  color: inherit;
+  text-underline-offset: .2em;
+}
+
+.owner-boards-link[hidden] { display: none; }
+
 .category-rail {
   min-height: 42px;
   margin: 8px -10px 0;
