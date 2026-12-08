@@ -20,6 +20,13 @@ func buildCodexCleanupStorage(d *codexCleanupDialogState, width, bodyH int) code
 		detailMutedStyle.Render(fmt.Sprintf("%s sessions · %s other files · logical sizes", formatCodexCleanupBytes(storage.SessionBytes), formatCodexCleanupBytes(storage.TotalBytes-storage.SessionBytes))), "")
 	if d.hasOverview() {
 		v.add(cleanupStrong(fmt.Sprintf("%s reclaimable · %s outside cleanup", formatCodexCleanupBytes(d.overviewBytes()), formatCodexCleanupBytes(storage.TotalBytes-d.overviewBytes()))))
+		if d.Overview.InactiveSessionBytes7Days > 0 {
+			v.add(detailMutedStyle.Render(cleanupCellText(fmt.Sprintf("%s inactive 7+ days · %s inactive 30+ days",
+				formatCodexCleanupBytes(d.Overview.InactiveSessionBytes7Days), formatCodexCleanupBytes(d.Overview.InactiveSessionBytes30Days)), width)))
+		}
+		if d.Overview.UnknownSessionActivityBytes > 0 && bodyH >= 28 {
+			v.add(detailMutedStyle.Render(fmt.Sprintf("%s with unknown activity", formatCodexCleanupBytes(d.Overview.UnknownSessionActivityBytes))))
+		}
 		v.add(renderWrappedDialogTextLines(detailMutedStyle, width, "One known session tree: codex delete <session-id> (permanent).")...)
 		v.add(renderWrappedDialogTextLines(detailMutedStyle, width, "Check codex delete --help. Images and databases require separate review.")...)
 	} else {

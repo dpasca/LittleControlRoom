@@ -23,13 +23,17 @@ const (
 	cleanupFocusRefresh
 	cleanupFocusReview
 	cleanupFocusProvider
-	cleanupFocusOrphaned
-	cleanupFocusStale
-	cleanupFocusMissing
 	cleanupFocusRetainedView
+	cleanupFocusCustomize
+	cleanupFocusNewest
 )
 
+const codexCleanupAllEligible service.CodexCleanupCategory = "all-eligible"
+
 var codexCleanupDays = []int{7, 14, 30, 90}
+var codexCleanupOverviewCategories = [...]service.CodexCleanupCategory{
+	codexCleanupAllEligible, service.CodexCleanupOrphaned, service.CodexCleanupStale, service.CodexCleanupMissing,
+}
 
 func codexCleanupAccent(_ *codexCleanupDialogState) lipgloss.Color {
 	return lipgloss.Color("75")
@@ -67,14 +71,19 @@ func (d *codexCleanupDialogState) focusOrder() []codexCleanupFocus {
 	if d.ErrorMessage != "" {
 		return []codexCleanupFocus{cleanupFocusProvider, cleanupFocusRefresh, cleanupFocusCancel}
 	}
-	order := []codexCleanupFocus{cleanupFocusStorage}
-	if d.hasOverview() {
-		order = append(order, cleanupFocusOrphaned, cleanupFocusStale, cleanupFocusMissing, cleanupFocusProvider)
-	} else {
-		order = append(order, cleanupFocusProvider, cleanupFocusCategory)
+	if d.cleanupLanding() {
+		order := []codexCleanupFocus{}
+		if len(d.Audit.Groups) > 0 {
+			order = append(order, cleanupFocusReview)
+		}
+		return append(order, cleanupFocusCustomize, cleanupFocusStorage, cleanupFocusRefresh, cleanupFocusCancel)
 	}
-	if d.Category == service.CodexCleanupStale {
+	order := []codexCleanupFocus{cleanupFocusStorage, cleanupFocusProvider, cleanupFocusCategory}
+	if d.canChangeStalePolicy() {
 		order = append(order, cleanupFocusAge)
+		if d.hasOverview() {
+			order = append(order, cleanupFocusNewest)
+		}
 	}
 	if len(d.Audit.Groups) > 0 {
 		order = append(order, cleanupFocusAll)
@@ -111,6 +120,17 @@ func (d *codexCleanupDialogState) options() []string {
 	case cleanupFocusProvider:
 		return []string{"Codex", "Claude Code"}
 	case cleanupFocusCategory:
+		if d.hasOverview() {
+			options := make([]string, 0, len(codexCleanupOverviewCategories))
+			for _, category := range codexCleanupOverviewCategories {
+				bytes := d.Overview.Audits[category].RecoverableBytes
+				if category == codexCleanupAllEligible {
+					bytes = d.overviewBytes()
+				}
+				options = append(options, fmt.Sprintf("%s · %s", codexCleanupCategoryLabel(category), formatCodexCleanupBytes(bytes)))
+			}
+			return options
+		}
 		return []string{"Orphaned worktrees", "Stale sessions"}
 	case cleanupFocusAge:
 		return []string{"7 days", "14 days", "30 days", "90 days"}
@@ -129,7 +149,14 @@ func (d *codexCleanupDialogState) openDropdown() {
 			d.OptionIndex = 1
 		}
 	case cleanupFocusCategory:
-		if d.Category == service.CodexCleanupStale {
+		if d.hasOverview() {
+			for i, category := range codexCleanupOverviewCategories {
+				if category == d.Category {
+					d.OptionIndex = i
+					break
+				}
+			}
+		} else if d.Category == service.CodexCleanupStale {
 			d.OptionIndex = 1
 		}
 	case cleanupFocusAge:
@@ -149,7 +176,7 @@ func (m Model) refreshCodexCleanup() (tea.Model, tea.Cmd) {
 	d.ShowRetained = false
 	d.ErrorMessage = ""
 	d.Chosen = make(map[string]bool)
-	m.status = "Auditing " + d.Category.Label() + "…"
+	m.status = "Auditing " + d.Provider.Label() + " storage…"
 	return m, m.loadCodexCleanupAuditCmd()
 }
 
@@ -176,14 +203,23 @@ func (m Model) updateCodexCleanupForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 					provider = codexapp.ProviderClaudeCode
 				}
 				if provider != d.Provider.Normalized() {
+					hadOverview := d.hasOverview()
 					d.Provider = provider
-					if d.Category == service.CodexCleanupMissing {
+					if provider == codexapp.ProviderCodex {
+						d.Category = codexCleanupAllEligible
+					} else if hadOverview || d.Category == codexCleanupAllEligible || d.Category == service.CodexCleanupMissing {
 						d.Category = service.CodexCleanupOrphaned
 					}
+					d.Customizing = false
+					d.IncludeNewest = false
 					d.Overview = service.CodexCleanupOverview{}
 					return m.refreshCodexCleanup()
 				}
 			case cleanupFocusCategory:
+				if d.hasOverview() {
+					d.selectOverviewCategory(codexCleanupOverviewCategories[d.OptionIndex])
+					break
+				}
 				category := service.CodexCleanupOrphaned
 				if d.OptionIndex == 1 {
 					category = service.CodexCleanupStale
@@ -213,6 +249,8 @@ func (m Model) updateCodexCleanupForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if d.ShowRetained {
 			d.ShowRetained = false
 			d.Focus = cleanupFocusStorage
+		} else if d.Customizing && d.hasOverview() {
+			d.showCleanupLanding()
 		} else {
 			m.codexCleanup = nil
 			m.status = d.Provider.Label() + " cleanup closed; no sessions were deleted"
@@ -235,18 +273,22 @@ func (m Model) updateCodexCleanupForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch d.Focus {
 		case cleanupFocusProvider, cleanupFocusCategory, cleanupFocusAge, cleanupFocusSort:
 			d.openDropdown()
-		case cleanupFocusOrphaned:
-			d.selectOverviewCategory(service.CodexCleanupOrphaned)
-		case cleanupFocusStale:
-			d.selectOverviewCategory(service.CodexCleanupStale)
-		case cleanupFocusMissing:
-			d.selectOverviewCategory(service.CodexCleanupMissing)
+		case cleanupFocusCustomize:
+			d.Customizing = true
+			d.Focus = cleanupFocusCategory
+		case cleanupFocusNewest:
+			d.IncludeNewest = !d.IncludeNewest
+			return m.refreshCodexCleanup()
 		case cleanupFocusStorage:
 			d.ShowRetained = true
 			d.Focus = cleanupFocusTable
 		case cleanupFocusCancel:
-			m.codexCleanup = nil
-			m.status = d.Provider.Label() + " cleanup closed; no sessions were deleted"
+			if d.Customizing && d.hasOverview() {
+				d.showCleanupLanding()
+			} else {
+				m.codexCleanup = nil
+				m.status = d.Provider.Label() + " cleanup closed; no sessions were deleted"
+			}
 		case cleanupFocusRefresh:
 			return m.refreshCodexCleanup()
 		case cleanupFocusAll:
@@ -309,41 +351,77 @@ func (m *Model) toggleCodexCleanupAll() {
 
 func (m *Model) reviewCodexCleanup() {
 	d := m.codexCleanup
-	if len(selectedCodexCleanupGroups(d)) == 0 {
+	groups := reviewedCodexCleanupGroups(d)
+	if len(groups) == 0 {
 		m.status = "Select one or more project rows with Space; nothing was deleted"
 		return
 	}
 	d.Confirming = true
 	d.ReviewDelete = false
-	m.status = fmt.Sprintf("Review %d selected project groups before permanent deletion", len(selectedCodexCleanupGroups(d)))
+	m.status = fmt.Sprintf("Review %d selected project groups before permanent deletion", len(groups))
 }
 
 func (d *codexCleanupDialogState) hasOverview() bool {
 	return len(d.Overview.Audits) > 0
 }
 
-func cleanupCategoryFocus(category service.CodexCleanupCategory) codexCleanupFocus {
-	switch category {
-	case service.CodexCleanupStale:
-		return cleanupFocusStale
-	case service.CodexCleanupMissing:
-		return cleanupFocusMissing
-	default:
-		return cleanupFocusOrphaned
+func (d *codexCleanupDialogState) cleanupLanding() bool {
+	return d.hasOverview() && !d.Customizing
+}
+
+func (d *codexCleanupDialogState) canChangeStalePolicy() bool {
+	return d.Category == service.CodexCleanupStale || (d.hasOverview() && d.Category == codexCleanupAllEligible)
+}
+
+func (d *codexCleanupDialogState) focusCleanupLanding() {
+	d.Focus = cleanupFocusReview
+	if len(d.Audit.Groups) == 0 {
+		d.Focus = cleanupFocusStorage
 	}
 }
 
+func (d *codexCleanupDialogState) showCleanupLanding() {
+	d.Customizing = false
+	d.selectOverviewCategory(codexCleanupAllEligible)
+	d.focusCleanupLanding()
+}
+
+func codexCleanupCategoryLabel(category service.CodexCleanupCategory) string {
+	if category == codexCleanupAllEligible {
+		return "All eligible"
+	}
+	return category.Label()
+}
+
 func (d *codexCleanupDialogState) selectOverviewCategory(category service.CodexCleanupCategory) {
-	audit, ok := d.Overview.Audits[category]
-	if !ok || d.Category == category {
+	if d.Category == category {
 		return
 	}
-	audit.Retained = d.Audit.Retained
+	audit := codexCleanupAuditForCategory(d.Overview, category)
 	audit.Groups = append([]service.CodexCleanupWorktreeGroup(nil), audit.Groups...)
 	d.Audit = audit
 	d.Category = category
 	d.Selected = 0
 	d.Chosen = make(map[string]bool)
-	d.Focus = cleanupCategoryFocus(category)
 	sortCodexCleanupGroups(d)
+}
+
+func codexCleanupAuditForCategory(overview service.CodexCleanupOverview, category service.CodexCleanupCategory) service.CodexCleanupAudit {
+	audit := overview.Audits[category]
+	audit.Retained = overview.Retained
+	if category != codexCleanupAllEligible {
+		return audit
+	}
+	audit.Category = category
+	// All modes partition the storage snapshot by working directory.
+	for _, mode := range codexCleanupOverviewCategories[1:] {
+		part, ok := overview.Audits[mode]
+		if !ok {
+			continue
+		}
+		audit.Storage = part.Storage
+		audit.Groups = append(audit.Groups, part.Groups...)
+	}
+	audit.RecoverableBytes, audit.EligibleRootThreads, audit.EligibleDescendants = codexCleanupGroupTotals(audit.Groups)
+	return audit
 }

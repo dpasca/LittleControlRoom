@@ -1872,6 +1872,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, batchCmds(cmd, historyCmd)
 		}
+		if m.dashboardStorageClicked(msg) {
+			return m.openCodexCleanup()
+		}
 		return m, m.handleDashboardMouse(msg)
 	case tea.KeyMsg:
 		if m.helpChatMode {

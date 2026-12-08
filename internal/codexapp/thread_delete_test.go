@@ -58,6 +58,43 @@ func TestDeleteThreadsUsesAppServerThreadDelete(t *testing.T) {
 	}
 }
 
+func TestWithThreadDeleteClientReusesProviderAfterIndividualRefusal(t *testing.T) {
+	home := t.TempDir()
+	logPath := filepath.Join(t.TempDir(), "requests.log")
+	original := newThreadAdminCommand
+	newThreadAdminCommand = func() *exec.Cmd {
+		cmd := exec.Command(os.Args[0], "-test.run=TestThreadDeleteHelperProcess")
+		cmd.Env = append(os.Environ(), threadDeleteHelperEnv+"=1", "LCROOM_THREAD_DELETE_LOG="+logPath)
+		return cmd
+	}
+	t.Cleanup(func() { newThreadAdminCommand = original })
+
+	ctx := context.Background()
+	err := WithThreadDeleteClient(home, func(delete func(context.Context, []string, func(ThreadDeleteProgress)) ([]string, error)) error {
+		deleted, err := delete(ctx, []string{"first", "thread-fail", "sibling"}, nil)
+		if strings.Join(deleted, ",") != "first,sibling" || !IsThreadDeleteRejected(err) {
+			t.Fatalf("first receipt = %v, %v", deleted, err)
+		}
+		deleted, err = delete(ctx, []string{"last"}, nil)
+		if strings.Join(deleted, ",") != "last" || err != nil {
+			t.Fatalf("last receipt = %v, %v", deleted, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(strings.Fields(string(data)), ",")
+	want := "initialize,initialized,thread/delete:first,thread/delete:thread-fail,thread/delete:sibling,thread/delete:last"
+	if got != want {
+		t.Fatalf("provider requests = %q, want %q", got, want)
+	}
+}
+
 func TestResolveCodexLaunchDefaultUsesNativeConfigAndCatalog(t *testing.T) {
 	project := t.TempDir()
 	for _, tt := range []struct {

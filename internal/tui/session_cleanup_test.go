@@ -18,7 +18,7 @@ func TestSessionCleanupProviderCommandsAndSwitch(t *testing.T) {
 	for _, tc := range []struct {
 		command  string
 		provider codexapp.Provider
-	}{{"/session-gc", codexapp.ProviderCodex}, {"/codex-gc", codexapp.ProviderCodex}, {"/claude-gc", codexapp.ProviderClaudeCode}} {
+	}{{"/storage", codexapp.ProviderCodex}, {"/session-gc", codexapp.ProviderCodex}, {"/codex-gc", codexapp.ProviderCodex}, {"/claude-gc", codexapp.ProviderClaudeCode}} {
 		inv, err := commands.Parse(tc.command)
 		if err != nil {
 			t.Fatal(err)

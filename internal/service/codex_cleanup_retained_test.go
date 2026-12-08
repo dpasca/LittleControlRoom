@@ -121,13 +121,47 @@ func TestCodexCleanupOverviewAccountsForAllModesAndKeptBytes(t *testing.T) {
 		accounted += group.Bytes
 		reasons[group.Reason] += group.Files
 	}
-	for reason, count := range map[string]int{retainedPinned: 1, retainedRecent: 1, retainedLoaded: 2, retainedNewest: 1, retainedExternal: 1, retainedFolderChanged: 1} {
+	for reason, count := range map[string]int{retainedPinned: 1, retainedRecent: 1, retainedLoaded: 2, retainedNewest: 1, retainedExternal: 1, retainedMissingParent: 1} {
 		if reasons[reason] != count {
 			t.Errorf("%s: got %d files, want %d (all reasons: %v)", reason, reasons[reason], count, reasons)
 		}
 	}
 	if total := result.Audits[CodexCleanupOrphaned].Storage.TotalBytes; accounted != total {
 		t.Fatalf("accounted bytes %d, inventory %d", accounted, total)
+	}
+}
+
+func TestCodexCleanupOverviewMeasuresActivityFromIndexAndFile(t *testing.T) {
+	f := newCodexCleanupFixture(t)
+	now := time.Now().Truncate(time.Second)
+	old := now.Add(-31 * 24 * time.Hour)
+	week := now.Add(-7 * 24 * time.Hour)
+	monthFile := f.addThread(t, cleanupThreadFixture{ID: "month", CWD: f.rootPath, LastActivity: old})
+	weekFile := f.addThread(t, cleanupThreadFixture{ID: "week", CWD: f.rootPath, LastActivity: week})
+	recentFile := f.addThread(t, cleanupThreadFixture{ID: "recent-file", CWD: f.rootPath, LastActivity: old})
+	if err := os.Chtimes(recentFile, now, now); err != nil {
+		t.Fatal(err)
+	}
+	unindexed := filepath.Join(f.codexHome, "sessions", "unindexed.jsonl")
+	if err := os.WriteFile(unindexed, []byte("unknown activity"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	monthInfo, err := os.Stat(monthFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	weekInfo, err := os.Stat(weekFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	overview, err := f.service.AuditCodexCleanupOverview(context.Background(), CodexCleanupAuditOptions{Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if overview.InactiveSessionBytes7Days != monthInfo.Size()+weekInfo.Size() ||
+		overview.InactiveSessionBytes30Days != monthInfo.Size() ||
+		overview.UnknownSessionActivityBytes != int64(len("unknown activity")) {
+		t.Fatalf("activity totals: week=%d month=%d unknown=%d", overview.InactiveSessionBytes7Days, overview.InactiveSessionBytes30Days, overview.UnknownSessionActivityBytes)
 	}
 }
 

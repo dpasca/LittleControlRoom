@@ -21,6 +21,7 @@ import (
 
 const threadAdminScannerBuffer = 4 * 1024 * 1024
 const threadAdminStderrLimit = 16 * 1024
+const threadDeleteShutdownTimeout = 2 * time.Second
 
 var newThreadAdminCommand = func() *exec.Cmd {
 	return exec.Command("codex", "app-server")
@@ -36,6 +37,7 @@ func DeleteThreads(ctx context.Context, codexHome string, threadIDs []string) ([
 type ThreadDeleteProgress struct {
 	ThreadID  string
 	Completed bool
+	Rejected  bool
 }
 
 // DeleteThreadsWithProgress reuses one client so cleanup does not compete with
@@ -43,6 +45,84 @@ type ThreadDeleteProgress struct {
 func DeleteThreadsWithProgress(ctx context.Context, codexHome string, threadIDs []string, progress func(ThreadDeleteProgress)) ([]string, error) {
 	return deleteThreads(ctx, codexHome, threadIDs, 1, progress)
 }
+
+// WithThreadDeleteClient reuses a single app-server across successive groups.
+// The caller must run groups serially. The client starts only when a group
+// passes LCR's safety checks and requests a deletion.
+func WithThreadDeleteClient(codexHome string, run func(delete func(context.Context, []string, func(ThreadDeleteProgress)) ([]string, error)) error) error {
+	var client *threadAdminClient
+	defer func() {
+		if client != nil {
+			client.close()
+		}
+	}()
+	return run(func(ctx context.Context, threadIDs []string, progress func(ThreadDeleteProgress)) ([]string, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		threadIDs = uniqueNonEmptyStrings(threadIDs)
+		if len(threadIDs) == 0 {
+			return nil, nil
+		}
+		if client == nil {
+			var err error
+			client, err = startThreadAdminClient(ctx, codexHome)
+			if err != nil {
+				return nil, err
+			}
+		}
+		deleted := make([]string, 0, len(threadIDs))
+		var refusals []error
+		for _, id := range threadIDs {
+			if err := ctx.Err(); err != nil {
+				return deleted, errors.Join(append(refusals, err)...)
+			}
+			if progress != nil {
+				progress(ThreadDeleteProgress{ThreadID: id})
+			}
+			if err := client.deleteThread(ctx, id); err != nil {
+				rootErr := fmt.Errorf("delete Codex thread %s: %w", shortID(id), err)
+				var rpcErr *threadAdminRPCError
+				if !errors.As(err, &rpcErr) || !rpcErr.individualRefusal() {
+					// Stop any request whose response was lost before the
+					// caller measures which artifacts actually disappeared.
+					client.close()
+					timer := time.NewTimer(threadDeleteShutdownTimeout)
+					select {
+					case <-client.terminated:
+					case <-timer.C:
+					}
+					timer.Stop()
+					return deleted, errors.Join(append(refusals, rootErr)...)
+				}
+				refusals = append(refusals, rootErr)
+				if progress != nil {
+					progress(ThreadDeleteProgress{ThreadID: id, Rejected: true})
+				}
+				continue
+			}
+			deleted = append(deleted, id)
+			if progress != nil {
+				progress(ThreadDeleteProgress{ThreadID: id, Completed: true})
+			}
+		}
+		if len(refusals) > 0 {
+			return deleted, &threadDeleteRefusals{errors.Join(refusals...)}
+		}
+		return deleted, nil
+	})
+}
+
+// IsThreadDeleteRejected reports an individual provider refusal, separate
+// from an unavailable app-server or a shared database lock.
+func IsThreadDeleteRejected(err error) bool {
+	var refused *threadDeleteRefusals
+	return errors.As(err, &refused)
+}
+
+type threadDeleteRefusals struct{ error }
+
+func (e *threadDeleteRefusals) Unwrap() error { return e.error }
 
 func deleteThreads(ctx context.Context, codexHome string, threadIDs []string, concurrency int, progress func(ThreadDeleteProgress)) ([]string, error) {
 	if ctx == nil {
@@ -128,11 +208,12 @@ func deleteThreads(ctx context.Context, codexHome string, threadIDs []string, co
 }
 
 type threadAdminClient struct {
-	cmd      *exec.Cmd
-	stdin    io.WriteCloser
-	messages chan rpcEnvelope
-	exited   chan error
-	done     chan struct{}
+	cmd        *exec.Cmd
+	stdin      io.WriteCloser
+	messages   chan rpcEnvelope
+	exited     chan error
+	done       chan struct{}
+	terminated chan struct{}
 
 	writeMu   sync.Mutex
 	closeOnce sync.Once
@@ -145,19 +226,34 @@ type threadAdminClient struct {
 // Keep protocol errors separate from process stderr: an unrelated old lock
 // warning in stderr must never make a rejected deletion retryable.
 type threadAdminRPCError struct {
+	code    int
 	message string
 }
 
 func (e *threadAdminRPCError) Error() string { return e.message }
+
+func (e *threadAdminRPCError) databaseLocked() bool {
+	return strings.Contains(e.message, "database is locked") || strings.Contains(e.message, "database table is locked")
+}
+
+func (e *threadAdminRPCError) individualRefusal() bool {
+	switch e.code {
+	case -32700, -32601, -32602: // Parse, unknown method, or invalid parameter shape.
+		return false
+	}
+	// Provider-wide availability failures cannot be resolved by advancing
+	// to another session.
+	return !e.databaseLocked() &&
+		!strings.Contains(e.message, "diagnostic logs are unavailable") &&
+		!strings.Contains(e.message, "failed to scan fork history references")
+}
 
 func (c *threadAdminClient) deleteThread(ctx context.Context, id string) error {
 	const attempts = 5
 	for attempt := 0; attempt < attempts; attempt++ {
 		_, err := c.call(ctx, "thread/delete", map[string]any{"threadId": id})
 		var rpcErr *threadAdminRPCError
-		if !errors.As(err, &rpcErr) ||
-			(!strings.Contains(rpcErr.message, "database is locked") &&
-				!strings.Contains(rpcErr.message, "database table is locked")) {
+		if !errors.As(err, &rpcErr) || !rpcErr.databaseLocked() {
 			return err
 		}
 		if attempt == attempts-1 {
@@ -210,11 +306,12 @@ func startAppServerClient(ctx context.Context, codexHome, cwd string) (*threadAd
 		return nil, fmt.Errorf("open Codex app-server stdin: %w", err)
 	}
 	client := &threadAdminClient{
-		cmd:      cmd,
-		stdin:    stdin,
-		messages: make(chan rpcEnvelope, 32),
-		exited:   make(chan error, 1),
-		done:     make(chan struct{}),
+		cmd:        cmd,
+		stdin:      stdin,
+		messages:   make(chan rpcEnvelope, 32),
+		exited:     make(chan error, 1),
+		done:       make(chan struct{}),
+		terminated: make(chan struct{}),
 	}
 	stdout, stderr, err := startWithOwnedOutputPipes(cmd)
 	if err != nil {
@@ -225,6 +322,7 @@ func startAppServerClient(ctx context.Context, codexHome, cwd string) (*threadAd
 	captureProcessOutput(&captured, stderr, func(stream *os.File) { client.readStderr(stream) })
 	go func() {
 		err := cmd.Wait()
+		close(client.terminated)
 		// Report the exit only once stderr is drained, so withStderr can still
 		// explain why the app-server died instead of returning a bare error.
 		waitForOutputDrain(&captured, appServerOutputDrainTimeout)
@@ -295,7 +393,7 @@ func (c *threadAdminClient) call(ctx context.Context, method string, params any)
 				continue
 			}
 			if envelope.Error != nil {
-				return nil, c.withStderr(&threadAdminRPCError{message: envelope.Error.Message})
+				return nil, c.withStderr(&threadAdminRPCError{code: envelope.Error.Code, message: envelope.Error.Message})
 			}
 			return envelope.Result, nil
 		}

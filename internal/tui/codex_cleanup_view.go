@@ -29,7 +29,11 @@ type codexCleanupView struct {
 func (v codexCleanupView) text() string         { return strings.Join(v.lines, "\n") }
 func (v *codexCleanupView) add(lines ...string) { v.lines = append(v.lines, lines...) }
 func (v *codexCleanupView) control(label string, focus codexCleanupFocus, d *codexCleanupDialogState, enabled bool) string {
-	text := codexCleanupControl(label, d.Focus == focus && !d.Loading, enabled && !d.Loading, false)
+	focused := d.Focus == focus && !d.Loading
+	text := codexCleanupControl(label, focused, enabled && !d.Loading, false)
+	if d.cleanupLanding() && focus == cleanupFocusReview && enabled && focused {
+		text = commitActionKeyStyle.Padding(0).Render("›[ " + label + " ]")
+	}
 	if enabled && !d.Loading {
 		v.hits = append(v.hits, codexCleanupHit{x: lipgloss.Width(v.lines[len(v.lines)-1]), y: len(v.lines) - 1, width: lipgloss.Width(text), focus: focus, row: -1})
 	}
@@ -63,6 +67,9 @@ func buildCodexCleanupView(d *codexCleanupDialogState, width, bodyH, spinnerFram
 	}
 	if d.ShowRetained && !d.Loading && d.ErrorMessage == "" {
 		return buildCodexCleanupStorage(d, width, bodyH)
+	}
+	if d.cleanupLanding() && !d.Loading && d.ErrorMessage == "" {
+		return buildCodexCleanupLanding(d, width)
 	}
 	v := codexCleanupView{}
 	compact := bodyH < 30
@@ -102,42 +109,37 @@ func buildCodexCleanupView(d *codexCleanupDialogState, width, bodyH, spinnerFram
 		}
 	}
 	gap()
-	v.add("Provider: ")
+	v.add("Provider ")
 	v.control(d.Provider.Label()+" ▾", cleanupFocusProvider, d, true)
 	if d.Dropdown && d.Focus == cleanupFocusProvider {
 		v.menu(d, width)
 	}
-	if overview {
-		v.add("")
-		for _, mode := range []struct {
-			category service.CodexCleanupCategory
-			label    string
-		}{
-			{service.CodexCleanupOrphaned, "Orphaned"},
-			{service.CodexCleanupStale, "Stale"},
-			{service.CodexCleanupMissing, "Missing folders"},
-		} {
-			label := mode.label + " " + formatCodexCleanupBytes(d.Overview.Audits[mode.category].RecoverableBytes)
-			if d.Category == mode.category {
-				label = "• " + label
-			}
-			if lipgloss.Width(v.lines[len(v.lines)-1])+lipgloss.Width(label)+6 > width {
-				v.add("")
-			}
-			v.control(label, cleanupCategoryFocus(mode.category), d, true)
-		}
+	if overview && !(d.Dropdown && d.Focus == cleanupFocusProvider) {
+		v.appendText("   View ")
 	} else {
-		v.add("Clean up: ")
-		v.control(d.Category.Label()+" ▾", cleanupFocusCategory, d, d.ErrorMessage == "")
+		v.add("Clean up ")
 	}
-	if d.Category == service.CodexCleanupStale {
+	v.control(codexCleanupCategoryLabel(d.Category)+" ▾", cleanupFocusCategory, d, d.ErrorMessage == "")
+	if d.canChangeStalePolicy() && (!overview || !compact || !d.Dropdown || d.Focus == cleanupFocusAge) {
 		ageText := fmt.Sprintf("%d days ▾", d.days())
-		if lipgloss.Width(v.lines[len(v.lines)-1])+len(ageText)+22 > width {
-			v.add("Inactive for: ")
+		if lipgloss.Width(v.lines[len(v.lines)-1])+len(ageText)+21 > width {
+			v.add("Inactive for ")
 		} else {
-			v.appendText("   Inactive for: ")
+			v.appendText("   Inactive for ")
 		}
 		v.control(ageText, cleanupFocusAge, d, d.ErrorMessage == "")
+		if overview && !(compact && d.Dropdown) {
+			keep := "Include old newest · off"
+			if d.IncludeNewest {
+				keep = "Include old newest · on"
+			}
+			if lipgloss.Width(v.lines[len(v.lines)-1])+len(keep)+6 > width {
+				v.add("")
+			} else {
+				v.appendText("   ")
+			}
+			v.control(keep, cleanupFocusNewest, d, true)
+		}
 	}
 	if d.Dropdown && d.Focus != cleanupFocusSort && d.Focus != cleanupFocusProvider {
 		v.menu(d, width)
@@ -175,6 +177,9 @@ func buildCodexCleanupView(d *codexCleanupDialogState, width, bodyH, spinnerFram
 	if d.Category == service.CodexCleanupMissing {
 		description = fmt.Sprintf("Unrecorded local folders · sessions inactive for %d+ days.", service.CodexCleanupMissingDays)
 		protection = "Pinned, loaded and unverified trees are kept."
+	}
+	if d.Category == codexCleanupAllEligible {
+		description = fmt.Sprintf("%s eligible across all filters.", formatCodexCleanupBytes(d.Audit.RecoverableBytes))
 	}
 	if !(overview && compact && d.Dropdown) {
 		v.add(renderWrappedDialogTextLines(detailMutedStyle, width, description)...)
@@ -233,7 +238,11 @@ func buildCodexCleanupView(d *codexCleanupDialogState, width, bodyH, spinnerFram
 		summary = fmt.Sprintf("%d project%s selected · %d sessions · %s to free up", len(selected), pluralSuffix(len(selected)), roots+children, formatCodexCleanupBytes(bytes))
 	}
 	v.add("", cleanupStrong(summary), "")
-	v.control("Cancel", cleanupFocusCancel, d, true)
+	cancel := "Cancel"
+	if overview {
+		cancel = "Back"
+	}
+	v.control(cancel, cleanupFocusCancel, d, true)
 	v.appendText("  ")
 	v.control("Rescan", cleanupFocusRefresh, d, true)
 	v.appendText(strings.Repeat(" ", max(1, width-lipgloss.Width(v.lines[len(v.lines)-1])-25)))
@@ -243,6 +252,41 @@ func buildCodexCleanupView(d *codexCleanupDialogState, width, bodyH, spinnerFram
 		hint = "↑↓ choose option · Enter apply · Esc cancel"
 	}
 	v.add(detailMutedStyle.Render(hint))
+	return v
+}
+
+func buildCodexCleanupLanding(d *codexCleanupDialogState, width int) codexCleanupView {
+	v := codexCleanupView{}
+	bytes, roots, children := d.Audit.RecoverableBytes, d.Audit.EligibleRootThreads, d.Audit.EligibleDescendants
+	v.add(commandPaletteTitleStyle.Render("Clean up Codex storage"), "")
+	if len(d.Audit.Groups) == 0 {
+		v.add(cleanupStrong("No eligible sessions found"))
+	} else {
+		v.add(cleanupStrong(fmt.Sprintf("%s ready to reclaim", formatCodexCleanupBytes(bytes))))
+		v.add(detailMutedStyle.Render(fmt.Sprintf("%d session%s across %d folder%s",
+			roots+children, pluralSuffix(roots+children), len(d.Audit.Groups), pluralSuffix(len(d.Audit.Groups)))))
+	}
+	usage := fmt.Sprintf("%s measured · %s kept", formatCodexCleanupBytes(d.Audit.Storage.TotalBytes),
+		formatCodexCleanupBytes(d.Audit.Storage.TotalBytes-bytes))
+	v.add(detailMutedStyle.Render(usage))
+	if d.Audit.Storage.Partial {
+		v.add(detailWarningStyle.Render("Partial inventory"))
+	}
+	v.add("")
+	v.control(fmt.Sprintf("Review %s ›", formatCodexCleanupBytes(bytes)), cleanupFocusReview, d, len(d.Audit.Groups) > 0)
+	v.appendText("  ")
+	v.control("Customize", cleanupFocusCustomize, d, true)
+	if lipgloss.Width(v.lines[len(v.lines)-1])+25 > width {
+		v.add("")
+	} else {
+		v.appendText("  ")
+	}
+	v.control("Storage breakdown ›", cleanupFocusStorage, d, true)
+	v.add("")
+	v.control("Rescan", cleanupFocusRefresh, d, true)
+	v.appendText("  ")
+	v.control("Close", cleanupFocusCancel, d, true)
+	v.add(detailMutedStyle.Render("Tab focus · Enter activate · Esc close"))
 	return v
 }
 
@@ -281,7 +325,7 @@ func cleanupSessionCounts(g service.CodexCleanupWorktreeGroup) (int, int) {
 }
 
 func buildCodexCleanupReview(d *codexCleanupDialogState, width, bodyH int) codexCleanupView {
-	groups := selectedCodexCleanupGroups(d)
+	groups := reviewedCodexCleanupGroups(d)
 	bytes, roots, children := codexCleanupGroupTotals(groups)
 	keep := 0
 	for _, g := range groups {
@@ -290,23 +334,33 @@ func buildCodexCleanupReview(d *codexCleanupDialogState, width, bodyH int) codex
 	}
 	v := codexCleanupView{}
 	v.add(commandPaletteTitleStyle.Render("Review cleanup"), "", detailDangerStyle.Render("Permanent deletion · this cannot be undone"), "")
-	policy := d.Provider.Label() + " · " + d.Category.Label()
+	policy := d.Provider.Label() + " · " + codexCleanupCategoryLabel(d.Category)
 	switch d.Category {
 	case service.CodexCleanupStale:
 		policy += fmt.Sprintf(" · inactive for %d+ days", d.days())
 	case service.CodexCleanupMissing:
 		policy += fmt.Sprintf(" · inactive for %d+ days", service.CodexCleanupMissingDays)
 	}
-	v.add(detailMutedStyle.Render(policy), cleanupStrong(fmt.Sprintf("Remove %d sessions · keep %d · free up %s", roots+children, keep, formatCodexCleanupBytes(bytes))), "")
-	nameW := max(8, width-32)
-	v.add(detailMutedStyle.Render(fmt.Sprintf("%-*s  %6s  %6s  %10s", nameW, "PROJECT / FOLDER", "REMOVE", "KEEP", "FREE UP")))
-	shown := min(len(groups), max(1, min(6, bodyH-20)))
-	for _, g := range groups[:shown] {
-		remove, kept := cleanupSessionCounts(g)
-		v.add(fmt.Sprintf("%s  %6d  %6d  %10s", padRight(cleanupCellText(firstNonEmptyString(g.WorktreeName, filepath.Base(g.WorktreePath)), nameW), nameW), remove, kept, formatCodexCleanupBytes(g.RecoverableBytes)))
+	if d.IncludeNewest && d.canChangeStalePolicy() {
+		policy += " · includes old final sessions"
 	}
-	if shown < len(groups) {
-		v.add(detailMutedStyle.Render(fmt.Sprintf("… and %d more selected project groups", len(groups)-shown)))
+	v.add(detailMutedStyle.Render(cleanupCellText(policy, width)))
+	if d.cleanupLanding() {
+		v.add(cleanupStrong(fmt.Sprintf("Reclaim %s from %d session%s in %d folder%s",
+			formatCodexCleanupBytes(bytes), roots+children, pluralSuffix(roots+children), len(groups), pluralSuffix(len(groups)))))
+		v.add(detailMutedStyle.Render(fmt.Sprintf("%s stays on disk", formatCodexCleanupBytes(d.Audit.Storage.TotalBytes-bytes))))
+	} else {
+		v.add(cleanupStrong(fmt.Sprintf("Remove %d sessions · keep %d · free up %s", roots+children, keep, formatCodexCleanupBytes(bytes))), "")
+		nameW := max(8, width-32)
+		v.add(detailMutedStyle.Render(fmt.Sprintf("%-*s  %6s  %6s  %10s", nameW, "PROJECT / FOLDER", "REMOVE", "KEEP", "FREE UP")))
+		shown := min(len(groups), max(1, min(6, bodyH-20)))
+		for _, g := range groups[:shown] {
+			remove, kept := cleanupSessionCounts(g)
+			v.add(fmt.Sprintf("%s  %6d  %6d  %10s", padRight(cleanupCellText(firstNonEmptyString(g.WorktreeName, filepath.Base(g.WorktreePath)), nameW), nameW), remove, kept, formatCodexCleanupBytes(g.RecoverableBytes)))
+		}
+		if shown < len(groups) {
+			v.add(detailMutedStyle.Render(fmt.Sprintf("… and %d more selected project groups", len(groups)-shown)))
+		}
 	}
 	v.add("")
 	v.add(renderWrappedDialogTextLines(detailMutedStyle, width, "Only conversation history is deleted, including spawned sessions. Project files are untouched.")...)

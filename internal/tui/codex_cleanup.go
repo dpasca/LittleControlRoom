@@ -34,6 +34,7 @@ type codexCleanupDialogState struct {
 	Provider         codexapp.Provider
 	Category         service.CodexCleanupCategory
 	InactiveDays     int
+	IncludeNewest    bool
 	Focus            codexCleanupFocus
 	Dropdown         bool
 	OptionIndex      int
@@ -42,6 +43,7 @@ type codexCleanupDialogState struct {
 	AuditCancel      context.CancelFunc
 	Audit            service.CodexCleanupAudit
 	Overview         service.CodexCleanupOverview
+	Customizing      bool
 	RetainedByFolder bool
 	RetainedReasons  []service.CodexCleanupRetainedGroup
 	Selected         int
@@ -63,20 +65,23 @@ type codexCleanupDialogState struct {
 	ErrorMessage     string
 	Progress         *atomic.Pointer[codexCleanupProgressSnapshot]
 	GroupStartedAt   time.Time
+	Batch            *codexCleanupBatch
+	DiskFreeAfter    *uint64
 }
 
 type codexCleanupProgressSnapshot struct {
 	service.CodexCleanupProgress
-	UpdatedAt time.Time
+	UpdatedAt  time.Time
+	GroupIndex int
 }
 
 func (d *codexCleanupDialogState) progressSnapshot() codexCleanupProgressSnapshot {
 	if d.Progress != nil {
-		if p := d.Progress.Load(); p != nil {
+		if p := d.Progress.Load(); p != nil && (d.Batch == nil || p.GroupIndex == d.QueueIndex) {
 			return *p
 		}
 	}
-	return codexCleanupProgressSnapshot{}
+	return codexCleanupProgressSnapshot{UpdatedAt: d.GroupStartedAt}
 }
 
 type codexCleanupDeleteResult struct {
@@ -95,9 +100,12 @@ type codexCleanupAuditMsg struct {
 }
 
 type codexCleanupDeleteMsg struct {
-	group  service.CodexCleanupWorktreeGroup
-	result service.DeleteCodexCleanupWorktreeResult
-	err    error
+	diskFreeAfter *uint64
+	group         service.CodexCleanupWorktreeGroup
+	result        service.DeleteCodexCleanupWorktreeResult
+	err           error
+	batch         *codexCleanupBatch
+	done          bool
 }
 
 func (m Model) openCodexCleanup() (tea.Model, tea.Cmd) {
@@ -127,6 +135,9 @@ func (m Model) openSessionCleanup(provider codexapp.Provider) (tea.Model, tea.Cm
 		Chosen:       make(map[string]bool),
 		Loading:      true,
 	}
+	if provider.Normalized() == codexapp.ProviderCodex {
+		m.codexCleanup.Category = codexCleanupAllEligible
+	}
 	m.status = "Auditing " + provider.Label() + " session storage..."
 	return m, m.loadCodexCleanupAuditCmd()
 }
@@ -146,7 +157,8 @@ func (m Model) renderFooterCodexCleanupSegment() string {
 	case dialog.Deleting:
 		p := dialog.progressSnapshot()
 		reclaimed, _ := codexCleanupVerifiedTotal(dialog.Results)
-		return renderFooterStatus(fmt.Sprintf(dialog.Provider.Label()+" GC %d/%d · %d/%d roots · %s · "+dialog.command(), dialog.QueueIndex+1, len(dialog.Queue), p.CompletedRoots, p.TotalRoots, formatCodexCleanupBytes(reclaimed+p.VerifiedReclaimedBytes)))
+		return renderFooterStatus(fmt.Sprintf(dialog.Provider.Label()+" GC %d/%d · %d/%d roots · %s · "+dialog.command(),
+			min(dialog.QueueIndex+1, len(dialog.Queue)), len(dialog.Queue), p.CompletedRoots, p.TotalRoots, formatCodexCleanupBytes(reclaimed+p.VerifiedReclaimedBytes)))
 	case dialog.Finished && dialog.Aborted:
 		return renderFooterAlert(dialog.Provider.Label() + " GC stopped · " + dialog.command() + " report")
 	case dialog.Finished:
@@ -175,8 +187,10 @@ func (m Model) loadCodexCleanupAuditCmd() tea.Cmd {
 	}
 	manager := m.codexManager
 	provider := codexapp.ProviderCodex
+	includeNewest := false
 	if dialog != nil {
 		provider = dialog.Provider.Normalized()
+		includeNewest = dialog.IncludeNewest
 	}
 	cachedLoadedThreadIDs := m.cachedLoadedSessionIDs(provider)
 	return func() tea.Msg {
@@ -185,12 +199,11 @@ func (m Model) loadCodexCleanupAuditCmd() tea.Cmd {
 			return codexCleanupAuditMsg{owner: dialog, generation: generation, err: fmt.Errorf("service unavailable")}
 		}
 		loadedThreadIDs := append(cachedLoadedThreadIDs, codexapp.LoadedSessionIDs(manager, provider)...)
-		options := service.CodexCleanupAuditOptions{Category: category, InactiveDays: days, LoadedThreadIDs: loadedThreadIDs}
+		options := service.CodexCleanupAuditOptions{Category: category, InactiveDays: days, IncludeNewest: includeNewest, LoadedThreadIDs: loadedThreadIDs}
 		result := codexCleanupAuditMsg{owner: dialog, generation: generation}
 		if provider == codexapp.ProviderCodex {
 			result.overview, result.err = svc.AuditCodexCleanupOverview(ctx, options)
-			result.audit = result.overview.Audits[category]
-			result.audit.Retained = result.overview.Retained
+			result.audit = codexCleanupAuditForCategory(result.overview, category)
 		} else {
 			if category != service.CodexCleanupStale {
 				options.InactiveDays = 7
@@ -232,6 +245,7 @@ func (m *Model) startCodexCleanupGroupDelete(group service.CodexCleanupWorktreeG
 			CurrentLoadedThreadIDs: func() []string { return codexapp.LoadedSessionIDs(manager, provider) },
 			Category:               group.Category,
 			InactiveDays:           group.InactiveDays,
+			IncludeNewest:          group.IncludeNewest,
 			WorktreePath:           group.WorktreePath,
 			RootProjectPath:        group.RootProjectPath,
 			RootThreadIDs:          rootThreadIDs,
@@ -291,9 +305,6 @@ func (m Model) applyCodexCleanupAudit(msg codexCleanupAuditMsg) (tea.Model, tea.
 	}
 	dialog.Overview = msg.overview
 	dialog.Audit = msg.audit
-	if dialog.hasOverview() && dialog.Focus == cleanupFocusCategory {
-		dialog.Focus = cleanupCategoryFocus(dialog.Category)
-	}
 	dialog.Audit.Groups = append([]service.CodexCleanupWorktreeGroup(nil), msg.audit.Groups...)
 	m.filterCodexCleanupForPrivacy()
 	dialog.updateRetainedReasons()
@@ -303,6 +314,9 @@ func (m Model) applyCodexCleanupAudit(msg codexCleanupAuditMsg) (tea.Model, tea.
 	dialog.RetainedIndex = 0
 	dialog.ErrorMessage = ""
 	m.err = nil
+	if dialog.cleanupLanding() {
+		dialog.focusCleanupLanding()
+	}
 	if len(dialog.Audit.Groups) == 0 {
 		m.status = fmt.Sprintf(dialog.Provider.Label()+" cleanup audit complete: no eligible sessions (%d excluded by safeguards)", msg.audit.Excluded.Total())
 		return m, nil
@@ -317,6 +331,9 @@ func (m Model) applyCodexCleanupAudit(msg codexCleanupAuditMsg) (tea.Model, tea.
 }
 
 func (m Model) applyCodexCleanupDelete(msg codexCleanupDeleteMsg) (tea.Model, tea.Cmd) {
+	if msg.batch != nil {
+		return m.applyCodexCleanupBatchUpdate(msg)
+	}
 	dialog := m.codexCleanup
 	if dialog == nil || !dialog.Deleting || dialog.QueueIndex >= len(dialog.Queue) {
 		return m, nil
@@ -419,7 +436,18 @@ func (m Model) updateCodexCleanupMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if dialog.Finished {
-		if msg.String() == "esc" || msg.String() == "enter" {
+		switch msg.String() {
+		case "r":
+			if dialog.hasOverview() {
+				dialog.Finished = false
+				dialog.Aborted = false
+				dialog.Batch = nil
+				dialog.Queue = nil
+				dialog.Results = nil
+				dialog.showCleanupLanding()
+				return m.refreshCodexCleanup()
+			}
+		case "esc", "enter":
 			m.codexCleanup = nil
 			m.status = dialog.Provider.Label() + " cleanup report closed"
 		}
@@ -436,7 +464,7 @@ func (m Model) updateCodexCleanupMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				dialog.Confirming = false
 				return m, nil
 			}
-			dialog.Queue = selectedCodexCleanupGroups(dialog)
+			dialog.Queue = reviewedCodexCleanupGroups(dialog)
 			if len(dialog.Queue) == 0 {
 				dialog.Confirming = false
 				return m, nil
@@ -449,6 +477,14 @@ func (m Model) updateCodexCleanupMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			dialog.QueueIndex = 0
 			dialog.Results = nil
 			dialog.ErrorMessage = ""
+			if dialog.hasOverview() {
+				// Recover the most space first even when the user reordered the review.
+				dialog.Queue = append([]service.CodexCleanupWorktreeGroup(nil), dialog.Queue...)
+				sort.SliceStable(dialog.Queue, func(i, j int) bool {
+					return dialog.Queue[i].RecoverableBytes > dialog.Queue[j].RecoverableBytes
+				})
+				return m, m.startCodexCleanupBatch()
+			}
 			return m, m.startCodexCleanupGroupDelete(dialog.Queue[0])
 		}
 		return m, nil
@@ -529,6 +565,13 @@ func selectedCodexCleanupGroups(dialog *codexCleanupDialogState) []service.Codex
 	return groups
 }
 
+func reviewedCodexCleanupGroups(dialog *codexCleanupDialogState) []service.CodexCleanupWorktreeGroup {
+	if dialog.cleanupLanding() {
+		return dialog.Audit.Groups
+	}
+	return selectedCodexCleanupGroups(dialog)
+}
+
 func renderCodexCleanupOverlay(body string, bodyW, bodyH int, dialog *codexCleanupDialogState, spinnerFrame int, now time.Time) string {
 	if dialog == nil {
 		return body
@@ -569,9 +612,17 @@ func renderCodexCleanupProgress(dialog *codexCleanupDialogState, width, spinnerF
 	reclaimed += p.VerifiedReclaimedBytes
 	title := "Deleting " + dialog.Provider.Label() + " session storage"
 	progress := spinnerFrames[spinnerFrame%len(spinnerFrames)] + fmt.Sprintf(" Project group %d of %d", dialog.QueueIndex+1, len(dialog.Queue))
+	if dialog.Batch != nil && dialog.QueueIndex == len(dialog.Queue) {
+		progress = spinnerFrames[spinnerFrame%len(spinnerFrames)] + " Preparing cleanup report"
+	}
 	if dialog.CancelRequested {
 		title = "Aborting " + dialog.Provider.Label() + " session cleanup"
 		progress = spinnerFrames[spinnerFrame%len(spinnerFrames)] + " Stopping the active delete request"
+	}
+	reclaimedText := formatCodexCleanupBytes(reclaimed)
+	if dialog.Batch != nil {
+		bytes, _, _ := codexCleanupGroupTotals(dialog.Queue)
+		reclaimedText += " of " + formatCodexCleanupBytes(bytes) + " reviewed"
 	}
 	lines := []string{
 		commandPaletteTitleStyle.Render(title),
@@ -580,7 +631,7 @@ func renderCodexCleanupProgress(dialog *codexCleanupDialogState, width, spinnerF
 		detailField("Current", cleanupCellText(firstNonEmptyString(current.WorktreePath, "verifying final result"), max(1, width-10))),
 		detailField("Stage", firstNonEmptyString(p.Phase, "Preparing cleanup")),
 		detailField("Root sessions", fmt.Sprintf("%d/%d completed · %d in flight", p.CompletedRoots, p.TotalRoots, p.ActiveRoots)),
-		detailField("Verified reclaimed", formatCodexCleanupBytes(reclaimed)),
+		detailField("Verified reclaimed", reclaimedText),
 	}
 	if !dialog.GroupStartedAt.IsZero() {
 		waiting := time.Duration(max(0, int(now.Sub(p.UpdatedAt)/time.Second))) * time.Second
@@ -604,6 +655,9 @@ func renderCodexCleanupProgress(dialog *codexCleanupDialogState, width, spinnerF
 }
 
 func renderCodexCleanupResults(dialog *codexCleanupDialogState, width, bodyH int) string {
+	if dialog.Batch != nil {
+		return renderCodexCleanupBatchResults(dialog, width, bodyH)
+	}
 	reclaimed, allVerified := codexCleanupVerifiedTotal(dialog.Results)
 	title := dialog.Provider.Label() + " cleanup report"
 	lines := []string{commandPaletteTitleStyle.Render(title), ""}
@@ -643,6 +697,48 @@ func renderCodexCleanupResults(dialog *codexCleanupDialogState, width, bodyH int
 	}
 	lines = append(lines, "", renderDialogAction("Enter/Esc", "close report", cancelActionKeyStyle, cancelActionTextStyle))
 	return clampDialogContent(strings.Join(lines, "\n"), max(10, bodyH-4), 3, detailMutedStyle.Render("… earlier results clipped …"))
+}
+
+func renderCodexCleanupBatchResults(dialog *codexCleanupDialogState, width, bodyH int) string {
+	reclaimed, _ := codexCleanupVerifiedTotal(dialog.Results)
+	reviewed, _, _ := codexCleanupGroupTotals(dialog.Queue)
+	var sessions, completed int
+	for _, item := range dialog.Results {
+		sessions += item.Result.DeletedRootThreads + item.Result.DeletedDescendants
+		if item.Result.Verified && item.Err == nil {
+			completed++
+		}
+	}
+	lines := []string{
+		commandPaletteTitleStyle.Render("Codex cleanup report"),
+		"",
+		cleanupStrong(fmt.Sprintf("%s verified reclaimed", formatCodexCleanupBytes(reclaimed))),
+		detailMutedStyle.Render(fmt.Sprintf("%s reviewed · %d session%s removed", formatCodexCleanupBytes(reviewed), sessions, pluralSuffix(sessions))),
+	}
+	if dialog.DiskFreeAfter != nil {
+		lines = append(lines, detailMutedStyle.Render(fmt.Sprintf("%.1f GiB free on disk", float64(*dialog.DiskFreeAfter)/(1<<30))))
+	}
+	remaining := max(0, len(dialog.Queue)-dialog.QueueIndex)
+	failed := len(dialog.Results) - completed
+	if failed > 0 || remaining > 0 {
+		lines = append(lines, detailWarningStyle.Render(fmt.Sprintf("%d folders completed · %d incomplete · %d unstarted", completed, failed, remaining)))
+	}
+	if dialog.Aborted {
+		lines = append(lines, detailWarningStyle.Render("Cleanup stopped"))
+	}
+	if dialog.ErrorMessage != "" {
+		lines = append(lines, renderWrappedDialogTextLines(detailDangerStyle, width, dialog.ErrorMessage)...)
+	}
+	for _, item := range dialog.Results {
+		if item.Err != nil {
+			lines = append(lines, detailWarningStyle.Render(cleanupCellText(filepath.Base(item.Group.WorktreePath)+" · "+item.Err.Error(), width)))
+			break
+		}
+	}
+	lines = append(lines, "",
+		renderDialogAction("r", "scan again", navigateActionKeyStyle, navigateActionTextStyle)+"   "+
+			renderDialogAction("Enter/Esc", "close", cancelActionKeyStyle, cancelActionTextStyle))
+	return clampDialogContent(strings.Join(lines, "\n"), max(10, bodyH-4), 5, detailMutedStyle.Render("… details clipped …"))
 }
 
 func codexCleanupResultStatus(name, detail string, width int) string {
@@ -762,6 +858,9 @@ func cleanupChildLabel(count int) string {
 
 func (d *codexCleanupDialogState) command() string {
 	if d.Provider.Normalized() == codexapp.ProviderCodex {
+		if d.hasOverview() {
+			return "/storage"
+		}
 		return "/codex-gc"
 	}
 	return "/session-gc"
