@@ -93,7 +93,32 @@ func (s *Store) ListDeletedWorktreeRecords(ctx context.Context) ([]DeletedWorktr
 	return records, rows.Err()
 }
 
-func (s *Store) DeleteExpiredMissingLinkedWorktrees(ctx context.Context, now time.Time, retention time.Duration) (int, error) {
+const expiredMissingLinkedWorktreeFilter = `
+		WHERE p.worktree_kind = ?
+			AND p.present_on_disk = 0
+			AND p.forgotten = 1
+			AND p.archived = 0
+			AND p.pinned = 0
+			AND p.missing_since IS NOT NULL
+			AND p.missing_since <= ?
+			AND NOT EXISTS (
+				SELECT 1
+				FROM project_todos pt
+				WHERE pt.project_path = p.path AND pt.done = 0
+			)
+			AND NOT EXISTS (
+				SELECT 1
+				FROM project_sessions ps
+				WHERE ps.project_path = p.path
+			)`
+
+func (s *Store) HasExpiredMissingLinkedWorktrees(ctx context.Context, cutoff time.Time) (bool, error) {
+	var exists bool
+	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM projects p"+expiredMissingLinkedWorktreeFilter+")", string(model.WorktreeKindLinked), cutoff.Unix()).Scan(&exists)
+	return exists, err
+}
+
+func (s *Store) DeleteExpiredMissingLinkedWorktrees(ctx context.Context, now time.Time, retention time.Duration, indexedCodexPaths map[string]bool) (int, error) {
 	if retention <= 0 {
 		return 0, nil
 	}
@@ -112,27 +137,7 @@ func (s *Store) DeleteExpiredMissingLinkedWorktrees(ctx context.Context, now tim
 		}
 	}()
 
-	rows, err := tx.QueryContext(ctx, `
-		SELECT p.path
-		FROM projects p
-		WHERE p.worktree_kind = ?
-			AND p.present_on_disk = 0
-			AND p.forgotten = 1
-			AND p.archived = 0
-			AND p.pinned = 0
-			AND p.missing_since IS NOT NULL
-			AND p.missing_since <= ?
-			AND NOT EXISTS (
-				SELECT 1
-				FROM project_todos pt
-				WHERE pt.project_path = p.path AND pt.done = 0
-			)
-			AND NOT EXISTS (
-				SELECT 1
-				FROM project_sessions ps
-				WHERE ps.project_path = p.path
-			)
-	`, string(model.WorktreeKindLinked), cutoff)
+	rows, err := tx.QueryContext(ctx, "SELECT p.path FROM projects p"+expiredMissingLinkedWorktreeFilter, string(model.WorktreeKindLinked), cutoff)
 	if err != nil {
 		return 0, err
 	}
@@ -143,7 +148,9 @@ func (s *Store) DeleteExpiredMissingLinkedWorktrees(ctx context.Context, now tim
 			rows.Close()
 			return 0, err
 		}
-		paths = append(paths, path)
+		if !indexedCodexPaths[filepath.Clean(strings.TrimSpace(path))] {
+			paths = append(paths, path)
+		}
 	}
 	if err = rows.Err(); err != nil {
 		rows.Close()
@@ -723,4 +730,26 @@ func parseInt64Lines(value string) []int64 {
 		}
 	}
 	return out
+}
+
+// ListSessionCleanupProtectedPaths covers projects that may have lost their
+// worktree record or were never registered as linked worktrees.
+func (s *Store) ListSessionCleanupProtectedPaths(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT path FROM projects WHERE pinned != 0 OR archived != 0
+		UNION
+		SELECT project_path FROM project_todos WHERE done = 0`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var paths []string
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		paths = append(paths, path)
+	}
+	return paths, rows.Err()
 }

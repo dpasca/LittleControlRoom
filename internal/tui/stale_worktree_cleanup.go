@@ -45,6 +45,7 @@ type staleWorktreeCleanupDialogState struct {
 	Queue           []service.StaleWorktreeCleanupCandidate
 	QueueIndex      int
 	Results         []staleWorktreeCleanupResult
+	HistoryRetries  map[string]staleWorktreeCleanupResult
 	LiveExcluded    int
 	ErrorMessage    string
 }
@@ -54,6 +55,8 @@ type staleWorktreeCleanupResult struct {
 	Finalize      service.FinalizeMergedWorktreeResult
 	ClosedSession bool
 	SkippedReason string
+	History       *service.RemovedWorktreeCodexHistory
+	HistoryErr    error
 	Err           error
 }
 
@@ -204,9 +207,13 @@ func (m Model) applyStaleWorktreeCleanupRevalidate(msg staleWorktreeCleanupReval
 	dialog.ProgressMessage = ""
 	dialog.ProgressAt = m.currentTime()
 	dialog.Finalizing = true
-	m.setPendingGitSummary(msg.candidate.ProjectPath, "Removing stale worktree...")
-	m.setPendingGitSummary(msg.candidate.RootProjectPath, "Removing stale worktree...")
-	m.status = fmt.Sprintf("Stale worktree cleanup %d/%d; removing %s...", dialog.QueueIndex, len(dialog.Queue), staleWorktreeCleanupCandidateName(msg.candidate))
+	pending := "Removing stale worktree…"
+	if _, retrying := dialog.HistoryRetries[msg.candidate.ProjectPath]; retrying {
+		pending = "Retrying Codex history cleanup…"
+	}
+	m.setPendingGitSummary(msg.candidate.ProjectPath, pending)
+	m.setPendingGitSummary(msg.candidate.RootProjectPath, pending)
+	m.status = fmt.Sprintf("Stale worktree cleanup %d/%d · %s · %s", dialog.QueueIndex, len(dialog.Queue), staleWorktreeCleanupCandidateName(msg.candidate), pending)
 	return m, m.staleWorktreeCleanupFinalizeCmd(msg.candidate)
 }
 
@@ -214,6 +221,11 @@ func (m Model) staleWorktreeCleanupFinalizeCmd(candidate service.StaleWorktreeCl
 	parent := m.staleWorktreeCleanupContext()
 	svc := m.svc
 	manager := m.codexManager
+	var previous staleWorktreeCleanupResult
+	var historyOnly bool
+	if m.staleWorktreeCleanup != nil {
+		previous, historyOnly = m.staleWorktreeCleanup.HistoryRetries[candidate.ProjectPath]
+	}
 	return func() tea.Msg {
 		result := staleWorktreeCleanupResult{Candidate: candidate}
 		if err := parent.Err(); err != nil {
@@ -225,17 +237,30 @@ func (m Model) staleWorktreeCleanupFinalizeCmd(candidate service.StaleWorktreeCl
 			return staleWorktreeCleanupRemoveMsg{ctx: parent, result: result}
 		}
 
-		if _, ok := managerSession(manager, candidate.ProjectPath); ok {
-			result.ClosedSession, _ = closeIdleEmbeddedSessionForWorktree(manager, candidate.ProjectPath, true)
-		}
-
 		ctx, cancel := context.WithTimeout(parent, staleWorktreeCleanupTimeout)
 		defer cancel()
-		result.Finalize, result.Err = svc.FinalizeWorktreeRemoval(ctx, candidate.ProjectPath, service.FinalizeWorktreeRemovalOptions{
-			MarkLinkedTodoDone: candidate.LinkedTodoID > 0 && !candidate.RecoveryResume,
-		})
-
-		result.Err = timeoutActionError(result.Err, staleWorktreeCleanupTimeout, "removing the stale worktree")
+		if historyOnly {
+			result = previous
+		} else {
+			if _, ok := managerSession(manager, candidate.ProjectPath); ok {
+				result.ClosedSession, _ = closeIdleEmbeddedSessionForWorktree(manager, candidate.ProjectPath, true)
+			}
+			result.Finalize, result.Err = svc.FinalizeWorktreeRemoval(ctx, candidate.ProjectPath, service.FinalizeWorktreeRemovalOptions{
+				MarkLinkedTodoDone: candidate.LinkedTodoID > 0 && !candidate.RecoveryResume,
+			})
+			result.Err = timeoutActionError(result.Err, staleWorktreeCleanupTimeout, "removing the stale worktree")
+		}
+		if result.Finalize.WorktreeRemoved {
+			history, err := svc.CleanupRemovedWorktreeCodexHistory(ctx, candidate.ProjectPath, candidate.RootProjectPath, func() []string {
+				return codexapp.LoadedSessionIDs(manager, codexapp.ProviderCodex)
+			})
+			if previous.History != nil {
+				history.DeletedSessions += previous.History.DeletedSessions
+				history.ReclaimedBytes += previous.History.ReclaimedBytes
+			}
+			result.History = &history
+			result.HistoryErr = timeoutActionError(err, staleWorktreeCleanupTimeout, "cleaning the removed worktree's Codex history")
+		}
 		return staleWorktreeCleanupRemoveMsg{ctx: parent, result: result}
 	}
 }
@@ -282,11 +307,16 @@ func (m Model) applyStaleWorktreeCleanupRemove(msg staleWorktreeCleanupRemoveMsg
 		}
 		msg.result.Err = nil
 	}
+	previous, historyOnly := dialog.HistoryRetries[expected.ProjectPath]
+	if historyOnly && !msg.result.Finalize.WorktreeRemoved {
+		// A canceled or failed retry must keep the directory-removal receipt.
+		msg.result = previous
+	}
 	// Keep partial mutation failures visible; a cancellation before finalization
 	// has a separate skipped result from the revalidation handler.
 	dialog.Results = append(dialog.Results, msg.result)
 	dialog.QueueIndex++
-	if msg.result.ClosedSession {
+	if msg.result.ClosedSession && !historyOnly {
 		m.dropCodexSnapshot(msg.result.Candidate.ProjectPath)
 		if normalizeProjectPath(m.codexVisibleProject) == normalizeProjectPath(msg.result.Candidate.ProjectPath) {
 			m.codexVisibleProject = ""
@@ -296,11 +326,14 @@ func (m Model) applyStaleWorktreeCleanupRemove(msg staleWorktreeCleanupRemoveMsg
 			m.codexHiddenProject = ""
 		}
 	}
-	if msg.result.Finalize.WorktreeRemoved {
+	if msg.result.Finalize.WorktreeRemoved && !historyOnly {
 		m.applyRemovedProjectLocally(msg.result.Candidate.ProjectPath, msg.result.Candidate.RootProjectPath)
 	}
 	if msg.result.Err != nil {
 		m.appendErrorLogEntry("Stale worktree cleanup failed", msg.result.Err, msg.result.Candidate.ProjectPath)
+	}
+	if msg.result.HistoryErr != nil {
+		m.appendErrorLogEntry("Worktree removed; Codex history cleanup incomplete", msg.result.HistoryErr, msg.result.Candidate.ProjectPath)
 	}
 
 	if !dialog.CancelRequested && dialog.QueueIndex < len(dialog.Queue) {
@@ -311,7 +344,11 @@ func (m Model) applyStaleWorktreeCleanupRemove(msg staleWorktreeCleanupRemoveMsg
 
 	if dialog.CancelRequested {
 		for _, candidate := range dialog.Queue[dialog.QueueIndex:] {
-			dialog.Results = append(dialog.Results, staleWorktreeCleanupResult{Candidate: candidate, SkippedReason: "cleanup canceled before removal"})
+			if previous, ok := dialog.HistoryRetries[candidate.ProjectPath]; ok {
+				dialog.Results = append(dialog.Results, previous)
+			} else {
+				dialog.Results = append(dialog.Results, staleWorktreeCleanupResult{Candidate: candidate, SkippedReason: "cleanup canceled before removal"})
+			}
 		}
 		dialog.QueueIndex = len(dialog.Queue)
 	}
@@ -322,7 +359,7 @@ func (m Model) applyStaleWorktreeCleanupRemove(msg staleWorktreeCleanupRemoveMsg
 	dialog.Finished = true
 	dialog.Selected = 0
 	for i, result := range dialog.Results {
-		if result.Err != nil {
+		if result.Err != nil || result.HistoryErr != nil {
 			dialog.Selected = i
 			break
 		}
@@ -331,6 +368,9 @@ func (m Model) applyStaleWorktreeCleanupRemove(msg staleWorktreeCleanupRemoveMsg
 	dialog.DetailOffset = 0
 	removed, skipped, failed := staleWorktreeCleanupResultCounts(dialog.Results)
 	m.status = staleWorktreeCleanupFinishedStatus(removed, skipped, failed)
+	if _, _, incomplete := staleWorktreeHistoryTotals(dialog.Results); incomplete > 0 {
+		m.status = fmt.Sprintf("Worktree cleanup: %d removed · %d with Codex history cleanup incomplete", removed, incomplete)
+	}
 	if dialog.CancelRequested {
 		m.status = fmt.Sprintf("Stale worktree cleanup canceled: %d removed, %d skipped, %d failed; /clean opens the report", removed, skipped, failed)
 	}
@@ -438,11 +478,15 @@ func (m Model) updateStaleWorktreeCleanupMode(msg tea.KeyMsg) (tea.Model, tea.Cm
 			// through the same asynchronous revalidation and live-state checks as before.
 			var kept []staleWorktreeCleanupResult
 			dialog.Queue = nil
+			dialog.HistoryRetries = make(map[string]staleWorktreeCleanupResult)
 			for _, result := range dialog.Results {
-				if result.Finalize.WorktreeRemoved {
-					kept = append(kept, result)
-				} else {
+				if !result.Finalize.WorktreeRemoved || result.HistoryErr != nil {
 					dialog.Queue = append(dialog.Queue, result.Candidate)
+					if result.Finalize.WorktreeRemoved {
+						dialog.HistoryRetries[result.Candidate.ProjectPath] = result
+					}
+				} else {
+					kept = append(kept, result)
 				}
 			}
 			if len(dialog.Queue) == 0 {
@@ -781,12 +825,14 @@ func (m Model) renderStaleWorktreeCleanupContent(dialog *staleWorktreeCleanupDia
 	if candidate.LinkedTodoID > 0 {
 		lines = append(lines, detailField("TODO", fmt.Sprintf("#%d will be marked done before removal", candidate.LinkedTodoID)))
 	}
-	lines = append(lines,
-		"",
-		detailMutedStyle.Render("Permanently deletes selected directories and all their contents, including ignored files and nested repositories. No recovery archive is created. Branches and AI conversation history are kept."),
-		"",
+	lines = append(lines, "")
+	lines = append(lines, renderWrappedDialogTextLines(detailWarningStyle, width,
+		"Permanently deletes worktrees and eligible Codex conversations.")...)
+	lines = append(lines, renderWrappedDialogTextLines(commandPaletteHintStyle, width,
+		"Git branches are kept. Protected sessions are reported for follow-up.")...)
+	lines = append(lines, "",
 		renderDialogAction("Space", "toggle", navigateActionKeyStyle, navigateActionTextStyle)+"   "+
-			renderDialogAction("Enter", "remove selected", commitActionKeyStyle, commitActionTextStyle)+"   "+
+			renderDialogAction("Enter", "delete selected", commitActionKeyStyle, commitActionTextStyle)+"   "+
 			renderDialogAction("r", "audit again", navigateActionKeyStyle, navigateActionTextStyle)+"   "+
 			renderDialogAction("Esc", "cancel", cancelActionKeyStyle, cancelActionTextStyle),
 	)
@@ -838,9 +884,12 @@ func renderStaleWorktreeCleanupResults(dialog *staleWorktreeCleanupDialogState, 
 	lines := []string{
 		commandPaletteTitleStyle.Render("Stale worktree cleanup report"),
 		"",
-		detailField("Result", fmt.Sprintf("%d removed · %d skipped · %d failed", removed, skipped, failed)),
-		detailMutedStyle.Render("Git branches and AI conversation history were preserved."),
+		detailField("Worktrees", fmt.Sprintf("%d removed · %d skipped · %d failed", removed, skipped, failed)),
+		detailMutedStyle.Render("Git branches were preserved."),
 		"",
+	}
+	if deleted, bytes, incomplete := staleWorktreeHistoryTotals(dialog.Results); deleted > 0 || incomplete > 0 {
+		lines = append(lines, detailField("Codex", fmt.Sprintf("%d sessions removed · %s verified · %d pending", deleted, formatCodexCleanupBytes(bytes), incomplete)))
 	}
 	if dialog.CancelRequested {
 		lines = append(lines, detailWarningStyle.Render("Cleanup canceled. Completed removals were kept; remaining items were skipped."))
@@ -873,7 +922,10 @@ func renderStaleWorktreeCleanupResults(dialog *staleWorktreeCleanupDialogState, 
 			if result.Finalize.LinkedTodoMarkedDone || result.Finalize.LinkedTodoAlreadyDone {
 				detail += "; linked TODO done"
 			}
-			if result.Err != nil {
+			if result.HistoryErr != nil {
+				detail += "; Codex cleanup incomplete (d details)"
+				style = detailWarningStyle
+			} else if result.Err != nil {
 				detail += "; follow-up failed (d details)"
 			}
 		case result.SkippedReason != "":
@@ -925,8 +977,28 @@ func renderStaleWorktreeCleanupResults(dialog *staleWorktreeCleanupDialogState, 
 	return strings.Join(lines, "\n")
 }
 
+func staleWorktreeHistoryTotals(results []staleWorktreeCleanupResult) (deleted int, bytes int64, incomplete int) {
+	for _, result := range results {
+		if result.History != nil {
+			deleted += result.History.DeletedSessions
+			bytes += result.History.ReclaimedBytes
+		}
+		if result.HistoryErr != nil {
+			incomplete++
+		}
+	}
+	return deleted, bytes, incomplete
+}
+
 func staleWorktreeCleanupDetailLines(result staleWorktreeCleanupResult, width int) []string {
 	detail := result.Candidate.ProjectPath
+	if result.History != nil {
+		detail += fmt.Sprintf("\nCodex history · %d sessions removed · %d known kept · %s verified",
+			result.History.DeletedSessions, result.History.KeptSessions, formatCodexCleanupBytes(result.History.ReclaimedBytes))
+	}
+	if result.HistoryErr != nil {
+		detail += "\nCodex cleanup incomplete: " + result.HistoryErr.Error()
+	}
 	if result.Err != nil {
 		detail += "\n" + result.Err.Error()
 	} else if result.SkippedReason != "" {

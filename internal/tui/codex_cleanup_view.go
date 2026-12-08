@@ -61,7 +61,7 @@ func buildCodexCleanupView(d *codexCleanupDialogState, width, bodyH, spinnerFram
 	if d.Confirming {
 		return buildCodexCleanupReview(d, width, bodyH)
 	}
-	if d.ShowRetained && !d.Loading {
+	if d.ShowRetained && !d.Loading && d.ErrorMessage == "" {
 		return buildCodexCleanupStorage(d, width, bodyH)
 	}
 	v := codexCleanupView{}
@@ -73,7 +73,11 @@ func buildCodexCleanupView(d *codexCleanupDialogState, width, bodyH, spinnerFram
 	}
 	v.add(commandPaletteTitleStyle.Render("Clean up " + d.Provider.Label() + " storage"))
 	gap()
+	overview := d.hasOverview() && !d.Loading && d.ErrorMessage == ""
 	used := formatCodexCleanupBytes(d.Audit.Storage.TotalBytes) + " total"
+	if overview {
+		used = formatCodexCleanupBytes(d.overviewBytes()) + " reclaimable"
+	}
 	if d.Audit.Storage.Partial {
 		used += " · partial inventory"
 	}
@@ -86,10 +90,16 @@ func buildCodexCleanupView(d *codexCleanupDialogState, width, bodyH, spinnerFram
 	v.appendText(strings.Repeat(" ", space))
 	v.control(storageLabel, cleanupFocusStorage, d, d.ErrorMessage == "")
 	if !d.Loading && d.ErrorMessage == "" && !(compact && d.Dropdown) {
-		v.add(detailMutedStyle.Render(fmt.Sprintf("%s eligible · %s retained (%s non-session)",
-			formatCodexCleanupBytes(d.Audit.RecoverableBytes),
-			formatCodexCleanupBytes(d.Audit.Storage.TotalBytes-d.Audit.RecoverableBytes),
-			formatCodexCleanupBytes(d.Audit.Storage.TotalBytes-d.Audit.Storage.SessionBytes))))
+		if overview {
+			v.add(detailMutedStyle.Render(fmt.Sprintf("%s total · %s outside cleanup",
+				formatCodexCleanupBytes(d.Audit.Storage.TotalBytes),
+				formatCodexCleanupBytes(d.Audit.Storage.TotalBytes-d.overviewBytes()))))
+		} else {
+			v.add(detailMutedStyle.Render(fmt.Sprintf("%s eligible · %s retained (%s non-session)",
+				formatCodexCleanupBytes(d.Audit.RecoverableBytes),
+				formatCodexCleanupBytes(d.Audit.Storage.TotalBytes-d.Audit.RecoverableBytes),
+				formatCodexCleanupBytes(d.Audit.Storage.TotalBytes-d.Audit.Storage.SessionBytes))))
+		}
 	}
 	gap()
 	v.add("Provider: ")
@@ -97,8 +107,29 @@ func buildCodexCleanupView(d *codexCleanupDialogState, width, bodyH, spinnerFram
 	if d.Dropdown && d.Focus == cleanupFocusProvider {
 		v.menu(d, width)
 	}
-	v.add("Clean up: ")
-	v.control(d.Category.Label()+" ▾", cleanupFocusCategory, d, d.ErrorMessage == "")
+	if overview {
+		v.add("")
+		for _, mode := range []struct {
+			category service.CodexCleanupCategory
+			label    string
+		}{
+			{service.CodexCleanupOrphaned, "Orphaned"},
+			{service.CodexCleanupStale, "Stale"},
+			{service.CodexCleanupMissing, "Missing folders"},
+		} {
+			label := mode.label + " " + formatCodexCleanupBytes(d.Overview.Audits[mode.category].RecoverableBytes)
+			if d.Category == mode.category {
+				label = "• " + label
+			}
+			if lipgloss.Width(v.lines[len(v.lines)-1])+lipgloss.Width(label)+6 > width {
+				v.add("")
+			}
+			v.control(label, cleanupCategoryFocus(mode.category), d, true)
+		}
+	} else {
+		v.add("Clean up: ")
+		v.control(d.Category.Label()+" ▾", cleanupFocusCategory, d, d.ErrorMessage == "")
+	}
 	if d.Category == service.CodexCleanupStale {
 		ageText := fmt.Sprintf("%d days ▾", d.days())
 		if lipgloss.Width(v.lines[len(v.lines)-1])+len(ageText)+22 > width {
@@ -141,8 +172,16 @@ func buildCodexCleanupView(d *codexCleanupDialogState, width, bodyH, spinnerFram
 			protection = "Newest per folder, pinned, loaded & uncertain trees are kept."
 		}
 	}
-	v.add(renderWrappedDialogTextLines(detailMutedStyle, width, description)...)
-	v.add(renderWrappedDialogTextLines(detailMutedStyle, width, protection)...)
+	if d.Category == service.CodexCleanupMissing {
+		description = fmt.Sprintf("Unrecorded local folders · sessions inactive for %d+ days.", service.CodexCleanupMissingDays)
+		protection = "Pinned, loaded and unverified trees are kept."
+	}
+	if !(overview && compact && d.Dropdown) {
+		v.add(renderWrappedDialogTextLines(detailMutedStyle, width, description)...)
+		if !(overview && compact) {
+			v.add(renderWrappedDialogTextLines(detailMutedStyle, width, protection)...)
+		}
+	}
 	gap()
 	v.add("")
 	v.control(codexCleanupSelectAllLabel(d), cleanupFocusAll, d, len(d.Audit.Groups) > 0)
@@ -252,8 +291,11 @@ func buildCodexCleanupReview(d *codexCleanupDialogState, width, bodyH int) codex
 	v := codexCleanupView{}
 	v.add(commandPaletteTitleStyle.Render("Review cleanup"), "", detailDangerStyle.Render("Permanent deletion · this cannot be undone"), "")
 	policy := d.Provider.Label() + " · " + d.Category.Label()
-	if d.Category == service.CodexCleanupStale {
+	switch d.Category {
+	case service.CodexCleanupStale:
 		policy += fmt.Sprintf(" · inactive for %d+ days", d.days())
+	case service.CodexCleanupMissing:
+		policy += fmt.Sprintf(" · inactive for %d+ days", service.CodexCleanupMissingDays)
 	}
 	v.add(detailMutedStyle.Render(policy), cleanupStrong(fmt.Sprintf("Remove %d sessions · keep %d · free up %s", roots+children, keep, formatCodexCleanupBytes(bytes))), "")
 	nameW := max(8, width-32)
@@ -287,4 +329,12 @@ func buildCodexCleanupReview(d *codexCleanupDialogState, width, bodyH int) codex
 	v.appendText(deleteButton)
 	v.add(detailMutedStyle.Render("Tab / ←→ choose · Enter activate · Esc back"))
 	return v
+}
+
+func (d *codexCleanupDialogState) overviewBytes() int64 {
+	var bytes int64
+	for _, audit := range d.Overview.Audits {
+		bytes += audit.RecoverableBytes
+	}
+	return bytes
 }

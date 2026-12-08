@@ -31,35 +31,38 @@ func formatCodexCleanupBytes(size int64) string {
 }
 
 type codexCleanupDialogState struct {
-	Provider        codexapp.Provider
-	Category        service.CodexCleanupCategory
-	InactiveDays    int
-	Focus           codexCleanupFocus
-	Dropdown        bool
-	OptionIndex     int
-	ReviewDelete    bool
-	AuditGeneration int
-	AuditCancel     context.CancelFunc
-	Audit           service.CodexCleanupAudit
-	Selected        int
-	ShowRetained    bool
-	RetainedIndex   int
-	SortMode        int
-	Chosen          map[string]bool
-	Loading         bool
-	Confirming      bool
-	Deleting        bool
-	Backgrounded    bool
-	Finished        bool
-	Aborted         bool
-	Queue           []service.CodexCleanupWorktreeGroup
-	QueueIndex      int
-	Results         []codexCleanupDeleteResult
-	Cancel          context.CancelFunc
-	CancelRequested bool
-	ErrorMessage    string
-	Progress        *atomic.Pointer[codexCleanupProgressSnapshot]
-	GroupStartedAt  time.Time
+	Provider         codexapp.Provider
+	Category         service.CodexCleanupCategory
+	InactiveDays     int
+	Focus            codexCleanupFocus
+	Dropdown         bool
+	OptionIndex      int
+	ReviewDelete     bool
+	AuditGeneration  int
+	AuditCancel      context.CancelFunc
+	Audit            service.CodexCleanupAudit
+	Overview         service.CodexCleanupOverview
+	RetainedByFolder bool
+	RetainedReasons  []service.CodexCleanupRetainedGroup
+	Selected         int
+	ShowRetained     bool
+	RetainedIndex    int
+	SortMode         int
+	Chosen           map[string]bool
+	Loading          bool
+	Confirming       bool
+	Deleting         bool
+	Backgrounded     bool
+	Finished         bool
+	Aborted          bool
+	Queue            []service.CodexCleanupWorktreeGroup
+	QueueIndex       int
+	Results          []codexCleanupDeleteResult
+	Cancel           context.CancelFunc
+	CancelRequested  bool
+	ErrorMessage     string
+	Progress         *atomic.Pointer[codexCleanupProgressSnapshot]
+	GroupStartedAt   time.Time
 }
 
 type codexCleanupProgressSnapshot struct {
@@ -87,6 +90,7 @@ type codexCleanupAuditMsg struct {
 	owner      *codexCleanupDialogState
 	generation int
 	audit      service.CodexCleanupAudit
+	overview   service.CodexCleanupOverview
 	err        error
 }
 
@@ -161,9 +165,7 @@ func (m Model) loadCodexCleanupAuditCmd() tea.Cmd {
 	ctx, cancel := m.actionContext(codexCleanupAuditTimeout)
 	if dialog != nil {
 		category = dialog.Category
-		if category == service.CodexCleanupStale {
-			days = max(7, dialog.InactiveDays)
-		}
+		days = dialog.days()
 		if dialog.AuditCancel != nil {
 			dialog.AuditCancel()
 		}
@@ -183,13 +185,20 @@ func (m Model) loadCodexCleanupAuditCmd() tea.Cmd {
 			return codexCleanupAuditMsg{owner: dialog, generation: generation, err: fmt.Errorf("service unavailable")}
 		}
 		loadedThreadIDs := append(cachedLoadedThreadIDs, codexapp.LoadedSessionIDs(manager, provider)...)
-		audit, err := svc.AuditSessionStorage(ctx, provider, service.CodexCleanupAuditOptions{
-			Category:        category,
-			InactiveDays:    days,
-			LoadedThreadIDs: loadedThreadIDs,
-		})
-		err = timeoutActionError(err, codexCleanupAuditTimeout, "auditing "+provider.Label()+" session storage")
-		return codexCleanupAuditMsg{owner: dialog, generation: generation, audit: audit, err: err}
+		options := service.CodexCleanupAuditOptions{Category: category, InactiveDays: days, LoadedThreadIDs: loadedThreadIDs}
+		result := codexCleanupAuditMsg{owner: dialog, generation: generation}
+		if provider == codexapp.ProviderCodex {
+			result.overview, result.err = svc.AuditCodexCleanupOverview(ctx, options)
+			result.audit = result.overview.Audits[category]
+			result.audit.Retained = result.overview.Retained
+		} else {
+			if category != service.CodexCleanupStale {
+				options.InactiveDays = 7
+			}
+			result.audit, result.err = svc.AuditSessionStorage(ctx, provider, options)
+		}
+		result.err = timeoutActionError(result.err, codexCleanupAuditTimeout, "auditing "+provider.Label()+" session storage")
+		return result
 	}
 }
 
@@ -280,9 +289,14 @@ func (m Model) applyCodexCleanupAudit(msg codexCleanupAuditMsg) (tea.Model, tea.
 		m.reportError(dialog.Provider.Label()+" cleanup audit failed", msg.err, "")
 		return m, nil
 	}
+	dialog.Overview = msg.overview
 	dialog.Audit = msg.audit
+	if dialog.hasOverview() && dialog.Focus == cleanupFocusCategory {
+		dialog.Focus = cleanupCategoryFocus(dialog.Category)
+	}
 	dialog.Audit.Groups = append([]service.CodexCleanupWorktreeGroup(nil), msg.audit.Groups...)
 	m.filterCodexCleanupForPrivacy()
+	dialog.updateRetainedReasons()
 	sortCodexCleanupGroups(dialog)
 	dialog.Chosen = make(map[string]bool)
 	dialog.Selected = 0

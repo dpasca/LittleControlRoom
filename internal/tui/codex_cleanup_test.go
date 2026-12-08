@@ -610,3 +610,69 @@ func codexCleanupTestGroup(now time.Time) service.CodexCleanupWorktreeGroup {
 		}},
 	}
 }
+
+func TestCodexCleanupOverviewShowsModesAndRetainedGuidance(t *testing.T) {
+	const gib = 1 << 30
+	now := time.Now()
+	audits := make(map[service.CodexCleanupCategory]service.CodexCleanupAudit)
+	for i, mode := range []service.CodexCleanupCategory{service.CodexCleanupOrphaned, service.CodexCleanupStale, service.CodexCleanupMissing} {
+		group := codexCleanupTestGroup(now)
+		group.Category = mode
+		group.RecoverableBytes = int64(i+1) * gib
+		audits[mode] = service.CodexCleanupAudit{
+			Category: mode, RecoverableBytes: group.RecoverableBytes, Groups: []service.CodexCleanupWorktreeGroup{group},
+			Storage: service.CodexCleanupStorage{TotalBytes: 53 * gib, SessionBytes: 43 * gib},
+		}
+	}
+	d := &codexCleanupDialogState{
+		Audit: audits[service.CodexCleanupOrphaned], Overview: service.CodexCleanupOverview{Audits: audits},
+		Chosen: map[string]bool{audits[service.CodexCleanupOrphaned].Groups[0].WorktreePath: true},
+		Focus:  cleanupFocusMissing,
+	}
+	_, cmd := (Model{codexCleanup: d}).updateCodexCleanupMode(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil || d.Category != service.CodexCleanupMissing || len(d.Chosen) != 0 || d.Confirming {
+		t.Fatal("changing to Missing folders must use the cached preview without selecting or deleting")
+	}
+	d.Audit.Retained = []service.CodexCleanupRetainedGroup{
+		{Name: "generated_images", Path: "/codex/generated_images", Reason: "Other files", Bytes: 3 * gib, Files: 100},
+		{Name: "state_5.sqlite", Path: "/codex/state_5.sqlite", Reason: "Other files", Bytes: gib, Files: 1},
+	}
+	d.updateRetainedReasons()
+	if len(d.RetainedReasons) != 1 || d.RetainedReasons[0].Bytes != 4*gib || d.RetainedReasons[0].Files != 101 {
+		t.Fatalf("bad retained totals: %#v", d.RetainedReasons)
+	}
+	for _, size := range []struct{ width, height int }{{68, 22}, {108, 40}} {
+		for _, screen := range []string{"missing", "stale age", "storage", "files"} {
+			t.Run(fmt.Sprintf("%dx%d/%s", size.width, size.height, screen), func(t *testing.T) {
+				viewModel := *d
+				want := []string{"6.0 GiB reclaimable", "53.0 GiB total", "3.0 GiB", "Review cleanup"}
+				switch screen {
+				case "stale age":
+					viewModel.selectOverviewCategory(service.CodexCleanupStale)
+					viewModel.Focus = cleanupFocusAge
+					viewModel.openDropdown()
+					want = []string{"30 days", "Review cleanup"}
+				case "storage", "files":
+					viewModel.ShowRetained = true
+					viewModel.RetainedByFolder = screen == "files"
+					want = []string{"codex delete <session-id>", "Back to cleanup"}
+					if screen == "storage" {
+						want = append(want, "4.0 GiB", "WHY SPACE IS KEPT")
+					} else {
+						want = append(want, "/codex/generated_images")
+					}
+				}
+				view := buildCodexCleanupView(&viewModel, size.width, size.height, 0, now)
+				panel := renderDialogPanel(size.width+2, size.width, view.text())
+				if lipgloss.Height(panel) > size.height || lipgloss.Width(panel) > size.width+4 {
+					t.Fatalf("panel overflow:\n%s", ansi.Strip(panel))
+				}
+				for _, text := range want {
+					if !strings.Contains(ansi.Strip(panel), text) {
+						t.Fatalf("missing %q:\n%s", text, ansi.Strip(panel))
+					}
+				}
+			})
+		}
+	}
+}

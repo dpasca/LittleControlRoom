@@ -64,6 +64,7 @@ type appServerSession struct {
 	controlInput              ControlInputState
 	turnAdmission             func() (func(), error)
 	projectPath               string
+	ephemeral                 bool
 	preset                    codexcli.Preset
 	notify                    func()
 	rpcCallHook               func(context.Context, string, any) (json.RawMessage, error)
@@ -450,6 +451,7 @@ type additionalContextEntry struct {
 }
 
 type threadStartParams struct {
+	Ephemeral      bool   `json:"ephemeral,omitempty"`
 	ServiceTier    string `json:"serviceTier,omitempty"`
 	CWD            string `json:"cwd"`
 	ApprovalPolicy string `json:"approvalPolicy"`

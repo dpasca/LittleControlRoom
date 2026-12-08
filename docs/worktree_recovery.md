@@ -13,7 +13,16 @@ reciprocal linked-worktree registrations are removed; registrations containing
 additional shared stores are unregistered without recursively deleting those stores.
 An outside linked checkout that depends on Git storage inside the selected directory
 is a boundary blocker. Actual I/O failures and cancellation report partial deletion;
-retry addresses the same selected directory. Branches and conversation history remain.
+retry addresses the same selected directory. Git branches remain.
+
+With `/clean`, the same confirmation also authorizes permanent deletion of
+verified Codex history for each successfully removed checkout. LCR uses the exact
+deleted worktree record, checks for loaded or pinned sessions and verifies the
+Codex cascade and reclaimed rollout bytes. This cleanup starts immediately.
+When history cleanup cannot finish, the report retains the worktree removal
+receipt and shows what remains. Retrying that row addresses only the Codex
+history. Later `/codex-gc` reviews can still use the deletion record.
+
 Processes can recreate files after deletion; manual confirmation warns about known
 active engineers/runtimes but does not require them to stop.
 

@@ -78,7 +78,7 @@ func TestStaleWorktreeAuditPreselectsEligibleAndExcludesLiveUnsafeSessions(t *te
 		t.Fatalf("dialog selection = %#v, live excluded = %d", got.staleWorktreeCleanup.Chosen, got.staleWorktreeCleanup.LiveExcluded)
 	}
 	rendered := ansi.Strip(got.renderStaleWorktreeCleanupOverlay("", 120, 36))
-	for _, want := range []string{"Clean stale worktrees", "[x] feature/idle", "idle Codex open", "Branches and AI conversation history are kept"} {
+	for _, want := range []string{"Clean stale worktrees", "[x] feature/idle", "idle Codex open", "Permanently deletes worktrees and eligible Codex conversations"} {
 		if !strings.Contains(rendered, want) {
 			t.Fatalf("stale cleanup preview missing %q:\n%s", want, rendered)
 		}
@@ -627,5 +627,34 @@ func TestStaleWorktreeCleanupCloseReportStartsFreshAudit(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestStaleWorktreeCleanupRetriesHistoryWithoutQueuingCheckoutRemoval(t *testing.T) {
+	candidate := staleWorktreeCleanupTestCandidate("/tmp/demo--removed", "removed", time.Now())
+	previous := staleWorktreeCleanupResult{
+		Candidate:  candidate,
+		Finalize:   service.FinalizeMergedWorktreeResult{WorktreeRemoved: true},
+		History:    &service.RemovedWorktreeCodexHistory{DeletedSessions: 2, KeptSessions: 1, ReclaimedBytes: 2048},
+		HistoryErr: fmt.Errorf("one pinned Codex session remains"),
+	}
+	m := Model{staleWorktreeCleanup: &staleWorktreeCleanupDialogState{Finished: true, Results: []staleWorktreeCleanupResult{previous}}}
+	report := ansi.Strip(renderStaleWorktreeCleanupResults(m.staleWorktreeCleanup, 100, 40))
+	for _, text := range []string{"2 sessions removed", "Codex cleanup incomplete", "1 pending"} {
+		if !strings.Contains(report, text) {
+			t.Errorf("cleanup report missing %q:\n%s", text, report)
+		}
+	}
+	updated, cmd := m.updateStaleWorktreeCleanupMode(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	m = updated.(Model)
+	if cmd == nil || m.staleWorktreeCleanup.HistoryRetries[candidate.ProjectPath].History != previous.History {
+		t.Fatal("retry must retain the checkout-removal receipt and schedule history cleanup")
+	}
+	m.staleWorktreeCleanup.Cancel()
+	updated, _ = m.applyStaleWorktreeCleanupRevalidate(cmd().(staleWorktreeCleanupRevalidateMsg))
+	m = updated.(Model)
+	got := m.staleWorktreeCleanup.Results[0]
+	if !got.Finalize.WorktreeRemoved || got.History != previous.History || got.HistoryErr == nil {
+		t.Fatalf("canceled history retry lost the previous receipt: %#v", got)
 	}
 }

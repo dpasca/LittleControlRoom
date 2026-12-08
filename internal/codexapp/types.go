@@ -814,6 +814,7 @@ type LaunchRequest struct {
 	ConfirmedReplacementSessionID string
 
 	ForceNew             bool
+	ephemeral            bool // Disposable internal Codex helpers.
 	Prompt               string
 	InitialInput         Submission
 	Preset               codexcli.Preset

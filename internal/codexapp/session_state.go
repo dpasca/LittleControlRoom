@@ -38,6 +38,7 @@ func newAppServerSession(req LaunchRequest, notify func()) (Session, error) {
 	s := &appServerSession{
 		turnAdmission:             turnAdmissionForLaunch(req),
 		projectPath:               req.ProjectPath,
+		ephemeral:                 req.ephemeral,
 		preset:                    req.Preset,
 		notify:                    notify,
 		playwrightPolicy:          policy,

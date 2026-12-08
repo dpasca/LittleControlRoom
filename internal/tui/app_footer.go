@@ -320,7 +320,12 @@ func (m Model) renderFooter(width int) string {
 	baseSegments := append([]string{
 		compactFooterBase(width, m.focusedPane, m.detailViewport.ScrollPercent(), m.runtimeViewport.ScrollPercent(), m.hasHiddenCodexSession(), m.currentEmbeddedLaunchLabel(), m.worktreeFooterActions(width)),
 	}, supplementSegments...)
-	return renderFooterLine(width, baseSegments...)
+	status := renderFooterLine(width, baseSegments...)
+	if space, known := m.svc.CachedCodexDiskSpace(); known && space.Available < space.Low {
+		alert := renderFooterAlert(fmt.Sprintf("Disk %.1f GiB free · /codex-gc", float64(space.Available)/(1<<30)))
+		return renderLineWithRightSegment(status, alert, width)
+	}
+	return status
 }
 
 func (m Model) renderCommandPalette(bodyW int) string {

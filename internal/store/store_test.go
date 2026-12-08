@@ -579,11 +579,13 @@ func TestDeleteExpiredMissingLinkedWorktreesKeepsProtectedRows(t *testing.T) {
 	pinnedPath := "/tmp/repo--pinned"
 	openTodoPath := "/tmp/repo--open-todo"
 	resumablePath := "/tmp/repo--resumable-session"
+	indexedPath := "/tmp/repo--codex-index-only"
 	seed(expiredPath, expiredAt, false, false)
 	seed(recentPath, recentAt, false, false)
 	seed(pinnedPath, expiredAt, true, false)
 	seed(openTodoPath, expiredAt, false, false)
 	seed(resumablePath, expiredAt, false, true)
+	seed(indexedPath, expiredAt, false, false)
 	if _, err := st.AddTodo(ctx, openTodoPath, "Keep the tombstone while work is open"); err != nil {
 		t.Fatalf("add open todo: %v", err)
 	}
@@ -601,7 +603,7 @@ func TestDeleteExpiredMissingLinkedWorktreesKeepsProtectedRows(t *testing.T) {
 		t.Fatalf("queue classification: %v", err)
 	}
 
-	count, err := st.DeleteExpiredMissingLinkedWorktrees(ctx, now, 7*24*time.Hour)
+	count, err := st.DeleteExpiredMissingLinkedWorktrees(ctx, now, 7*24*time.Hour, map[string]bool{indexedPath: true})
 	if err != nil {
 		t.Fatalf("DeleteExpiredMissingLinkedWorktrees() error = %v", err)
 	}
@@ -611,7 +613,7 @@ func TestDeleteExpiredMissingLinkedWorktreesKeepsProtectedRows(t *testing.T) {
 	if _, err := st.GetProjectDetail(ctx, expiredPath, 5); err == nil || !strings.Contains(err.Error(), "project not found") {
 		t.Fatalf("expired project lookup error = %v, want project not found", err)
 	}
-	for _, path := range []string{recentPath, pinnedPath, openTodoPath, resumablePath} {
+	for _, path := range []string{recentPath, pinnedPath, openTodoPath, resumablePath, indexedPath} {
 		if _, err := st.GetProjectDetail(ctx, path, 5); err != nil {
 			t.Fatalf("protected project %s should remain: %v", path, err)
 		}

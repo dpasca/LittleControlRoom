@@ -25,16 +25,11 @@ func (m Model) filterCodexCleanupForPrivacy() {
 	if !m.privacyMode || d == nil {
 		return
 	}
-	groups := make([]service.CodexCleanupWorktreeGroup, 0, len(d.Audit.Groups))
-	for _, group := range d.Audit.Groups {
-		if m.codexCleanupGroupPrivate(group) {
-			delete(d.Chosen, group.WorktreePath)
-			continue
-		}
-		groups = append(groups, group)
+	m.filterCodexCleanupAudit(&d.Audit, d.Chosen)
+	for category, audit := range d.Overview.Audits {
+		m.filterCodexCleanupAudit(&audit, nil)
+		d.Overview.Audits[category] = audit
 	}
-	d.Audit.Groups = groups
-	d.Audit.RecoverableBytes, d.Audit.EligibleRootThreads, d.Audit.EligibleDescendants = codexCleanupGroupTotals(groups)
 	retained := make([]service.CodexCleanupRetainedGroup, 0, len(d.Audit.Retained))
 	for _, group := range d.Audit.Retained {
 		if m.demoRecordingProjectPrivate(group.Path) || m.demoRecordingProjectPrivate(group.ProjectPath) {
@@ -43,8 +38,23 @@ func (m Model) filterCodexCleanupForPrivacy() {
 		retained = append(retained, group)
 	}
 	d.Audit.Retained = retained
-	d.Selected = max(0, min(d.Selected, len(groups)-1))
-	d.RetainedIndex = max(0, min(d.RetainedIndex, len(retained)-1))
+	d.Overview.Retained = retained
+	d.updateRetainedReasons()
+	d.Selected = max(0, min(d.Selected, len(d.Audit.Groups)-1))
+	d.RetainedIndex = max(0, min(d.RetainedIndex, len(d.retainedGroups())-1))
+}
+
+func (m Model) filterCodexCleanupAudit(audit *service.CodexCleanupAudit, chosen map[string]bool) {
+	groups := make([]service.CodexCleanupWorktreeGroup, 0, len(audit.Groups))
+	for _, group := range audit.Groups {
+		if m.codexCleanupGroupPrivate(group) {
+			delete(chosen, group.WorktreePath)
+			continue
+		}
+		groups = append(groups, group)
+	}
+	audit.Groups = groups
+	audit.RecoverableBytes, audit.EligibleRootThreads, audit.EligibleDescendants = codexCleanupGroupTotals(groups)
 }
 
 // A previously authorized background delete keeps its real queue; only its

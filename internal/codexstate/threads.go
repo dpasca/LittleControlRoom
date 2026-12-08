@@ -100,7 +100,8 @@ func listThreads(ctx context.Context, codexHome string, requireCWD bool) ([]Thre
 		return nil, fmt.Errorf("stat codex state db: %w", err)
 	}
 
-	db, err := sql.Open("sqlite", dbPath)
+	u := url.URL{Scheme: "file", Path: dbPath, RawQuery: "mode=ro"}
+	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
 		return nil, fmt.Errorf("open codex state db: %w", err)
 	}
@@ -244,4 +245,78 @@ func firstCodexThreadTime(values ...int64) time.Time {
 		}
 	}
 	return time.Time{}
+}
+
+// IndexedWorkingDirectories keeps lightweight deletion evidence for sessions
+// that haven't yet been associated with an LCR project session row.
+func IndexedWorkingDirectories(ctx context.Context, home string) (map[string]bool, error) {
+	path := filepath.Join(ResolveHomeRoot(home), "state_5.sqlite")
+	if _, err := os.Stat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	rows, err := db.QueryContext(ctx, "SELECT DISTINCT cwd FROM threads WHERE cwd IS NOT NULL")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	paths := make(map[string]bool)
+	for rows.Next() {
+		var cwd string
+		if err := rows.Scan(&cwd); err != nil {
+			return nil, err
+		}
+		if clean := cleanThreadPath(cwd); filepath.IsAbs(clean) {
+			paths[clean] = true
+		}
+	}
+	return paths, rows.Err()
+}
+
+// ThreadSpawnParents reads the native cascade edges when the installed Codex
+// schema has them. Older indexes record spawn relationships in threads.source.
+func ThreadSpawnParents(ctx context.Context, home string) (map[string]string, error) {
+	dbPath := filepath.Join(ResolveHomeRoot(home), "state_5.sqlite")
+	if _, err := os.Stat(dbPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	u := url.URL{Scheme: "file", Path: dbPath, RawQuery: "mode=ro"}
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	var exists bool
+	err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'thread_spawn_edges')").Scan(&exists)
+	if err != nil || !exists {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, "SELECT child_thread_id, parent_thread_id FROM thread_spawn_edges")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	parents := make(map[string]string)
+	for rows.Next() {
+		var child, parent string
+		if err := rows.Scan(&child, &parent); err != nil {
+			return nil, err
+		}
+		if child == "" || parent == "" {
+			return nil, fmt.Errorf("incomplete Codex thread spawn edge")
+		}
+		parents[child] = parent
+	}
+	return parents, rows.Err()
 }

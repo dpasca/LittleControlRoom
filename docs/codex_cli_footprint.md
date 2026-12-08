@@ -415,29 +415,25 @@ filesystem inventory reports logical bytes for the whole Codex home, sessions
 remain visible even when no worktrees qualify. This inventory does not follow
 symlinks and labels incomplete reads as partial; logical sizes can differ from
 allocated disk usage. Inventorying other files does not make them deletion candidates.
-The main form separates total, eligible, retained, and non-session bytes, so a
-large home total is not presented as the amount offered for deletion. The
-retained total includes privacy-hidden groups; individual hidden rows stay hidden.
+The main form leads with the total reclaimable across **Orphaned worktrees**,
+**Stale sessions**, and **Missing folders**, with a direct control and a byte
+total for each. All three previews share one filesystem inventory and thread
+index snapshot. Changing mode uses those previews and clears selection.
+Changing the stale inactivity threshold (7, 14, 30, or 90 days) or selecting
+**Rescan** refreshes the audit. Closing a scan cancels it, and superseded
+results cannot replace a newer preview. Tab moves focus, arrows navigate,
+Space selects rows, and Enter activates the focused control. Mouse clicks
+operate the same controls. The dashboard footer links to `/codex-gc` when the
+background disk monitor sees low space on the Codex home volume.
 
-The **Clean up** dropdown chooses **Orphaned worktrees** or **Stale sessions**.
-Stale cleanup adds an **Inactive for** dropdown: 7 (default), 14, 30, or 90 days.
-Tab/Shift-Tab move keyboard focus, arrows navigate, Space selects rows, and Enter
-activates the focused control. Focus has a blue accent and a visible cursor, so
-it remains identifiable without color. Mouse clicks operate the same controls.
-The previous numbered category and view-toggle shortcuts are removed. Selecting
-the current option preserves selection; changing category or age runs a fresh
-audit and clears selection. Closing a scan cancels it; superseded results cannot
-replace a newer preview.
-
-The separate **Storage breakdown** action shows whole-home totals, the amount
-eligible under the current policy, and storage outside that policy, largest first.
-It is read-only; Back/Esc returns to cleanup without losing selections. It
-attributes inventoried session files through the thread index's exact rollout path
-and `cwd`, groups them by working directory, and shows the retained repository root
-when LCR has a deleted-worktree record. It excludes eligible rollout paths and counts
-each remaining file once. Files without unique indexed ownership appear as
-unattributed; non-session files are grouped by their top-level Codex-home entry.
-This view does not infer ownership from filenames or make retained files selectable.
+**Storage breakdown** shows the whole-home total and retained bytes by reason
+or by folder and top-level storage entry. Files without a unique indexed owner
+appear separately. The view counts each inventoried file once and keeps
+privacy-hidden project rows out of the table. Back or Esc preserves the cleanup
+selection. The breakdown shows the native `codex delete <session-id>` command
+for permanent deletion of one known saved session and its spawned descendants
+on versions that support it (`codex delete --help`). Use the same Codex home. Generated images can be reviewed separately by path.
+Provider-managed databases and caches are outside LCR's session cleanup.
 
 The default **Orphaned worktrees** category requires all of the following:
 
@@ -468,8 +464,7 @@ evidence. Indexed parent chains are cross-checked against rollout lineage;
 uncertainty blocks the related candidate tree rather than forcing unrelated
 root rollouts to be opened.
 
-Choosing **Stale sessions** runs a fresh read-only audit and clears
-selection. This category covers existing local folders, including primary
+**Stale sessions** covers existing local folders, including primary
 checkouts that never used linked worktrees. It does not require a worktree
 deletion record. Every tree member must meet the selected inactivity threshold
 in both the thread index and rollout modification time, known unpinned state,
@@ -478,6 +473,19 @@ session in each folder is always retained, even when old. Missing folders stay
 outside this category. External volumes, ambiguous ownership, and uncertain
 lineage remain excluded. The broader audit reads metadata for existing-folder
 threads and indexed descendants, entirely off the UI path.
+
+**Missing folders** is a manual cleanup for unrecorded local folders whose
+immediate parent still exists on the Codex-home filesystem. All members must
+have verified ownership and lineage and be inactive for at least 30 days in
+both the index and rollout file. Pinned and loaded trees, external volumes,
+archived projects, projects with open TODOs, and uncertain paths stay out of
+the deletion preview. This category starts unselected and is never used by
+automatic retention. LCR preserves expired deleted-worktree records while
+the Codex index still references their working directories. Cleanup checks the
+native spawn-edge table when available, alongside indexed and rollout lineage.
+An unrelated child with a provably absent ancestor stays protected without
+blocking other verified trees. Disposable LCR Codex prompt helpers request
+ephemeral sessions to avoid leaving new resumable logs when their folders close.
 
 Stale rows show one folder each, with recoverable size and **REMOVE / KEEP**
 counts including spawned sessions. Details and the permanent-deletion warning

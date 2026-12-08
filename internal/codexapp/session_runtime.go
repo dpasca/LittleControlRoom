@@ -212,6 +212,7 @@ func (s *appServerSession) ensureFreshThread(ctx context.Context, threadID strin
 
 func (s *appServerSession) startThread(ctx context.Context) (string, error) {
 	result, err := s.call(ctx, "thread/start", threadStartParams{
+		Ephemeral:      s.ephemeral,
 		ServiceTier:    s.sharedServiceTier(),
 		CWD:            s.projectPath,
 		ApprovalPolicy: approvalPolicyForPreset(s.preset),

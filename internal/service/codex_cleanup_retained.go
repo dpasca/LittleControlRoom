@@ -22,16 +22,19 @@ func buildCodexCleanupRetained(audit CodexCleanupAudit, threads []codexstate.Thr
 		}
 	}
 	owners := make(map[string]string)
+	ownerIDs := make(map[string]string)
 	for _, thread := range threads {
 		path := filepath.Clean(thread.RolloutPath)
 		cwd := normalizeCleanupPath(thread.CWD)
 		if !filepath.IsAbs(cwd) {
 			cwd = ""
 		}
-		if previous, exists := owners[path]; exists && previous != cwd {
+		if previous, exists := owners[path]; exists && (previous != cwd || (audit.retainedReasons != nil && ownerIDs[path] != thread.ID)) {
 			owners[path] = ""
+			delete(ownerIDs, path)
 		} else if !exists {
 			owners[path] = cwd
+			ownerIDs[path] = thread.ID
 		}
 	}
 	groups := make(map[string]*CodexCleanupRetainedGroup)
@@ -43,7 +46,7 @@ func buildCodexCleanupRetained(audit CodexCleanupAudit, threads []codexstate.Thr
 		top := strings.SplitN(rel, string(filepath.Separator), 2)[0]
 		group := CodexCleanupRetainedGroup{
 			Name: top, Path: filepath.Join(home, top),
-			Reason: "Other Codex files; outside session GC",
+			Reason: retainedOther,
 		}
 		key := "other:" + top
 		if top == "sessions" || top == "archived_sessions" {
@@ -60,9 +63,13 @@ func buildCodexCleanupRetained(audit CodexCleanupAudit, threads []codexstate.Thr
 			if audit.Category == CodexCleanupStale {
 				group.Reason = "Outside the selected inactivity policy or protected by session safeguards"
 			}
+			if audit.retainedReasons != nil {
+				group.Reason = firstNonEmptyTrimmed(audit.retainedReasons[ownerIDs[path]], retainedUncertain)
+				key += ":" + group.Reason
+			}
 			if cwd == "" {
 				group.Name = "Unattributed session files"
-				group.Reason = "No unique indexed working directory; ownership unknown"
+				group.Reason = retainedUnattributed
 			}
 		}
 		if groups[key] == nil {
@@ -79,7 +86,10 @@ func buildCodexCleanupRetained(audit CodexCleanupAudit, threads []codexstate.Thr
 		if result[i].Bytes != result[j].Bytes {
 			return result[i].Bytes > result[j].Bytes
 		}
-		return result[i].Path < result[j].Path
+		if result[i].Path != result[j].Path {
+			return result[i].Path < result[j].Path
+		}
+		return result[i].Reason < result[j].Reason
 	})
 	return result
 }

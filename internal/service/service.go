@@ -19,6 +19,7 @@ import (
 	"lcroom/internal/attention"
 	"lcroom/internal/brand"
 	"lcroom/internal/codexapp"
+	"lcroom/internal/codexstate"
 	"lcroom/internal/config"
 	"lcroom/internal/detectors"
 	"lcroom/internal/events"
@@ -130,6 +131,7 @@ type Service struct {
 	codexCleanupAuditMu     sync.RWMutex
 	codexCleanupAuditLatest CodexCleanupAuditSnapshot
 	codexCleanupAuditEvery  time.Duration
+	codexDiskSpace          atomic.Pointer[DiskSpace]
 }
 
 type asyncProjectRefreshKind uint8
@@ -1348,13 +1350,24 @@ func (s *Service) scanWithOptions(ctx context.Context, opts ScanOptions, progres
 		}
 	}
 	progress.setPhase("purging expired missing linked worktrees")
-	if _, err := s.store.DeleteExpiredMissingLinkedWorktrees(ctx, now, missingLinkedWorktreeRetention); err != nil {
-		return ScanReport{}, progress.wrapTimeout(fmt.Errorf("purge expired missing linked worktrees: %w", err))
+	expiredWorktrees, err := s.store.HasExpiredMissingLinkedWorktrees(ctx, now.Add(-missingLinkedWorktreeRetention))
+	if err != nil {
+		return ScanReport{}, progress.wrapTimeout(fmt.Errorf("check expired missing linked worktrees: %w", err))
+	}
+	if expiredWorktrees {
+		indexedCodexPaths, err := codexstate.IndexedWorkingDirectories(ctx, cfg.CodexHome)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ScanReport{}, progress.wrapTimeout(ctx.Err())
+			}
+			log.Printf("WARN service: keep missing worktree records while the Codex index is unavailable: %v", err)
+		} else if _, err := s.store.DeleteExpiredMissingLinkedWorktrees(ctx, now, missingLinkedWorktreeRetention, indexedCodexPaths); err != nil {
+			return ScanReport{}, progress.wrapTimeout(fmt.Errorf("purge expired missing linked worktrees: %w", err))
+		}
 	}
 	internalWorkspaceRoot := appfs.InternalWorkspaceRoot(cfg.DataDir)
 	scope := scanner.NewPathScope(cfg.IncludePaths, cfg.ExcludePaths).WithAlwaysExcluded(internalWorkspaceRoot)
 	discovered := []string{}
-	var err error
 	if len(cfg.IncludePaths) > 0 {
 		progress.setPhase("discovering git projects")
 		discovered, err = scanner.DiscoverGitProjects(scanner.Discovery{

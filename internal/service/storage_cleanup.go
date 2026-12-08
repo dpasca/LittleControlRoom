@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"lcroom/internal/browserctl"
+	"lcroom/internal/codexstate"
 	"lcroom/internal/events"
 	"lcroom/internal/model"
 
@@ -127,6 +128,7 @@ func (s *Service) RunStorageCleanup(ctx context.Context) {
 	pressured := make(map[uint64]bool)
 	lastIssue := ""
 	for ctx.Err() == nil {
+		s.sampleCodexDiskSpace()
 		pass, cancel := context.WithTimeout(ctx, storageCleanupTimeout)
 		issue := s.reclaimWorktreeOutputs(pass, pressured, DiskSpaceAt)
 		cancel()
@@ -142,6 +144,24 @@ func (s *Service) RunStorageCleanup(ctx context.Context) {
 		case <-timer.C:
 		}
 	}
+}
+
+func (s *Service) sampleCodexDiskSpace() {
+	space, err := DiskSpaceAt(codexstate.ResolveHomeRoot(s.Config().CodexHome))
+	if err != nil {
+		s.codexDiskSpace.Store(nil)
+		return
+	}
+	s.codexDiskSpace.Store(&space)
+}
+
+func (s *Service) CachedCodexDiskSpace() (DiskSpace, bool) {
+	if s != nil {
+		if space := s.codexDiskSpace.Load(); space != nil {
+			return *space, true
+		}
+	}
+	return DiskSpace{}, false
 }
 
 func (s *Service) reclaimWorktreeOutputs(ctx context.Context, pressured map[uint64]bool, spaceAt func(string) (DiskSpace, error)) string {

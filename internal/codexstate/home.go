@@ -31,21 +31,23 @@ func ResolveHomeRoot(path string) string {
 }
 
 func NormalizeRolloutPath(codexHome, rolloutPath string) string {
-	codexHome = ResolveHomeRoot(codexHome)
 	rolloutPath = filepath.Clean(strings.TrimSpace(rolloutPath))
 	if rolloutPath == "" || rolloutPath == "." {
 		return ""
 	}
-	if codexHome == "" || codexHome == "." {
+	if !strings.Contains(rolloutPath, overlayHomePrefix) {
 		return rolloutPath
 	}
-
 	parts := strings.Split(rolloutPath, string(filepath.Separator))
 	for i, part := range parts {
 		if !strings.HasPrefix(strings.TrimSpace(part), overlayHomePrefix) {
 			continue
 		}
 		if len(parts) <= i+2 {
+			return rolloutPath
+		}
+		codexHome = ResolveHomeRoot(codexHome)
+		if codexHome == "" || codexHome == "." {
 			return rolloutPath
 		}
 		kind := strings.TrimSpace(parts[i+1])

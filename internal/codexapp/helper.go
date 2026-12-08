@@ -79,6 +79,7 @@ func promptHelperLaunchRequest(workspace string) LaunchRequest {
 		Provider:    ProviderCodex,
 		ProjectPath: workspace,
 		ForceNew:    true,
+		ephemeral:   true,
 		Preset:      codexcli.PresetSafe,
 		PlaywrightPolicy: browserctl.Policy{
 			ManagementMode: browserctl.ManagementModeLegacy,
@@ -159,6 +160,7 @@ func (h *PromptHelper) closeLocked() error {
 
 func startHelperThread(ctx context.Context, session *appServerSession, workspace string) (string, error) {
 	result, err := session.call(ctx, "thread/start", threadStartParams{
+		Ephemeral:      true,
 		CWD:            workspace,
 		ApprovalPolicy: "never",
 		Sandbox:        "read-only",
