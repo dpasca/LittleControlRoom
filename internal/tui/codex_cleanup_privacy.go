@@ -39,6 +39,9 @@ func (m Model) filterCodexCleanupForPrivacy() {
 	}
 	d.Audit.Retained = retained
 	d.Overview.Retained = retained
+	d.Overview.InactiveSessionBytes7Days = 0
+	d.Overview.InactiveSessionBytes30Days = 0
+	d.Overview.UnknownSessionActivityBytes = 0
 	d.updateRetainedReasons()
 	d.Selected = max(0, min(d.Selected, len(d.Audit.Groups)-1))
 	d.RetainedIndex = max(0, min(d.RetainedIndex, len(d.retainedGroups())-1))
@@ -68,7 +71,7 @@ func (m Model) codexCleanupPrivacyView() *codexCleanupDialogState {
 	view.Queue = append([]service.CodexCleanupWorktreeGroup(nil), d.Queue...)
 	for i, group := range view.Queue {
 		if m.codexCleanupGroupPrivate(group) {
-			view.Queue[i] = service.CodexCleanupWorktreeGroup{WorktreePath: "private project"}
+			view.Queue[i] = service.CodexCleanupWorktreeGroup{WorktreePath: "private project", RecoverableBytes: group.RecoverableBytes}
 		}
 	}
 	view.Results = append([]codexCleanupDeleteResult(nil), d.Results...)

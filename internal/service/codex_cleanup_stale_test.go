@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"lcroom/internal/codexapp"
+	"lcroom/internal/model"
 )
 
 func TestCodexCleanupStaleInactivityThresholds(t *testing.T) {
@@ -147,6 +148,164 @@ func TestCodexCleanupStaleKeepsNewestEvenWhenOld(t *testing.T) {
 	audit, err := f.service.AuditCodexSessionStorage(context.Background(), CodexCleanupAuditOptions{Category: CodexCleanupStale})
 	if err != nil || len(audit.Groups) != 1 || audit.Groups[0].RootThreadCount != 1 || audit.Groups[0].Threads[0].ID != "old" {
 		t.Fatalf("newest session not kept: %#v, %v", audit.Groups, err)
+	}
+}
+
+func TestCodexCleanupStaleOffersOldNewestOnlyWithExplicitReview(t *testing.T) {
+	f := newCodexCleanupFixture(t)
+	now := time.Now().Truncate(time.Second)
+	path := f.addThread(t, cleanupThreadFixture{ID: "latest", CWD: f.rootPath, LastActivity: now.Add(-14 * 24 * time.Hour)})
+	f.addThread(t, cleanupThreadFixture{ID: "pinned", CWD: f.rootPath, LastActivity: now.Add(-30 * 24 * time.Hour), Pinned: true})
+	f.addThread(t, cleanupThreadFixture{ID: "loaded", CWD: f.rootPath, LastActivity: now.Add(-31 * 24 * time.Hour)})
+	ctx := context.Background()
+	options := CodexCleanupAuditOptions{Category: CodexCleanupStale, Now: now, IncludeNewest: true, LoadedThreadIDs: []string{"loaded"}}
+	audit, err := f.service.AuditCodexSessionStorage(ctx, options)
+	if err != nil || len(audit.Groups) != 1 {
+		t.Fatalf("review = %#v, %v", audit.Groups, err)
+	}
+	group := audit.Groups[0]
+	if !audit.IncludeNewest || !group.IncludeNewest || len(group.Threads) != 1 || group.Threads[0].ID != "latest" {
+		t.Fatalf("review includes wrong sessions: %#v", group)
+	}
+	if audit.Excluded.Pinned != 1 || audit.Excluded.Loaded != 1 {
+		t.Fatalf("opt-in overrides safeguards: %#v", audit.Excluded)
+	}
+	request := DeleteCodexCleanupWorktreeRequest{
+		Category: group.Category, InactiveDays: group.InactiveDays, WorktreePath: group.WorktreePath,
+		RootProjectPath: group.RootProjectPath, RootThreadIDs: []string{"latest"}, Revision: group.Revision,
+		LoadedThreadIDs: options.LoadedThreadIDs,
+	}
+	called := false
+	f.service.codexThreadDeleter = func(_ context.Context, _ string, ids []string, _ func(codexapp.ThreadDeleteProgress)) ([]string, error) {
+		called = true
+		if _, err := f.codexDB.Exec("DELETE FROM threads WHERE id = 'latest'"); err != nil {
+			return nil, err
+		}
+		return ids, os.Remove(path)
+	}
+	if _, err := f.service.DeleteCodexCleanupWorktree(ctx, request); err == nil || called {
+		t.Fatal("review opt-in is required at deletion")
+	}
+	request.IncludeNewest = true
+	request.automaticMaxBytes = 1
+	if _, err := f.service.DeleteCodexCleanupWorktree(ctx, request); err == nil || called {
+		t.Fatal("automatic retention must preserve the newest session")
+	}
+	request.automaticMaxBytes = 0
+	result, err := f.service.DeleteCodexCleanupWorktree(ctx, request)
+	if err != nil || !called || !result.Verified {
+		t.Fatalf("verified reviewed deletion = %#v, %v", result, err)
+	}
+}
+
+func TestCodexCleanupStaleOldNewestKeepsProtectedProject(t *testing.T) {
+	f := newCodexCleanupFixture(t)
+	ctx := context.Background()
+	f.addThread(t, cleanupThreadFixture{ID: "latest", CWD: f.rootPath, LastActivity: time.Now().Add(-90 * 24 * time.Hour)})
+	if err := f.store.UpsertProjectState(ctx, model.ProjectState{Path: f.rootPath, Name: "protected", PresentOnDisk: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.AddTodo(ctx, f.rootPath, "Open project work"); err != nil {
+		t.Fatal(err)
+	}
+	audit, err := f.service.AuditCodexSessionStorage(ctx, CodexCleanupAuditOptions{Category: CodexCleanupStale, IncludeNewest: true})
+	if err != nil || len(audit.Groups) != 0 {
+		t.Fatalf("protected project entered newest review: %#v, %v", audit.Groups, err)
+	}
+}
+
+func TestCodexCleanupStaleScopesOnlyIndependentlyIndexedMissingRollouts(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		source      string
+		extraSQL    string
+		expectGroup bool
+	}{
+		{name: "independent", source: "vscode", extraSQL: "CREATE TABLE thread_spawn_edges (child_thread_id TEXT PRIMARY KEY, parent_thread_id TEXT)", expectGroup: true},
+		{name: "no native evidence", source: "vscode"},
+		{name: "unknown source", source: "", extraSQL: "CREATE TABLE thread_spawn_edges (child_thread_id TEXT PRIMARY KEY, parent_thread_id TEXT)"},
+		{name: "connected", source: "vscode", extraSQL: `CREATE TABLE thread_spawn_edges (child_thread_id TEXT PRIMARY KEY, parent_thread_id TEXT);
+			INSERT INTO thread_spawn_edges VALUES ('missing','old')`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newCodexCleanupFixture(t)
+			now := time.Now().Truncate(time.Second)
+			f.addThread(t, cleanupThreadFixture{ID: "old", CWD: f.rootPath, LastActivity: now.Add(-60 * 24 * time.Hour)})
+			f.addThread(t, cleanupThreadFixture{ID: "newest", CWD: f.rootPath, LastActivity: now})
+			missing := f.addThread(t, cleanupThreadFixture{ID: "missing", CWD: f.rootPath, LastActivity: now.Add(-90 * 24 * time.Hour)})
+			if err := os.Remove(missing); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.codexDB.Exec("UPDATE threads SET source=? WHERE id='missing'", test.source); err != nil {
+				t.Fatal(err)
+			}
+			if test.extraSQL != "" {
+				if _, err := f.codexDB.Exec(test.extraSQL); err != nil {
+					t.Fatal(err)
+				}
+			}
+			audit, err := f.service.AuditCodexSessionStorage(context.Background(), CodexCleanupAuditOptions{Category: CodexCleanupStale, Now: now})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !test.expectGroup {
+				if len(audit.Groups) != 0 {
+					t.Fatalf("uncertain row allowed a deletion: %#v", audit.Groups)
+				}
+				return
+			}
+			if len(audit.Groups) != 1 || len(audit.Groups[0].Threads) != 1 || audit.Groups[0].Threads[0].ID != "old" {
+				t.Fatalf("independent absent rollout suppressed sibling review: %#v", audit.Groups)
+			}
+		})
+	}
+}
+
+func TestCodexCleanupStaleScopesDetachedChildToVerifiedMissingParent(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		extraSQL    string
+		expectGroup bool
+	}{
+		{name: "detached", expectGroup: true},
+		{name: "native ancestry through missing parent", extraSQL: "INSERT INTO thread_spawn_edges VALUES ('absent-parent','old')"},
+		{name: "conflicting native direct parent", extraSQL: "INSERT INTO thread_spawn_edges VALUES ('child','old')"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newCodexCleanupFixture(t)
+			now := time.Now().Truncate(time.Second)
+			f.addThread(t, cleanupThreadFixture{ID: "old", CWD: f.rootPath, LastActivity: now.Add(-60 * 24 * time.Hour)})
+			f.addThread(t, cleanupThreadFixture{ID: "newest", CWD: f.rootPath, LastActivity: now})
+			f.addThread(t, cleanupThreadFixture{ID: "child", CWD: f.rootPath, ParentID: "absent-parent", AgentRole: "worker", LastActivity: now.Add(-90 * 24 * time.Hour)})
+			if _, err := f.codexDB.Exec("CREATE TABLE thread_spawn_edges (child_thread_id TEXT PRIMARY KEY, parent_thread_id TEXT)"); err != nil {
+				t.Fatal(err)
+			}
+			if test.extraSQL != "" {
+				if _, err := f.codexDB.Exec(test.extraSQL); err != nil {
+					t.Fatal(err)
+				}
+			}
+			overview, err := f.service.AuditCodexCleanupOverview(context.Background(), CodexCleanupAuditOptions{Now: now})
+			if err != nil {
+				t.Fatal(err)
+			}
+			groups := overview.Audits[CodexCleanupStale].Groups
+			if !test.expectGroup {
+				if len(groups) != 0 {
+					t.Fatalf("native edges with incomplete ancestry allowed deletion: %#v", groups)
+				}
+				return
+			}
+			if len(groups) != 1 || len(groups[0].Threads) != 1 || groups[0].Threads[0].ID != "old" {
+				t.Fatalf("detached child suppressed sibling or offered its own removal: %#v", groups)
+			}
+			for _, kept := range overview.Retained {
+				if kept.Reason == retainedDetached && kept.Files == 1 {
+					return
+				}
+			}
+			t.Fatalf("detached rollout missing from retained inventory: %#v", overview.Retained)
+		})
 	}
 }
 

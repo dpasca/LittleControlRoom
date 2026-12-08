@@ -48,6 +48,12 @@ func buildCodexCleanupRetained(audit CodexCleanupAudit, threads []codexstate.Thr
 			Name: top, Path: filepath.Join(home, top),
 			Reason: retainedOther,
 		}
+		switch {
+		case top == "generated_images":
+			group.Reason = retainedImages
+		case strings.HasSuffix(top, ".sqlite"), strings.HasSuffix(top, ".sqlite-wal"), strings.HasSuffix(top, ".sqlite-shm"):
+			group.Reason = retainedDatabases
+		}
 		key := "other:" + top
 		if top == "sessions" || top == "archived_sessions" {
 			cwd := owners[path]

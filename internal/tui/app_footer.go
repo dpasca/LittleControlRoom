@@ -321,11 +321,21 @@ func (m Model) renderFooter(width int) string {
 		compactFooterBase(width, m.focusedPane, m.detailViewport.ScrollPercent(), m.runtimeViewport.ScrollPercent(), m.hasHiddenCodexSession(), m.currentEmbeddedLaunchLabel(), m.worktreeFooterActions(width)),
 	}, supplementSegments...)
 	status := renderFooterLine(width, baseSegments...)
-	if space, known := m.svc.CachedCodexDiskSpace(); known && space.Available < space.Low {
-		alert := renderFooterAlert(fmt.Sprintf("Disk %.1f GiB free · /codex-gc", float64(space.Available)/(1<<30)))
-		return renderLineWithRightSegment(status, alert, width)
+	if storage := m.dashboardStorageAction(width); storage != "" {
+		return renderLineWithRightSegment(status, storage, width)
 	}
 	return status
+}
+
+func (m Model) dashboardStorageAction(width int) string {
+	if m.svc == nil || m.dashboardMouseBlocked() || width < 20 {
+		return ""
+	}
+	action := footerNavAction("Storage", "›").render()
+	if space, known := m.svc.CachedCodexDiskSpace(); known && space.Available < space.Low && width >= 36 {
+		return renderFooterAlert(fmt.Sprintf("Disk %.1f GiB free", float64(space.Available)/(1<<30))) + "  " + action
+	}
+	return action
 }
 
 func (m Model) renderCommandPalette(bodyW int) string {

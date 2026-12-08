@@ -415,16 +415,19 @@ filesystem inventory reports logical bytes for the whole Codex home, sessions
 remain visible even when no worktrees qualify. This inventory does not follow
 symlinks and labels incomplete reads as partial; logical sizes can differ from
 allocated disk usage. Inventorying other files does not make them deletion candidates.
-The main form leads with the total reclaimable across **Orphaned worktrees**,
-**Stale sessions**, and **Missing folders**, with a direct control and a byte
-total for each. All three previews share one filesystem inventory and thread
-index snapshot. Changing mode uses those previews and clears selection.
-Changing the stale inactivity threshold (7, 14, 30, or 90 days) or selecting
-**Rescan** refreshes the audit. Closing a scan cancels it, and superseded
-results cannot replace a newer preview. Tab moves focus, arrows navigate,
-Space selects rows, and Enter activates the focused control. Mouse clicks
-operate the same controls. The dashboard footer links to `/codex-gc` when the
-background disk monitor sees low space on the Codex home volume.
+Click **Storage** in the dashboard or run `/storage` or `/codex-gc`. The first
+screen shows the reclaimable amount and opens one review for eligible
+**Orphaned worktrees**, **Stale sessions**, and **Missing folders**. Confirmation
+starts one background job and processes the largest savings first. You can
+continue working while it runs and reopen it from Storage.
+
+**Customize** is available for choosing individual folders or changing the
+stale inactivity threshold (7, 14, 30, or 90 days). The default keeps the latest
+session in each existing folder. You can explicitly include old latest
+sessions in a customized review. **Rescan** refreshes the shared filesystem
+inventory and thread index. Tab moves focus, arrows navigate, Space selects
+rows, and Enter activates the focused control. Mouse clicks operate the same
+controls. The dashboard also warns when the Codex volume runs low.
 
 **Storage breakdown** shows the whole-home total and retained bytes by reason
 or by folder and top-level storage entry. Files without a unique indexed owner
@@ -468,8 +471,9 @@ root rollouts to be opened.
 checkouts that never used linked worktrees. It does not require a worktree
 deletion record. Every tree member must meet the selected inactivity threshold
 in both the thread index and rollout modification time, known unpinned state,
-no LCR-loaded thread, and verified lineage and rollout paths. The newest root
-session in each folder is always retained, even when old. Missing folders stay
+no LCR-loaded thread, and verified lineage and rollout paths. The default
+review keeps the newest root session in each folder. A customized manual
+review can include it when it passes the same inactivity and safety checks. Missing folders stay
 outside this category. External volumes, ambiguous ownership, and uncertain
 lineage remain excluded. The broader audit reads metadata for existing-folder
 threads and indexed descendants, entirely off the UI path.

@@ -618,6 +618,7 @@ func TestCodexCleanupOverviewShowsModesAndRetainedGuidance(t *testing.T) {
 	for i, mode := range []service.CodexCleanupCategory{service.CodexCleanupOrphaned, service.CodexCleanupStale, service.CodexCleanupMissing} {
 		group := codexCleanupTestGroup(now)
 		group.Category = mode
+		group.WorktreePath = fmt.Sprintf("/tmp/folder-%d", i)
 		group.RecoverableBytes = int64(i+1) * gib
 		audits[mode] = service.CodexCleanupAudit{
 			Category: mode, RecoverableBytes: group.RecoverableBytes, Groups: []service.CodexCleanupWorktreeGroup{group},
@@ -626,8 +627,11 @@ func TestCodexCleanupOverviewShowsModesAndRetainedGuidance(t *testing.T) {
 	}
 	d := &codexCleanupDialogState{
 		Audit: audits[service.CodexCleanupOrphaned], Overview: service.CodexCleanupOverview{Audits: audits},
-		Chosen: map[string]bool{audits[service.CodexCleanupOrphaned].Groups[0].WorktreePath: true},
-		Focus:  cleanupFocusMissing,
+		Chosen:      map[string]bool{audits[service.CodexCleanupOrphaned].Groups[0].WorktreePath: true},
+		Focus:       cleanupFocusCategory,
+		Customizing: true,
+		Dropdown:    true,
+		OptionIndex: 3,
 	}
 	_, cmd := (Model{codexCleanup: d}).updateCodexCleanupMode(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd != nil || d.Category != service.CodexCleanupMissing || len(d.Chosen) != 0 || d.Confirming {
@@ -673,6 +677,92 @@ func TestCodexCleanupOverviewShowsModesAndRetainedGuidance(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+func TestCodexCleanupLandingReviewsAllEligibleBeforeDeleting(t *testing.T) {
+	now := time.Now()
+	first, second := codexCleanupTestGroup(now), codexCleanupTestGroup(now)
+	first.Category = service.CodexCleanupOrphaned
+	second.Category = service.CodexCleanupMissing
+	second.WorktreePath = "/tmp/missing-other"
+	second.RecoverableBytes = 3 << 30
+	overview := service.CodexCleanupOverview{Audits: map[service.CodexCleanupCategory]service.CodexCleanupAudit{
+		first.Category:  {Groups: []service.CodexCleanupWorktreeGroup{first}, Storage: service.CodexCleanupStorage{TotalBytes: 53 << 30}},
+		second.Category: {Groups: []service.CodexCleanupWorktreeGroup{second}, Storage: service.CodexCleanupStorage{TotalBytes: 53 << 30}},
+	}}
+	m := Model{codexCleanup: &codexCleanupDialogState{Loading: true, Category: codexCleanupAllEligible}}
+	updated, _ := m.applyCodexCleanupAudit(codexCleanupAuditMsg{audit: codexCleanupAuditForCategory(overview, codexCleanupAllEligible), overview: overview})
+	m = updated.(Model)
+	d := m.codexCleanup
+	landing := ansi.Strip(renderCodexCleanupContent(d, 68, 22, 0, now))
+	for _, want := range []string{"3.0 GiB ready to reclaim", "Review 3.0 GiB", "6 sessions across 2 folders", "Customize"} {
+		if !strings.Contains(landing, want) {
+			t.Fatalf("missing %q on landing:\n%s", want, landing)
+		}
+	}
+	for _, hidden := range []string{"PROJECT / FOLDER", "Inactive for", "select all", "demo--old-cleanup"} {
+		if strings.Contains(landing, hidden) {
+			t.Fatalf("unexpected %q on landing:\n%s", hidden, landing)
+		}
+	}
+	if d.Focus != cleanupFocusReview || len(d.Chosen) != 0 || d.Deleting {
+		t.Fatal("landing must focus a review without starting deletion")
+	}
+	updated, cmd := m.updateCodexCleanupMode(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if cmd != nil || !d.Confirming || d.ReviewDelete || d.Deleting {
+		t.Fatal("opening the review must default to Back")
+	}
+	review := ansi.Strip(renderCodexCleanupConfirmation(d, 68))
+	if !strings.Contains(review, "Delete 6 sessions permanently") || strings.Contains(review, "PROJECT / FOLDER") {
+		t.Fatalf("unexpected combined review:\n%s", review)
+	}
+	updated, cmd = m.updateCodexCleanupMode(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if cmd != nil || d.Confirming || d.Deleting {
+		t.Fatal("Back must return to the landing")
+	}
+	updated, _ = m.updateCodexCleanupMode(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	updated, _ = m.updateCodexCleanupMode(tea.KeyMsg{Type: tea.KeyTab})
+	m = updated.(Model)
+	_, cmd = m.updateCodexCleanupMode(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil || !d.Deleting || d.Batch == nil || len(d.Queue) != 2 ||
+		d.Queue[0].WorktreePath != second.WorktreePath || d.Queue[0].Category != second.Category ||
+		d.Queue[1].WorktreePath != first.WorktreePath || d.Queue[1].Category != first.Category {
+		t.Fatalf("combined cleanup did not queue both categories largest first: %+v", d.Queue)
+	}
+	d.Cancel()
+}
+
+func TestCodexCleanupBatchRetainsVerifiedBytesAndReportsUnstartedFolders(t *testing.T) {
+	batch := &codexCleanupBatch{}
+	group := codexCleanupTestGroup(time.Now())
+	group.RecoverableBytes = 3 << 30
+	d := &codexCleanupDialogState{Batch: batch, Queue: []service.CodexCleanupWorktreeGroup{group, group, group}, Deleting: true}
+	m := Model{codexCleanup: d}
+	updated, cmd := m.applyCodexCleanupDelete(codexCleanupDeleteMsg{batch: batch, group: group,
+		result: service.DeleteCodexCleanupWorktreeResult{VerifiedReclaimedBytes: 3 << 30, DeletedRootThreads: 1, Verified: true}})
+	m = updated.(Model)
+	if cmd == nil || !d.Deleting || d.QueueIndex != 1 {
+		t.Fatal("a receipt must advance the running batch")
+	}
+	updated, cmd = m.applyCodexCleanupDelete(codexCleanupDeleteMsg{batch: batch, group: group, err: fmt.Errorf("group became active")})
+	m = updated.(Model)
+	if cmd == nil || !d.Deleting || d.QueueIndex != 2 {
+		t.Fatal("an incomplete group must not stop the batch")
+	}
+	free := uint64(45 << 30)
+	_, cmd = m.applyCodexCleanupDelete(codexCleanupDeleteMsg{batch: batch, done: true, err: context.Canceled, diskFreeAfter: &free})
+	if cmd != nil || !d.Finished || !d.Aborted || d.Deleting {
+		t.Fatal("batch termination must leave the verified report visible")
+	}
+	report := ansi.Strip(renderCodexCleanupResults(d, 68, 22))
+	for _, want := range []string{"3.0 GiB verified reclaimed", "9.0 GiB reviewed", "45.0 GiB free on disk", "1 incomplete", "1 unstarted", "Cleanup stopped"} {
+		if !strings.Contains(report, want) {
+			t.Fatalf("missing %q in batch report:\n%s", want, report)
 		}
 	}
 }

@@ -49,10 +49,12 @@ func (c CodexCleanupCategory) Label() string {
 
 type CodexCleanupAuditOptions struct {
 	Category            CodexCleanupCategory
-	InactiveDays        int // Zero uses the safe seven-day default.
+	InactiveDays        int  // Zero uses the safe seven-day default.
+	IncludeNewest       bool // Include old newest sessions in an explicitly reviewed stale cleanup.
 	Now                 time.Time
 	LoadedThreadIDs     []string
 	removedWorktreePath string
+	worktreePath        string // Restrict rollout inspection during confirmed batch revalidation.
 }
 
 type CodexCleanupExclusions struct {
@@ -72,6 +74,7 @@ func (e CodexCleanupExclusions) Total() int {
 type CodexCleanupAudit struct {
 	Category            CodexCleanupCategory
 	InactiveDays        int
+	IncludeNewest       bool
 	AuditedAt           time.Time
 	RecentCutoff        time.Time
 	WorktreeGraceCutoff time.Time
@@ -99,14 +102,18 @@ type CodexCleanupRetainedGroup struct {
 // Logical file sizes, matching the recoverable rollout estimate. Symlinks are
 // not followed; concurrent changes or unreadable entries make this a partial snapshot.
 type CodexCleanupStorage struct {
-	TotalBytes   int64
-	SessionBytes int64
-	Partial      bool
-	files        map[string]int64
+	TotalBytes        int64
+	SessionBytes      int64
+	Partial           bool
+	files             map[string]int64
+	sessionModifiedAt map[string]time.Time
 }
 
 func inspectCodexCleanupStorage(ctx context.Context, home string) CodexCleanupStorage {
-	storage := CodexCleanupStorage{files: make(map[string]int64)}
+	storage := CodexCleanupStorage{
+		files:             make(map[string]int64),
+		sessionModifiedAt: make(map[string]time.Time),
+	}
 	err := filepath.WalkDir(home, func(path string, entry fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -130,6 +137,7 @@ func inspectCodexCleanupStorage(ctx context.Context, home string) CodexCleanupSt
 			top := strings.SplitN(rel, string(filepath.Separator), 2)[0]
 			if top == "sessions" || top == "archived_sessions" {
 				storage.SessionBytes += info.Size()
+				storage.sessionModifiedAt[filepath.Clean(path)] = info.ModTime()
 			}
 		}
 		return nil
@@ -149,6 +157,7 @@ type CodexCleanupWorktreeGroup struct {
 	Provider         codexapp.Provider
 	Category         CodexCleanupCategory
 	InactiveDays     int
+	IncludeNewest    bool
 	TotalThreadCount int
 	WorktreePath     string
 	WorktreeName     string
@@ -192,6 +201,7 @@ type CodexCleanupRolloutFile struct {
 type DeleteCodexCleanupWorktreeRequest struct {
 	Category        CodexCleanupCategory
 	InactiveDays    int
+	IncludeNewest   bool
 	WorktreePath    string
 	RootProjectPath string
 	RootThreadIDs   []string
@@ -233,13 +243,14 @@ type codexCleanupThreadNode struct {
 	file       CodexCleanupRolloutFile
 	lineageErr error
 	safetyErr  error
+	detached   bool
 }
 
 func (s *Service) AuditCodexSessionStorage(ctx context.Context, options CodexCleanupAuditOptions) (CodexCleanupAudit, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	input, err := s.readCodexCleanupInventory(ctx, options.Category == CodexCleanupMissing, options.Category != codexCleanupConfirmedRemoval)
+	input, err := s.readCodexCleanupInventory(ctx, options.Category == CodexCleanupMissing || options.IncludeNewest, options.Category != codexCleanupConfirmedRemoval)
 	if err != nil {
 		return CodexCleanupAudit{}, err
 	}
@@ -248,10 +259,14 @@ func (s *Service) AuditCodexSessionStorage(ctx context.Context, options CodexCle
 		audit.Retained = buildCodexCleanupRetained(audit, input.threads, input.records, input.home)
 	}
 	audit.Storage.files = nil
+	audit.Storage.sessionModifiedAt = nil
 	return audit, err
 }
 
 func auditCodexCleanupInventory(ctx context.Context, options CodexCleanupAuditOptions, input codexCleanupInventory, explain bool) (CodexCleanupAudit, error) {
+	if options.IncludeNewest && options.Category != CodexCleanupStale {
+		return CodexCleanupAudit{}, fmt.Errorf("including the newest session requires a stale session review")
+	}
 	days := options.InactiveDays
 	switch options.Category {
 	case CodexCleanupOrphaned:
@@ -284,7 +299,7 @@ func auditCodexCleanupInventory(ctx context.Context, options CodexCleanupAuditOp
 		now = time.Now()
 	}
 	audit := CodexCleanupAudit{
-		Category: options.Category, InactiveDays: days, AuditedAt: now,
+		Category: options.Category, InactiveDays: days, IncludeNewest: options.IncludeNewest, AuditedAt: now,
 		RecentCutoff:        now.Add(-recentWindow),
 		WorktreeGraceCutoff: now.Add(-CodexCleanupDeletedWorktreeGrace),
 		Storage:             input.storage, ScannedThreads: len(input.threads),
@@ -304,12 +319,6 @@ func auditCodexCleanupInventory(ctx context.Context, options CodexCleanupAuditOp
 	orphaned := options.Category == CodexCleanupOrphaned || confirmedRemoval
 	threadCounts := make(map[string]int)
 	rolloutCounts := make(map[string]int, len(threads))
-	lineagePaths := make(map[string]bool)
-	for path := range recordsByPath {
-		if !confirmedRemoval || path == options.removedWorktreePath {
-			lineagePaths[path] = true
-		}
-	}
 
 	candidateThreads := make([]codexstate.Thread, 0)
 	candidateIDs := make(map[string]bool)
@@ -317,6 +326,21 @@ func auditCodexCleanupInventory(ctx context.Context, options CodexCleanupAuditOp
 	relevantIDs := make(map[string]bool)
 	descendantEvidenceByID := make(map[string]bool)
 	folderPolicy := make(map[string]string)
+	folderReason := func(cwd string) string {
+		if confirmedRemoval && cwd != options.removedWorktreePath {
+			return inOrphanedCategory
+		}
+		if reason, checked := folderPolicy[cwd]; checked {
+			return reason
+		}
+		reason := cleanupFolderExclusion(options.Category, cwd, input)
+		folderPolicy[cwd] = reason
+		return reason
+	}
+	lineagePath := func(cwd string) bool {
+		_, recorded := recordsByPath[cwd]
+		return (recorded && (!confirmedRemoval || cwd == options.removedWorktreePath)) || folderReason(cwd) == ""
+	}
 	for _, thread := range threads {
 		if err := ctx.Err(); err != nil {
 			return audit, err
@@ -326,22 +350,15 @@ func auditCodexCleanupInventory(ctx context.Context, options CodexCleanupAuditOp
 		cwd := normalizeCleanupPath(thread.CWD)
 		threadCounts[cwd]++
 		rolloutCounts[thread.RolloutPath]++
-		reason, checked := folderPolicy[cwd]
-		if !checked {
-			if confirmedRemoval && cwd != options.removedWorktreePath {
-				reason = inOrphanedCategory
-			} else {
-				reason = cleanupFolderExclusion(options.Category, cwd, input)
+		if options.worktreePath == "" || cwd == options.worktreePath {
+			reason := folderReason(cwd)
+			if reason == "" {
+				candidateThreads = append(candidateThreads, thread)
+				candidateIDs[threadID] = true
+				relevantIDs[threadID] = true
+			} else if explain && !isOtherCleanupCategory(reason) {
+				audit.retainedReasons[thread.ID] = reason
 			}
-			folderPolicy[cwd] = reason
-		}
-		if reason == "" {
-			lineagePaths[cwd] = true
-			candidateThreads = append(candidateThreads, thread)
-			candidateIDs[threadID] = true
-			relevantIDs[threadID] = true
-		} else if explain && !isOtherCleanupCategory(reason) {
-			audit.retainedReasons[thread.ID] = reason
 		}
 		sourceParent := codexstate.ThreadSourceParentID(thread.Source)
 		if sourceParent != "" && sourceParent != input.spawnParents[threadID] {
@@ -357,6 +374,7 @@ func auditCodexCleanupInventory(ctx context.Context, options CodexCleanupAuditOp
 	}
 
 	nodes := make(map[string]*codexCleanupThreadNode, len(relevantIDs))
+	independentMissingRollouts := make(map[string]bool)
 	unknownByCWD := make(map[string]bool)
 	missingByID := make(map[string]bool, len(candidateThreads))
 	type pathInspection struct {
@@ -406,7 +424,17 @@ func auditCodexCleanupInventory(ctx context.Context, options CodexCleanupAuditOp
 		if fileErr != nil {
 			node.safetyErr = firstNonNil(node.safetyErr, fileErr)
 			node.lineageErr = fileErr
-			unknownByCWD[cwd] = true
+			// An absent rollout for an old, independently indexed session has
+			// no bytes to reclaim. When the native spawn graph also confirms
+			// there is no incoming edge, its siblings can be checked separately.
+			direct := thread.Source == "cli" || thread.Source == "vscode" || thread.Source == "exec"
+			if errors.Is(fileErr, os.ErrNotExist) && input.spawnParents != nil && direct &&
+				thread.AgentRoleKnown && !descendantEvidenceByID[threadID] &&
+				!thread.LastActivity.IsZero() && !thread.LastActivity.After(audit.RecentCutoff) {
+				independentMissingRollouts[threadID] = true
+			} else {
+				unknownByCWD[cwd] = true
+			}
 		} else {
 			node.file = file
 			if rolloutCounts[file.Path] > 1 {
@@ -421,7 +449,7 @@ func auditCodexCleanupInventory(ctx context.Context, options CodexCleanupAuditOp
 			}
 		}
 		if node.lineageErr != nil && descendantEvidenceByID[threadID] {
-			candidatePath, lineageComplete := indexedCleanupCandidatePath(threadID, threadsByID, input.spawnParents, lineagePaths, make(map[string]bool))
+			candidatePath, lineageComplete := indexedCleanupCandidatePath(threadID, threadsByID, input.spawnParents, lineagePath, make(map[string]bool))
 			if candidatePath != "" {
 				unknownByCWD[candidatePath] = true
 			} else if !lineageComplete {
@@ -432,12 +460,19 @@ func auditCodexCleanupInventory(ctx context.Context, options CodexCleanupAuditOp
 	}
 
 	for threadID, node := range nodes {
+		if independentMissingRollouts[threadID] {
+			continue
+		}
+		if isDetachedCleanupDescendant(node, threadsByID, input.spawnParents) {
+			node.detached = true
+			continue
+		}
 		rootID, resolveErr := resolveCleanupRootID(threadID, nodes, candidateIDs, make(map[string]bool))
 		if resolveErr != nil {
 			node.lineageErr = firstNonNil(node.lineageErr, resolveErr)
 			unknownByCWD[normalizeCleanupPath(node.thread.CWD)] = true
 			if descendantEvidenceByID[threadID] {
-				candidatePath, lineageComplete := indexedCleanupCandidatePath(threadID, threadsByID, input.spawnParents, lineagePaths, make(map[string]bool))
+				candidatePath, lineageComplete := indexedCleanupCandidatePath(threadID, threadsByID, input.spawnParents, lineagePath, make(map[string]bool))
 				if candidatePath != "" {
 					unknownByCWD[candidatePath] = true
 				} else if !lineageComplete {
@@ -448,7 +483,7 @@ func auditCodexCleanupInventory(ctx context.Context, options CodexCleanupAuditOp
 		}
 		node.rootID = rootID
 		if descendantEvidenceByID[threadID] {
-			candidatePath, _ := indexedCleanupCandidatePath(threadID, threadsByID, input.spawnParents, lineagePaths, make(map[string]bool))
+			candidatePath, _ := indexedCleanupCandidatePath(threadID, threadsByID, input.spawnParents, lineagePath, make(map[string]bool))
 			if candidatePath != "" {
 				root := nodes[rootID]
 				if root == nil || normalizeCleanupPath(root.thread.CWD) != candidatePath {
@@ -501,14 +536,26 @@ func auditCodexCleanupInventory(ctx context.Context, options CodexCleanupAuditOp
 			continue
 		}
 		if stale && newestRoots[normalizeCleanupPath(thread.CWD)].ID == threadID {
-			audit.Excluded.Newest++
-			retain(threadID, retainedNewest)
-			continue
+			if !options.IncludeNewest {
+				audit.Excluded.Newest++
+				retain(threadID, retainedNewest)
+				continue
+			}
+			if input.protected[normalizeCleanupPath(thread.CWD)] {
+				audit.Excluded.Uncertain++
+				retain(threadID, retainedProject)
+				continue
+			}
 		}
 		node := nodes[threadID]
 		if node == nil || node.lineageErr != nil || node.safetyErr != nil {
 			audit.Excluded.Uncertain++
 			retain(threadID, retainedUncertain)
+			continue
+		}
+		if node.detached {
+			audit.Excluded.Uncertain++
+			retain(threadID, retainedDetached)
 			continue
 		}
 		if !node.lineage.IsRoot || node.rootID != threadID {
@@ -547,7 +594,7 @@ func auditCodexCleanupInventory(ctx context.Context, options CodexCleanupAuditOp
 		}
 		if orphaned && !cleanupRootProjectCertain(record.RootPath, cwd) {
 			audit.Excluded.Uncertain++
-			retain(threadID, retainedUncertain)
+			retain(threadID, retainedRepository)
 			continue
 		}
 		// Current Codex indexes can leave has_user_event at zero even when the
@@ -600,6 +647,7 @@ func auditCodexCleanupInventory(ctx context.Context, options CodexCleanupAuditOp
 			group = &CodexCleanupWorktreeGroup{
 				Category:         options.Category,
 				InactiveDays:     days,
+				IncludeNewest:    options.IncludeNewest,
 				TotalThreadCount: threadCounts[cwd],
 				WorktreePath:     cwd,
 				WorktreeName:     firstNonEmptyTrimmed(record.Name, filepath.Base(cwd)),
@@ -612,6 +660,9 @@ func auditCodexCleanupInventory(ctx context.Context, options CodexCleanupAuditOp
 			if stale {
 				group.RootProjectPath = cwd
 				group.Reason = fmt.Sprintf("Inactive for at least %d days; newest root session and protected trees are kept", days)
+				if options.IncludeNewest {
+					group.Reason = fmt.Sprintf("Inactive for at least %d days; eligible newest sessions included", days)
+				}
 				group.MissingSince = time.Time{}
 			} else if unrecorded {
 				group.RootProjectPath = cwd
@@ -855,13 +906,31 @@ func resolveCleanupRootID(threadID string, nodes map[string]*codexCleanupThreadN
 	return resolveCleanupRootID(parentID, nodes, candidateIDs, visiting)
 }
 
-func indexedCleanupCandidatePath(threadID string, threads map[string]codexstate.Thread, nativeParents map[string]string, paths map[string]bool, visiting map[string]bool) (string, bool) {
+// Retain a child whose rollout and index independently identify the same
+// absent parent. When the native graph has no way to reach that parent, the
+// missing lineage does not invalidate the other roots in the working folder.
+func isDetachedCleanupDescendant(node *codexCleanupThreadNode, threads map[string]codexstate.Thread, nativeParents map[string]string) bool {
+	if nativeParents == nil || node.lineageErr != nil || !node.lineage.Known || node.lineage.RootID != "" {
+		return false
+	}
+	parentID := node.lineage.ParentID
+	if parentID == "" || codexstate.ThreadSourceParentID(node.thread.Source) != parentID {
+		return false
+	}
+	if nativeParent := nativeParents[node.thread.ID]; nativeParent != "" && nativeParent != parentID {
+		return false
+	}
+	_, present := threads[parentID]
+	return !present && nativeParents[parentID] == ""
+}
+
+func indexedCleanupCandidatePath(threadID string, threads map[string]codexstate.Thread, nativeParents map[string]string, isCandidatePath func(string) bool, visiting map[string]bool) (string, bool) {
 	threadID = strings.TrimSpace(threadID)
 	if threadID == "" || visiting[threadID] {
 		return "", false
 	}
 	thread, exists := threads[threadID]
-	if cwd := normalizeCleanupPath(thread.CWD); paths[cwd] {
+	if cwd := normalizeCleanupPath(thread.CWD); cwd != "" && isCandidatePath(cwd) {
 		return cwd, true
 	}
 	sourceParent := codexstate.ThreadSourceParentID(thread.Source)
@@ -878,7 +947,7 @@ func indexedCleanupCandidatePath(threadID string, threads map[string]codexstate.
 	}
 	visiting[threadID] = true
 	defer delete(visiting, threadID)
-	return indexedCleanupCandidatePath(parentID, threads, nativeParents, paths, visiting)
+	return indexedCleanupCandidatePath(parentID, threads, nativeParents, isCandidatePath, visiting)
 }
 
 func cleanupTreeCoversIndexedDescendants(root string, members []string, children map[string][]string) bool {
@@ -907,55 +976,8 @@ func cleanupTreeCoversIndexedDescendants(root string, members []string, children
 }
 
 func inspectCleanupRolloutFile(codexHome, threadID, rolloutPath string) (CodexCleanupRolloutFile, error) {
-	codexHome = normalizeCleanupPath(codexstate.ResolveHomeRoot(codexHome))
-	rolloutPath = normalizeCleanupPath(codexstate.NormalizeRolloutPath(codexHome, rolloutPath))
-	if codexHome == "" || rolloutPath == "" || !filepath.IsAbs(rolloutPath) {
-		return CodexCleanupRolloutFile{}, fmt.Errorf("thread rollout path is unavailable")
-	}
-	allowed := false
-	for _, directory := range []string{"sessions", "archived_sessions"} {
-		base := filepath.Join(codexHome, directory)
-		relative, err := filepath.Rel(base, rolloutPath)
-		if err == nil && relative != "." && relative != "" && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative) {
-			allowed = true
-			break
-		}
-	}
-	if !allowed {
-		return CodexCleanupRolloutFile{}, fmt.Errorf("thread rollout is outside Codex session storage")
-	}
-	info, err := os.Lstat(rolloutPath)
-	if err != nil {
-		return CodexCleanupRolloutFile{}, fmt.Errorf("inspect thread rollout: %w", err)
-	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		return CodexCleanupRolloutFile{}, fmt.Errorf("thread rollout is not a regular file")
-	}
-	resolvedRollout, err := filepath.EvalSymlinks(rolloutPath)
-	if err != nil {
-		return CodexCleanupRolloutFile{}, fmt.Errorf("resolve thread rollout path: %w", err)
-	}
-	resolvedAllowed := false
-	for _, directory := range []string{"sessions", "archived_sessions"} {
-		base, baseErr := filepath.EvalSymlinks(filepath.Join(codexHome, directory))
-		if baseErr != nil {
-			continue
-		}
-		relative, relErr := filepath.Rel(base, resolvedRollout)
-		if relErr == nil && relative != "." && relative != "" && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative) {
-			resolvedAllowed = true
-			break
-		}
-	}
-	if !resolvedAllowed {
-		return CodexCleanupRolloutFile{}, fmt.Errorf("resolved thread rollout is outside Codex session storage")
-	}
-	return CodexCleanupRolloutFile{
-		ThreadID: strings.TrimSpace(threadID),
-		Path:     rolloutPath,
-		Size:     info.Size(),
-		ModTime:  info.ModTime(),
-	}, nil
+	scope := newCodexCleanupRolloutScope(codexHome, false)
+	return scope.inspect(threadID, rolloutPath)
 }
 
 func cleanupRootProjectCertain(rootPath, worktreePath string) bool {
@@ -1057,6 +1079,9 @@ func cleanupGroupRevision(group CodexCleanupWorktreeGroup) string {
 	if group.Category != CodexCleanupOrphaned {
 		writeRevisionPart(fmt.Sprintf("%d", group.InactiveDays))
 	}
+	if group.IncludeNewest {
+		writeRevisionPart("include-newest")
+	}
 	writeRevisionPart(group.RootProjectPath)
 	writeRevisionPart(group.MissingSince.UTC().Format(time.RFC3339Nano))
 	for _, thread := range group.Threads {
@@ -1086,6 +1111,18 @@ func (s *Service) DeleteCodexCleanupWorktree(ctx context.Context, request Delete
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	home := s.Config().CodexHome
+	deleter := s.codexThreadDeleter
+	if deleter == nil {
+		deleter = codexapp.DeleteThreadsWithProgress
+	}
+	return s.deleteCodexCleanupWorktree(ctx, home, request, func(ctx context.Context, ids []string, progress func(codexapp.ThreadDeleteProgress)) ([]string, error) {
+		return deleter(ctx, home, ids, progress)
+	}, false)
+}
+
+func (s *Service) deleteCodexCleanupWorktree(ctx context.Context, home string, request DeleteCodexCleanupWorktreeRequest, deleteThreads codexCleanupThreadDeleteFunc, batch bool) (DeleteCodexCleanupWorktreeResult, error) {
+	result := DeleteCodexCleanupWorktreeResult{WorktreePath: normalizeCleanupPath(request.WorktreePath)}
 	rootProjectPath := normalizeCleanupPath(request.RootProjectPath)
 	if result.WorktreePath == "" || rootProjectPath == "" || strings.TrimSpace(request.Revision) == "" {
 		return result, fmt.Errorf("cleanup preview identity is required")
@@ -1095,7 +1132,6 @@ func (s *Service) DeleteCodexCleanupWorktree(ctx context.Context, request Delete
 	if len(requestedIDs) == 0 {
 		return result, fmt.Errorf("explicit Codex thread selection is required")
 	}
-	home := s.Config().CodexHome
 	unlockCleanup, err := s.codexCleanupDeleteLocks.LockContext(ctx, canonicalRepositoryPath(home))
 	if err != nil {
 		return result, fmt.Errorf("wait for another Codex session cleanup: %w", err)
@@ -1126,14 +1162,35 @@ func (s *Service) DeleteCodexCleanupWorktree(ctx context.Context, request Delete
 
 	progress.Phase = "Rechecking cleanup safety"
 	publish()
-	options := CodexCleanupAuditOptions{LoadedThreadIDs: request.LoadedThreadIDs, Category: request.Category, InactiveDays: request.InactiveDays}
+	if request.IncludeNewest && request.automaticMaxBytes > 0 {
+		return result, fmt.Errorf("automatic retention keeps the newest session per folder")
+	}
+	options := CodexCleanupAuditOptions{
+		LoadedThreadIDs: request.LoadedThreadIDs,
+		Category:        request.Category,
+		InactiveDays:    request.InactiveDays,
+		IncludeNewest:   request.IncludeNewest,
+	}
 	if request.Category == codexCleanupConfirmedRemoval {
 		if !request.confirmedWorktreeRemoval {
 			return result, fmt.Errorf("Codex cleanup requires a confirmed worktree removal")
 		}
 		options.removedWorktreePath = result.WorktreePath
 	}
-	audit, err := s.AuditCodexSessionStorage(ctx, options)
+	var audit CodexCleanupAudit
+	if batch {
+		input, inventoryErr := s.readCodexCleanupInventory(ctx, options.Category == CodexCleanupMissing || options.IncludeNewest, false)
+		if inventoryErr != nil {
+			return result, &codexCleanupBatchUnavailable{fmt.Errorf("read Codex cleanup index: %w", inventoryErr)}
+		}
+		if input.home != home {
+			return result, &codexCleanupBatchUnavailable{fmt.Errorf("Codex home changed during cleanup")}
+		}
+		options.worktreePath = result.WorktreePath
+		audit, err = auditCodexCleanupInventory(ctx, options, input, false)
+	} else {
+		audit, err = s.AuditCodexSessionStorage(ctx, options)
+	}
 	if err != nil {
 		return result, fmt.Errorf("repeat Codex cleanup safety audit: %w", err)
 	}
@@ -1185,18 +1242,24 @@ func (s *Service) DeleteCodexCleanupWorktree(ctx context.Context, request Delete
 		return result, err
 	}
 
-	deleter := s.codexThreadDeleter
-	if deleter == nil {
-		deleter = codexapp.DeleteThreadsWithProgress
-	}
 	progress.Phase = "Starting Codex cleanup workers"
 	publish()
 	threadsByID := make(map[string]CodexCleanupThread, len(group.Threads))
 	for _, thread := range group.Threads {
 		threadsByID[thread.ID] = thread
 	}
-	deletedIDs, deleteErr := deleter(ctx, s.Config().CodexHome, currentIDs, func(update codexapp.ThreadDeleteProgress) {
+	if batch {
+		sort.SliceStable(currentIDs, func(i, j int) bool {
+			return threadsByID[currentIDs[i]].RecoverableBytes > threadsByID[currentIDs[j]].RecoverableBytes
+		})
+	}
+	deletedIDs, deleteErr := deleteThreads(ctx, currentIDs, func(update codexapp.ThreadDeleteProgress) {
 		progress.Phase = "Deleting sessions"
+		if update.Rejected {
+			progress.ActiveRoots = max(0, progress.ActiveRoots-1)
+			publish()
+			return
+		}
 		if !update.Completed {
 			progress.ActiveRoots++
 			publish()
@@ -1209,7 +1272,7 @@ func (s *Service) DeleteCodexCleanupWorktree(ctx context.Context, request Delete
 		thread := threadsByID[update.ThreadID]
 		// Check just this tree, avoiding a full-home inventory per response.
 		verifyCtx, cancel := context.WithTimeout(ctx, codexCleanupVerificationTimeout)
-		partial, _ := verifyCodexCleanupGroup(verifyCtx, s.Config().CodexHome, CodexCleanupWorktreeGroup{Threads: []CodexCleanupThread{thread}, RecoverableBytes: thread.RecoverableBytes})
+		partial, _ := verifyCodexCleanupGroup(verifyCtx, home, CodexCleanupWorktreeGroup{Threads: []CodexCleanupThread{thread}, RecoverableBytes: thread.RecoverableBytes})
 		cancel()
 		progress.VerifiedReclaimedBytes += partial.VerifiedReclaimedBytes
 		progress.Phase = "Deleting sessions"
@@ -1227,7 +1290,7 @@ func (s *Service) DeleteCodexCleanupWorktree(ctx context.Context, request Delete
 	progress.Phase = "Verifying final storage"
 	progress.ActiveRoots = 0
 	publish()
-	verifiedResult, verificationErr := verifyCodexCleanupGroup(verificationCtx, s.Config().CodexHome, group)
+	verifiedResult, verificationErr := verifyCodexCleanupGroup(verificationCtx, home, group)
 	verifiedResult.WorktreePath = result.WorktreePath
 	verifiedResult.DeletedThreadIDs = result.DeletedThreadIDs
 	progress.VerifiedReclaimedBytes = verifiedResult.VerifiedReclaimedBytes

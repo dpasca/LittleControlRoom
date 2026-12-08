@@ -22,9 +22,14 @@ const (
 	retainedProject         = "Archived project or project with open work"
 	retainedExternal        = "External volume"
 	retainedUnresolvedIndex = "Unresolved parent links in the Codex index"
+	retainedDetached        = "Spawned session has no saved parent"
 	retainedUncertain       = "Unverified session tree or ownership"
 	retainedFolderChanged   = "Folder changed or could not be verified"
+	retainedMissingParent   = "Missing folder has no verified parent"
+	retainedRepository      = "Recorded repository root is unavailable"
 	retainedUnattributed    = "No unique Codex index entry"
+	retainedDatabases       = "Codex state and history databases"
+	retainedImages          = "Codex generated images"
 	retainedOther           = "Files outside LCR session cleanup"
 
 	inStaleCategory    = "existing"
@@ -33,12 +38,16 @@ const (
 )
 
 type CodexCleanupOverview struct {
-	Audits   map[CodexCleanupCategory]CodexCleanupAudit
-	Retained []CodexCleanupRetainedGroup
+	Audits                      map[CodexCleanupCategory]CodexCleanupAudit
+	Retained                    []CodexCleanupRetainedGroup
+	InactiveSessionBytes7Days   int64
+	InactiveSessionBytes30Days  int64
+	UnknownSessionActivityBytes int64
 }
 
 type codexCleanupInventory struct {
 	home         string
+	rolloutScope codexCleanupRolloutScope
 	storage      CodexCleanupStorage
 	threads      []codexstate.Thread
 	spawnParents map[string]string
@@ -58,7 +67,7 @@ func (input codexCleanupInventory) inspectThread(thread codexstate.Thread) codex
 	if inspection, exists := input.inspected[thread.ID]; exists {
 		return inspection
 	}
-	file, err := inspectCleanupRolloutFile(input.home, thread.ID, thread.RolloutPath)
+	file, err := input.rolloutScope.inspect(thread.ID, thread.RolloutPath)
 	inspection := codexCleanupInspection{file: file, fileErr: err}
 	if err == nil {
 		inspection.lineage, inspection.lineageErr = codexstate.ReadThreadLineage(file.Path, thread.ID)
@@ -69,7 +78,7 @@ func (input codexCleanupInventory) inspectThread(thread codexstate.Thread) codex
 	return inspection
 }
 
-func (s *Service) readCodexCleanupInventory(ctx context.Context, includeMissing, measureStorage bool) (codexCleanupInventory, error) {
+func (s *Service) readCodexCleanupInventory(ctx context.Context, includeProtectedPaths, measureStorage bool) (codexCleanupInventory, error) {
 	input := codexCleanupInventory{}
 	if s == nil || s.store == nil {
 		return input, fmt.Errorf("service unavailable")
@@ -84,7 +93,7 @@ func (s *Service) readCodexCleanupInventory(ctx context.Context, includeMissing,
 			input.records[path] = record
 		}
 	}
-	if includeMissing {
+	if includeProtectedPaths {
 		protected, err := s.store.ListSessionCleanupProtectedPaths(ctx)
 		if err != nil {
 			return input, fmt.Errorf("load protected LCR projects: %w", err)
@@ -95,6 +104,7 @@ func (s *Service) readCodexCleanupInventory(ctx context.Context, includeMissing,
 		}
 	}
 	input.home = codexstate.ResolveHomeRoot(s.Config().CodexHome)
+	input.rolloutScope = newCodexCleanupRolloutScope(input.home, true)
 	if measureStorage {
 		input.storage = inspectCodexCleanupStorage(ctx, input.home)
 	}
@@ -126,26 +136,88 @@ func (s *Service) AuditCodexCleanupOverview(ctx context.Context, options CodexCl
 	}
 	result := CodexCleanupOverview{Audits: make(map[CodexCleanupCategory]CodexCleanupAudit)}
 	combined := CodexCleanupAudit{Storage: input.storage, retainedReasons: make(map[string]string)}
-	for _, category := range []CodexCleanupCategory{CodexCleanupOrphaned, CodexCleanupStale, CodexCleanupMissing} {
+	categories := [...]CodexCleanupCategory{CodexCleanupOrphaned, CodexCleanupStale, CodexCleanupMissing}
+	countsByPath := make(map[string]int)
+	for _, category := range categories {
 		settings := options
 		settings.Category = category
 		if category != CodexCleanupStale {
 			settings.InactiveDays = 0
+			settings.IncludeNewest = false
 		}
 		audit, err := auditCodexCleanupInventory(ctx, settings, input, true)
 		if err != nil {
 			return CodexCleanupOverview{}, err
 		}
-		combined.Groups = append(combined.Groups, audit.Groups...)
+		for _, group := range audit.Groups {
+			countsByPath[group.WorktreePath]++
+		}
 		for id, reason := range audit.retainedReasons {
 			combined.retainedReasons[id] = reason
 		}
 		audit.retainedReasons = nil
 		audit.Storage.files = nil
+		audit.Storage.sessionModifiedAt = nil
 		result.Audits[category] = audit
 	}
+	for _, category := range categories {
+		audit := result.Audits[category]
+		kept := audit.Groups[:0]
+		for _, group := range audit.Groups {
+			if countsByPath[group.WorktreePath] == 1 {
+				kept = append(kept, group)
+				continue
+			}
+			// The worktree changed state between mode audits. Hold its
+			// sessions and count the files once in the retained breakdown.
+			audit.EligibleRootThreads -= group.RootThreadCount
+			audit.EligibleDescendants -= group.DescendantCount
+			audit.RecoverableBytes -= group.RecoverableBytes
+			audit.Excluded.Uncertain += group.RootThreadCount
+			for _, thread := range group.Threads {
+				for _, file := range thread.RolloutFiles {
+					combined.retainedReasons[file.ThreadID] = retainedFolderChanged
+				}
+			}
+		}
+		clear(audit.Groups[len(kept):])
+		audit.Groups = kept
+		result.Audits[category] = audit
+		combined.Groups = append(combined.Groups, kept...)
+	}
 	result.Retained = buildCodexCleanupRetained(combined, input.threads, input.records, input.home)
+	result.measureSessionActivity(input, options.Now)
 	return result, ctx.Err()
+}
+
+// Activity totals describe the time evidence for inventoried session bytes.
+// Eligibility is decided separately for the complete session tree.
+func (result *CodexCleanupOverview) measureSessionActivity(input codexCleanupInventory, now time.Time) {
+	activityByRollout := make(map[string]time.Time, len(input.threads))
+	for _, thread := range input.threads {
+		path := filepath.Clean(thread.RolloutPath)
+		activity := thread.LastActivity
+		if _, duplicate := activityByRollout[path]; duplicate {
+			activity = time.Time{}
+		}
+		activityByRollout[path] = activity
+	}
+	weekCutoff := now.Add(-7 * 24 * time.Hour)
+	monthCutoff := now.Add(-30 * 24 * time.Hour)
+	for path, modifiedAt := range input.storage.sessionModifiedAt {
+		bytes := input.storage.files[path]
+		indexedAt := activityByRollout[path]
+		if modifiedAt.IsZero() || indexedAt.IsZero() || modifiedAt.After(now) || indexedAt.After(now) {
+			result.UnknownSessionActivityBytes += bytes
+			continue
+		}
+		if !modifiedAt.After(weekCutoff) && !indexedAt.After(weekCutoff) {
+			result.InactiveSessionBytes7Days += bytes
+		}
+		if !modifiedAt.After(monthCutoff) && !indexedAt.After(monthCutoff) {
+			result.InactiveSessionBytes30Days += bytes
+		}
+	}
 }
 
 func isOtherCleanupCategory(reason string) bool {
@@ -194,7 +266,7 @@ func missingCleanupFolderExclusion(cwd, home string) string {
 	// is a deleted workspace.
 	parent, err := os.Stat(filepath.Dir(cwd))
 	if err != nil || !parent.IsDir() {
-		return retainedFolderChanged
+		return retainedMissingParent
 	}
 	if _, known := cleanupPathDevice(home); !known {
 		return retainedFolderChanged

@@ -440,6 +440,9 @@ func (m Model) updateStaleWorktreeCleanupMode(msg tea.KeyMsg) (tea.Model, tea.Cm
 	}
 	if dialog.Finished {
 		switch msg.String() {
+		case "s":
+			dialog.Backgrounded = true
+			return m.openCodexCleanup()
 		case "v":
 			return m, m.staleRecoveryActionCmd("review")
 		case "o":
@@ -510,6 +513,11 @@ func (m Model) updateStaleWorktreeCleanupMode(msg tea.KeyMsg) (tea.Model, tea.Cm
 
 	candidates := dialog.Audit.Candidates
 	switch msg.String() {
+	case "s":
+		if len(candidates) == 0 {
+			dialog.Backgrounded = true
+			return m.openCodexCleanup()
+		}
 	case "esc":
 		if dialog.Cancel != nil {
 			dialog.Cancel()
@@ -786,6 +794,7 @@ func (m Model) renderStaleWorktreeCleanupContent(dialog *staleWorktreeCleanupDia
 		lines = append(lines,
 			detailMutedStyle.Render("No worktrees are currently eligible for stale cleanup."),
 			"",
+			renderDialogAction("s", "free Codex space", commitActionKeyStyle, commitActionTextStyle),
 			renderDialogAction("r", "audit again", navigateActionKeyStyle, navigateActionTextStyle)+"   "+renderDialogAction("Esc", "close", cancelActionKeyStyle, cancelActionTextStyle),
 		)
 		return strings.Join(lines, "\n")
@@ -972,7 +981,8 @@ func renderStaleWorktreeCleanupResults(dialog *staleWorktreeCleanupDialogState, 
 	if result.Err != nil && !result.Finalize.WorktreeRemoved {
 		lines = append(lines, renderDialogAction("e", "Ask Engineer", commitActionKeyStyle, commitActionTextStyle))
 	}
-	lines = append(lines, renderDialogAction("r", "retry remaining / audit again", navigateActionKeyStyle, navigateActionTextStyle),
+	lines = append(lines, renderDialogAction("s", "free more space", commitActionKeyStyle, commitActionTextStyle)+"   "+
+		renderDialogAction("r", "retry remaining / audit again", navigateActionKeyStyle, navigateActionTextStyle),
 		renderDialogAction("d", "details", navigateActionKeyStyle, navigateActionTextStyle)+"   "+renderDialogAction("Enter/Esc", "close report", cancelActionKeyStyle, cancelActionTextStyle))
 	return strings.Join(lines, "\n")
 }

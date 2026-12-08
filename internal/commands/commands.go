@@ -216,7 +216,8 @@ var specs = []Spec{
 	{Name: "integrity", Usage: "/integrity", Summary: "Review a primary checkout that differs from its saved home branch"},
 	{Name: "codex", Usage: "/codex [prompt]", Summary: "Resume the selected project's latest Codex session, or start a new one"},
 	{Name: "session-gc", Usage: "/session-gc", Summary: "Review Codex or Claude Code session storage before permanent deletion"},
-	{Name: "codex-gc", Usage: "/codex-gc", Summary: "Review safely eligible Codex session storage before permanent deletion"},
+	{Name: "storage", Usage: "/storage", Summary: "Free disk space used by old Codex sessions"},
+	{Name: "codex-gc", Usage: "/codex-gc", Summary: "Free disk space used by old Codex sessions", Hidden: true},
 	{Name: "new-codex", Usage: "/new-codex [prompt]", Summary: "Start a fresh Codex session in the selected project"},
 	{Name: "claude", Usage: "/claude [prompt]", Summary: "Resume the selected project's latest Claude Code session, or start a new one"},
 	{Name: "claude-gc", Usage: "/claude-gc", Summary: "Review Claude Code session storage before permanent deletion"},
@@ -511,11 +512,11 @@ func Parse(input string) (Invocation, error) {
 			kind = KindClaudeGC
 		}
 		return Invocation{Kind: kind, Canonical: "/" + name}, nil
-	case "codex-gc":
+	case "storage", "codex-gc":
 		if rawArgs != "" {
-			return Invocation{}, fmt.Errorf("usage: /codex-gc")
+			return Invocation{}, fmt.Errorf("usage: /%s", name)
 		}
-		return Invocation{Kind: KindCodexGC, Canonical: "/codex-gc"}, nil
+		return Invocation{Kind: KindCodexGC, Canonical: "/" + name}, nil
 	case "repair-terminal":
 		if rawArgs != "" {
 			return Invocation{}, fmt.Errorf("usage: /repair-terminal")

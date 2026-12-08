@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"lcroom/internal/model"
+	"lcroom/internal/service"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -189,5 +190,27 @@ func TestDashboardMouseDoesNotReachPanesBehindDialogs(t *testing.T) {
 		if got.focusedPane != m.focusedPane || cmd != nil {
 			t.Fatal("click through a dialog reached the runtime pane")
 		}
+	}
+}
+
+func TestDashboardStorageOpensCleanupDirectly(t *testing.T) {
+	m := mainListInputTestModel()
+	m.svc = &service.Service{}
+	layout := m.bodyLayout()
+	if footer := ansi.Strip(m.renderFooter(layout.width)); !strings.HasSuffix(footer, "Storage ›") {
+		t.Fatalf("storage action is missing from the footer: %q", footer)
+	}
+	click := tea.MouseMsg{X: layout.width - 1, Y: layout.height + 1, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
+	updated, cmd := m.Update(click)
+	dialog := normalizeUpdateModel(updated).codexCleanup
+	if cmd == nil || dialog == nil || !dialog.Loading || dialog.Deleting {
+		t.Fatalf("click did not start a read-only storage preview: %#v", dialog)
+	}
+	dialog.AuditCancel()
+
+	m.commandMode = true
+	updated, _ = m.Update(click)
+	if normalizeUpdateModel(updated).codexCleanup != nil {
+		t.Fatal("storage click went through the command palette")
 	}
 }

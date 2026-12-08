@@ -1,6 +1,9 @@
 package tui
 
-import tea "github.com/charmbracelet/bubbletea"
+import (
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+)
 
 func (m *Model) handleDashboardMouse(msg tea.MouseMsg) tea.Cmd {
 	if m.dashboardMouseBlocked() {
@@ -28,6 +31,15 @@ func (m *Model) handleDashboardMouse(msg tea.MouseMsg) tea.Cmd {
 		return m.moveSelectionBy(3)
 	}
 	return nil
+}
+
+func (m Model) dashboardStorageClicked(msg tea.MouseMsg) bool {
+	if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft {
+		return false
+	}
+	layout := m.bodyLayout()
+	width := lipgloss.Width(m.dashboardStorageAction(layout.width))
+	return width > 0 && msg.Y == layout.height+1 && msg.X >= layout.width-width && msg.X < layout.width
 }
 
 // Dashboard hit testing must not act on panes hidden behind a dialog or a
