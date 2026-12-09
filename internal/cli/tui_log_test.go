@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestCaptureTUILogKeepsWarningsOffTerminalAndRestoresWriter(t *testing.T) {
@@ -14,6 +17,10 @@ func TestCaptureTUILogKeepsWarningsOffTerminalAndRestoresWriter(t *testing.T) {
 	previous := log.Writer()
 	log.SetOutput(&terminal)
 	t.Cleanup(func() { log.SetOutput(previous) })
+	originalStderr, err := os.Stderr.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
 	closeLog, err := captureTUILog(dir)
 	if err != nil {
@@ -22,12 +29,27 @@ func TestCaptureTUILogKeepsWarningsOffTerminalAndRestoresWriter(t *testing.T) {
 	func() {
 		defer closeLog()
 		log.Print("WARN codexapp: recover Codex rollout state")
+		if _, err := unix.Write(2, []byte("native allocator diagnostic\n")); err != nil {
+			t.Fatal(err)
+		}
+		child := exec.Command("sh", "-c", "printf 'child stderr diagnostic\\n' >&2")
+		child.Stderr = os.Stderr
+		if err := child.Run(); err != nil {
+			t.Fatal(err)
+		}
 		if terminal.Len() != 0 {
 			t.Fatalf("background warning reached terminal: %q", terminal.String())
 		}
 	}()
 	if log.Writer() != &terminal {
 		t.Fatal("original log writer was not restored")
+	}
+	restoredStderr, err := os.Stderr.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(originalStderr, restoredStderr) {
+		t.Fatal("original stderr was not restored")
 	}
 	files, err := filepath.Glob(filepath.Join(dir, "crash-dumps", "*-tui-*.log"))
 	if err != nil || len(files) != 1 {
@@ -37,8 +59,14 @@ func TestCaptureTUILogKeepsWarningsOffTerminalAndRestoresWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(contents), "WARN codexapp: recover Codex rollout state") {
-		t.Fatalf("warning missing from log: %q", contents)
+	for _, warning := range []string{
+		"WARN codexapp: recover Codex rollout state",
+		"native allocator diagnostic",
+		"child stderr diagnostic",
+	} {
+		if !strings.Contains(string(contents), warning) {
+			t.Fatalf("%q missing from log: %q", warning, contents)
+		}
 	}
 	log.Print("after TUI shutdown")
 	if !strings.Contains(terminal.String(), "after TUI shutdown") {

@@ -120,6 +120,9 @@ func (m Model) updateClaudeAuthDialog(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		cfg := m.svc.Config()
 		cmd := exec.Command(executable, "claude-auth", "setup", "--config", cfg.ConfigPath, "--db", cfg.DBPath)
+		// Bubble Tea releases the terminal for setup. Send its prompts and
+		// errors to the screen while LCR's background stderr stays captured.
+		cmd.Stderr = os.Stdout
 		dialog.Busy = true
 		return m, tea.ExecProcess(cmd, func(err error) tea.Msg { return claudeAuthSetupFinishedMsg{err: err} })
 	case "ctrl+r":

@@ -632,10 +632,9 @@ The TUI command palette opens with `/` and supports autocomplete with `Tab`.
 - `/update`: Check for a newer stable GitHub release and, after explicit confirmation, verify, install, and restart into it.
 - `/quit`: Quit the TUI.
 
-Background Go log messages during the TUI are saved to a private per-run
-`<data-dir>/crash-dumps/*-tui-*.log` file so they cannot corrupt the terminal
-display. On exit, LCR prints the diagnostic file path if any messages were
-recorded; empty files are removed.
+During a TUI run, LCR saves background Go logs and raw stderr diagnostics to a
+private per-run `<data-dir>/crash-dumps/*-tui-*.log` file. On exit, LCR prints
+the path if the file contains diagnostics and removes it if it is empty.
 
 ### Inside an embedded Codex, Claude Code, OpenCode, or LCAgent pane
 
