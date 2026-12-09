@@ -328,18 +328,26 @@ func buildCodexCleanupReview(d *codexCleanupDialogState, width, bodyH int) codex
 	groups := reviewedCodexCleanupGroups(d)
 	bytes, roots, children := codexCleanupGroupTotals(groups)
 	keep := 0
+	minimumDays, missingDays := 0, 0
+	var newestActivity time.Time
 	for _, g := range groups {
 		_, n := cleanupSessionCounts(g)
 		keep += n
+		if g.InactiveDays > 0 && (minimumDays == 0 || g.InactiveDays < minimumDays) {
+			minimumDays = g.InactiveDays
+		}
+		if g.Category == service.CodexCleanupMissing {
+			missingDays = g.InactiveDays
+		}
+		if g.LastActivity.After(newestActivity) {
+			newestActivity = g.LastActivity
+		}
 	}
 	v := codexCleanupView{}
 	v.add(commandPaletteTitleStyle.Render("Review cleanup"), "", detailDangerStyle.Render("Permanent deletion · this cannot be undone"), "")
 	policy := d.Provider.Label() + " · " + codexCleanupCategoryLabel(d.Category)
-	switch d.Category {
-	case service.CodexCleanupStale:
+	if d.Provider.Normalized() == codexapp.ProviderClaudeCode && d.Category == service.CodexCleanupStale {
 		policy += fmt.Sprintf(" · inactive for %d+ days", d.days())
-	case service.CodexCleanupMissing:
-		policy += fmt.Sprintf(" · inactive for %d+ days", service.CodexCleanupMissingDays)
 	}
 	if d.IncludeNewest && d.canChangeStalePolicy() {
 		policy += " · includes old final sessions"
@@ -350,10 +358,26 @@ func buildCodexCleanupReview(d *codexCleanupDialogState, width, bodyH int) codex
 			formatCodexCleanupBytes(bytes), roots+children, pluralSuffix(roots+children), len(groups), pluralSuffix(len(groups)))))
 		v.add(detailMutedStyle.Render(fmt.Sprintf("%s stays on disk", formatCodexCleanupBytes(d.Audit.Storage.TotalBytes-bytes))))
 	} else {
-		v.add(cleanupStrong(fmt.Sprintf("Remove %d sessions · keep %d · free up %s", roots+children, keep, formatCodexCleanupBytes(bytes))), "")
+		v.add(cleanupStrong(fmt.Sprintf("Remove %d sessions · keep %d · free up %s", roots+children, keep, formatCodexCleanupBytes(bytes))))
+	}
+	if d.Provider.Normalized() == codexapp.ProviderCodex {
+		if minimumDays > 0 {
+			age := fmt.Sprintf("Minimum inactivity · %d days", minimumDays)
+			if missingDays > minimumDays {
+				age += fmt.Sprintf(" (%d days for Missing folders)", missingDays)
+			}
+			v.add(renderWrappedDialogTextLines(detailMutedStyle, width, age)...)
+		}
+		if !newestActivity.IsZero() {
+			activity := "Newest activity in this batch · " + newestActivity.Local().Format("Jan 2, 2006 15:04 MST")
+			v.add(renderWrappedDialogTextLines(detailMutedStyle, width, activity)...)
+		}
+	}
+	if !d.cleanupLanding() {
+		v.add("")
 		nameW := max(8, width-32)
 		v.add(detailMutedStyle.Render(fmt.Sprintf("%-*s  %6s  %6s  %10s", nameW, "PROJECT / FOLDER", "REMOVE", "KEEP", "FREE UP")))
-		shown := min(len(groups), max(1, min(6, bodyH-20)))
+		shown := min(len(groups), max(1, min(6, bodyH-22)))
 		for _, g := range groups[:shown] {
 			remove, kept := cleanupSessionCounts(g)
 			v.add(fmt.Sprintf("%s  %6d  %6d  %10s", padRight(cleanupCellText(firstNonEmptyString(g.WorktreeName, filepath.Base(g.WorktreePath)), nameW), nameW), remove, kept, formatCodexCleanupBytes(g.RecoverableBytes)))
@@ -364,7 +388,7 @@ func buildCodexCleanupReview(d *codexCleanupDialogState, width, bodyH int) codex
 	}
 	v.add("")
 	v.add(renderWrappedDialogTextLines(detailMutedStyle, width, "Only conversation history is deleted, including spawned sessions. Project files are untouched.")...)
-	deletion := "Codex app-server performs deletion after a fresh safety audit; changed previews are rejected."
+	deletion := "LCR rechecks for activity before each Codex app-server deletion."
 	if d.Provider.Normalized() == codexapp.ProviderClaudeCode {
 		deletion = "LCR removes audited transcripts and associated subagent and tool-result files after a fresh safety audit; changed previews are rejected."
 	}

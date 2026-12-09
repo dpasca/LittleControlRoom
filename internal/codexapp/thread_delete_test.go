@@ -70,12 +70,18 @@ func TestWithThreadDeleteClientReusesProviderAfterIndividualRefusal(t *testing.T
 	t.Cleanup(func() { newThreadAdminCommand = original })
 
 	ctx := context.Background()
-	err := WithThreadDeleteClient(home, func(delete func(context.Context, []string, func(ThreadDeleteProgress)) ([]string, error)) error {
-		deleted, err := delete(ctx, []string{"first", "thread-fail", "sibling"}, nil)
+	err := WithThreadDeleteClient(home, func(delete CheckedThreadDelete) error {
+		check := func(_ context.Context, id string) error {
+			if id == "reopened" {
+				return errors.New("conversation was reopened")
+			}
+			return nil
+		}
+		deleted, err := delete(ctx, []string{"first", "reopened", "thread-fail", "sibling"}, check, nil)
 		if strings.Join(deleted, ",") != "first,sibling" || !IsThreadDeleteRejected(err) {
 			t.Fatalf("first receipt = %v, %v", deleted, err)
 		}
-		deleted, err = delete(ctx, []string{"last"}, nil)
+		deleted, err = delete(ctx, []string{"last"}, nil, nil)
 		if strings.Join(deleted, ",") != "last" || err != nil {
 			t.Fatalf("last receipt = %v, %v", deleted, err)
 		}
@@ -334,7 +340,7 @@ func TestDeleteThreadsWorkerErrorCancelsSiblings(t *testing.T) {
 	t.Cleanup(func() { newThreadAdminCommand = original })
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	deleted, err := deleteThreads(ctx, t.TempDir(), []string{"blocked", "thread-fail", "queued"}, 2, nil)
+	deleted, err := deleteThreads(ctx, t.TempDir(), []string{"blocked", "thread-fail", "queued"}, 2, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "delete rejected") || errors.Is(err, context.Canceled) || len(deleted) != 0 {
 		t.Fatalf("deleted=%v error=%v", deleted, err)
 	}
@@ -373,12 +379,14 @@ func TestDeleteThreadsLockRetries(t *testing.T) {
 		name          string
 		locks         int
 		cancel        bool
+		reopened      bool
 		wantAttempts  int
 		wantCompleted int
 	}{
 		{name: "transient", locks: 2, wantAttempts: 3, wantCompleted: 1},
 		{name: "exhausted", locks: 10, wantAttempts: 5},
 		{name: "cancel backoff", locks: 10, cancel: true, wantAttempts: 1},
+		{name: "reopened during backoff", locks: 10, reopened: true, wantAttempts: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logPath := filepath.Join(t.TempDir(), "requests.log")
@@ -405,7 +413,16 @@ func TestDeleteThreadsLockRetries(t *testing.T) {
 				}()
 			}
 			starts, completions := 0, 0
-			deleted, err := DeleteThreadsWithProgress(ctx, t.TempDir(), []string{"root"}, func(p ThreadDeleteProgress) {
+			checks := 0
+			reopened := errors.New("conversation was reopened")
+			check := func(context.Context, string) error {
+				checks++
+				if tc.reopened && checks > 1 {
+					return reopened
+				}
+				return nil
+			}
+			deleted, err := DeleteThreadsWithCheck(ctx, t.TempDir(), []string{"root"}, check, func(p ThreadDeleteProgress) {
 				if p.Completed {
 					completions++
 				} else {
@@ -418,6 +435,10 @@ func TestDeleteThreadsLockRetries(t *testing.T) {
 			if tc.cancel {
 				if !errors.Is(err, context.Canceled) {
 					t.Fatalf("error=%v", err)
+				}
+			} else if tc.reopened {
+				if !errors.Is(err, reopened) {
+					t.Fatalf("error=%v, want safety refusal", err)
 				}
 			} else if tc.wantCompleted > 0 {
 				if err != nil {

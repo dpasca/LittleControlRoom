@@ -162,6 +162,35 @@ func TestAuditCodexSessionStorageUsesSevenDayWindowWithoutUserEventIndexHint(t *
 	}
 }
 
+func TestAuditCodexSessionStorageProtectsRecentIndexUpdateWithOldRecency(t *testing.T) {
+	t.Parallel()
+
+	fixture := newCodexCleanupFixture(t)
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Second)
+	worktreePath := fixture.addDeletedWorktree(t, "old-recency", now.Add(-20*24*time.Hour), false)
+	old := now.Add(-60 * 24 * time.Hour)
+	fixture.addThread(t, cleanupThreadFixture{ID: "thread-root", CWD: worktreePath, LastActivity: old})
+	fixture.addThread(t, cleanupThreadFixture{ID: "thread-child", CWD: worktreePath, ParentID: "thread-root", LastActivity: old})
+	options := CodexCleanupAuditOptions{Now: now}
+
+	preview, err := fixture.service.AuditCodexSessionStorage(ctx, options)
+	if err != nil || len(preview.Groups) != 1 || preview.Groups[0].DescendantCount != 1 {
+		t.Fatalf("old tree should be eligible: groups = %+v, err = %v", preview.Groups, err)
+	}
+
+	if _, err := fixture.codexDB.Exec(`UPDATE threads SET updated_at = ? WHERE id = 'thread-child'`, now.Unix()); err != nil {
+		t.Fatalf("record recent child update without changing recency or the rollout: %v", err)
+	}
+	if err := revalidateCodexCleanupFiles(ctx, fixture.codexHome, preview.Groups[0]); err == nil || !strings.Contains(err.Error(), "selected session changed") {
+		t.Fatalf("deletion boundary must reject the old preview, got %v", err)
+	}
+	audit, err := fixture.service.AuditCodexSessionStorage(ctx, options)
+	if err != nil || len(audit.Groups) != 0 || audit.Excluded.Recent != 1 {
+		t.Fatalf("child update should protect the entire tree: groups = %+v, exclusions = %+v, err = %v", audit.Groups, audit.Excluded, err)
+	}
+}
+
 func TestAuditCodexSessionStorageExcludesWholeTreeForPinnedDescendant(t *testing.T) {
 	t.Parallel()
 

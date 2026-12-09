@@ -52,16 +52,62 @@ func revalidateCodexCleanupFiles(ctx context.Context, home string, group CodexCl
 			!cleanupTreeCoversIndexedDescendants(tree.ID, tree.MemberIDs, children) {
 			return fmt.Errorf("selected session descendants changed during audit; refresh before deleting")
 		}
-		for _, file := range tree.RolloutFiles {
-			thread, exists := byID[file.ThreadID]
-			if !exists || !thread.PinnedKnown || thread.Pinned ||
-				normalizeCleanupPath(thread.CWD) != group.WorktreePath || thread.LastActivity.IsZero() || thread.LastActivity.After(cutoff) {
-				return fmt.Errorf("selected session changed during audit; refresh before deleting")
+		if err := checkCodexCleanupRollouts(home, group.WorktreePath, tree, byID, cutoff); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func recheckCodexCleanupTree(ctx context.Context, home string, group CodexCleanupWorktreeGroup, tree CodexCleanupThread, currentLoaded func() []string) error {
+	byID, err := codexstate.LookupThreads(ctx, home, tree.MemberIDs)
+	if err != nil {
+		return fmt.Errorf("recheck selected Codex sessions: %w", err)
+	}
+	cutoff := time.Now().Add(-time.Duration(group.InactiveDays) * 24 * time.Hour)
+	if err := checkCodexCleanupRollouts(home, group.WorktreePath, tree, byID, cutoff); err != nil {
+		return err
+	}
+	parents, err := codexstate.LookupThreadSpawnParents(ctx, home, tree.MemberIDs)
+	if err != nil {
+		return fmt.Errorf("recheck selected Codex descendants: %w", err)
+	}
+	if parents[tree.ID] != "" || codexstate.ThreadSourceParentID(byID[tree.ID].Source) != "" {
+		return fmt.Errorf("selected conversation is no longer a root")
+	}
+	for child, parent := range parents {
+		_, childReviewed := byID[child]
+		_, parentReviewed := byID[parent]
+		if !childReviewed || !parentReviewed {
+			return fmt.Errorf("selected conversation tree changed during cleanup")
+		}
+	}
+	if group.Category != CodexCleanupStale {
+		if missing, err := cleanupPathMissing(group.WorktreePath); err != nil || !missing {
+			return fmt.Errorf("the working folder reappeared or could not be checked")
+		}
+	}
+	if currentLoaded != nil {
+		for _, id := range currentLoaded() {
+			if _, selected := byID[id]; selected {
+				return fmt.Errorf("selected conversation was opened during cleanup")
 			}
-			fresh, err := inspectCleanupRolloutFile(home, thread.ID, thread.RolloutPath)
-			if err != nil || fresh.Path != file.Path || fresh.Size != file.Size || !fresh.ModTime.Equal(file.ModTime) {
-				return fmt.Errorf("selected rollout changed during audit; refresh before deleting")
-			}
+		}
+	}
+	return nil
+}
+
+func checkCodexCleanupRollouts(home, cwd string, tree CodexCleanupThread, byID map[string]codexstate.Thread, cutoff time.Time) error {
+	for _, file := range tree.RolloutFiles {
+		thread, exists := byID[file.ThreadID]
+		activity := thread.CleanupActivityAt()
+		if !exists || !thread.PinnedKnown || thread.Pinned ||
+			normalizeCleanupPath(thread.CWD) != cwd || activity.IsZero() || activity.After(cutoff) {
+			return fmt.Errorf("selected session changed during audit; refresh before deleting")
+		}
+		fresh, err := inspectCleanupRolloutFile(home, thread.ID, thread.RolloutPath)
+		if err != nil || fresh.Path != file.Path || fresh.Size != file.Size || !fresh.ModTime.Equal(file.ModTime) {
+			return fmt.Errorf("selected rollout changed during audit; refresh before deleting")
 		}
 	}
 	return nil

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,7 +47,7 @@ func TestDeleteCodexCleanupBatchReportsChangedGroupAndContinues(t *testing.T) {
 	err = f.service.deleteCodexCleanupBatch(ctx, f.codexHome, requests, func(_ DeleteCodexCleanupWorktreeRequest, result DeleteCodexCleanupWorktreeResult, err error) {
 		results = append(results, result)
 		errorsByGroup = append(errorsByGroup, err)
-	}, func(_ context.Context, ids []string, _ func(codexapp.ThreadDeleteProgress)) ([]string, error) {
+	}, func(_ context.Context, ids []string, _ func(context.Context, string) error, _ func(codexapp.ThreadDeleteProgress)) ([]string, error) {
 		if !slices.Equal(ids, []string{"eligible"}) {
 			t.Fatalf("provider received unexpected trees: %v", ids)
 		}
@@ -96,7 +97,7 @@ func TestDeleteCodexCleanupBatchVerifiesInFlightGroupAfterCancel(t *testing.T) {
 	var results []DeleteCodexCleanupWorktreeResult
 	err = f.service.deleteCodexCleanupBatch(ctx, f.codexHome, requests, func(_ DeleteCodexCleanupWorktreeRequest, result DeleteCodexCleanupWorktreeResult, _ error) {
 		results = append(results, result)
-	}, func(deleteCtx context.Context, ids []string, _ func(codexapp.ThreadDeleteProgress)) ([]string, error) {
+	}, func(deleteCtx context.Context, ids []string, _ func(context.Context, string) error, _ func(codexapp.ThreadDeleteProgress)) ([]string, error) {
 		if !slices.Equal(ids, []string{"in-flight"}) {
 			t.Fatalf("provider received unexpected trees: %v", ids)
 		}
@@ -114,6 +115,82 @@ func TestDeleteCodexCleanupBatchVerifiesInFlightGroupAfterCancel(t *testing.T) {
 	}
 	if _, err := os.Stat(secondFile); err != nil {
 		t.Fatalf("queued rollout was not retained: %v", err)
+	}
+}
+
+func TestDeleteCodexCleanupBatchRechecksWaitingConversations(t *testing.T) {
+	f := newCodexCleanupFixture(t)
+	ctx := context.Background()
+	old := time.Now().Add(-45 * 24 * time.Hour)
+	folder := f.addDeletedWorktree(t, "waiting", old, false)
+	files := make(map[string]string)
+	for _, id := range []string{"first", "opened", "updated", "new-child", "sibling"} {
+		files[id] = f.addThread(t, cleanupThreadFixture{ID: id, CWD: folder, LastActivity: old})
+	}
+	// The largest root goes first, then LCR must recheck the rest of the folder.
+	bigRollout, err := os.ReadFile(files["first"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := fmt.Sprintf("{\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":%q}}\n", strings.Repeat("x", 1024))
+	if err := os.WriteFile(files["first"], append(bigRollout, event...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(files["first"], old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.codexDB.Exec("CREATE TABLE thread_spawn_edges (child_thread_id TEXT PRIMARY KEY, parent_thread_id TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	audit, err := f.service.AuditCodexSessionStorage(ctx, CodexCleanupAuditOptions{})
+	if err != nil || len(audit.Groups) != 1 || audit.Groups[0].RootThreadCount != len(files) {
+		t.Fatalf("initial groups = %+v, error = %v", audit.Groups, err)
+	}
+	var loaded []string
+	group := audit.Groups[0]
+	request := DeleteCodexCleanupWorktreeRequest{
+		Category: group.Category, InactiveDays: group.InactiveDays,
+		WorktreePath: group.WorktreePath, RootProjectPath: group.RootProjectPath, Revision: group.Revision,
+		RootThreadIDs:          []string{"first", "opened", "updated", "new-child", "sibling"},
+		CurrentLoadedThreadIDs: func() []string { return loaded },
+	}
+	var receipt DeleteCodexCleanupWorktreeResult
+	err = f.service.deleteCodexCleanupBatch(ctx, f.codexHome, []DeleteCodexCleanupWorktreeRequest{request}, func(_ DeleteCodexCleanupWorktreeRequest, result DeleteCodexCleanupWorktreeResult, _ error) {
+		receipt = result
+	}, func(ctx context.Context, ids []string, check func(context.Context, string) error, _ func(codexapp.ThreadDeleteProgress)) ([]string, error) {
+		if ids[0] != "first" {
+			t.Fatalf("largest root should be first, got %v", ids)
+		}
+		var deleted []string
+		for _, id := range ids {
+			if err := check(ctx, id); err != nil {
+				continue
+			}
+			if id != "first" && id != "sibling" {
+				t.Fatalf("%s should have been skipped", id)
+			}
+			if _, err := f.codexDB.Exec("DELETE FROM threads WHERE id = ?", id); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(files[id]); err != nil {
+				t.Fatal(err)
+			}
+			deleted = append(deleted, id)
+			if id == "first" {
+				loaded = []string{"opened"}
+				if _, err := f.codexDB.Exec("UPDATE threads SET updated_at = ? WHERE id = 'updated'", time.Now().Unix()); err != nil {
+					t.Fatal(err)
+				}
+				f.addThread(t, cleanupThreadFixture{ID: "spawned-during-cleanup", CWD: folder, ParentID: "new-child", LastActivity: time.Now()})
+				if _, err := f.codexDB.Exec("INSERT INTO thread_spawn_edges VALUES ('spawned-during-cleanup', 'new-child')"); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		return deleted, nil
+	})
+	if err != nil || receipt.DeletedRootThreads != 2 || receipt.SafetySkippedRoots != 3 || receipt.VerifiedReclaimedBytes <= 0 {
+		t.Fatalf("receipt = %+v, error = %v", receipt, err)
 	}
 }
 

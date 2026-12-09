@@ -74,6 +74,7 @@ func TestCodexCleanupLayoutsKeepActionsAndColumnsVisible(t *testing.T) {
 				d := &codexCleanupDialogState{Category: service.CodexCleanupStale, InactiveDays: 30, Chosen: map[string]bool{}}
 				for i := 0; i < 40; i++ {
 					g := codexCleanupTestGroup(time.Now())
+					g.InactiveDays = d.InactiveDays
 					g.WorktreeName = strings.Repeat("日本語-project-", 10)
 					g.WorktreePath = fmt.Sprintf("/tmp/%d", i)
 					g.TotalThreadCount = 240
@@ -685,7 +686,10 @@ func TestCodexCleanupLandingReviewsAllEligibleBeforeDeleting(t *testing.T) {
 	now := time.Now()
 	first, second := codexCleanupTestGroup(now), codexCleanupTestGroup(now)
 	first.Category = service.CodexCleanupOrphaned
+	first.InactiveDays = 7
+	first.LastActivity = now.Add(-8 * 24 * time.Hour)
 	second.Category = service.CodexCleanupMissing
+	second.InactiveDays = service.CodexCleanupMissingDays
 	second.WorktreePath = "/tmp/missing-other"
 	second.RecoverableBytes = 3 << 30
 	overview := service.CodexCleanupOverview{Audits: map[service.CodexCleanupCategory]service.CodexCleanupAudit{
@@ -716,8 +720,17 @@ func TestCodexCleanupLandingReviewsAllEligibleBeforeDeleting(t *testing.T) {
 		t.Fatal("opening the review must default to Back")
 	}
 	review := ansi.Strip(renderCodexCleanupConfirmation(d, 68))
-	if !strings.Contains(review, "Delete 6 sessions permanently") || strings.Contains(review, "PROJECT / FOLDER") {
-		t.Fatalf("unexpected combined review:\n%s", review)
+	for _, want := range []string{
+		"Delete 6 sessions permanently",
+		"Minimum inactivity · 7 days (30 days for Missing folders)",
+		"Newest activity in this batch · " + first.LastActivity.Local().Format("Jan 2, 2006 15:04 MST"),
+	} {
+		if !strings.Contains(review, want) {
+			t.Fatalf("missing %q in combined review:\n%s", want, review)
+		}
+	}
+	if strings.Contains(review, "PROJECT / FOLDER") || strings.Contains(review, second.LastActivity.Local().Format("Jan 2, 2006 15:04 MST")) {
+		t.Fatalf("unexpected details in combined review:\n%s", review)
 	}
 	updated, cmd = m.updateCodexCleanupMode(tea.KeyMsg{Type: tea.KeyEnter})
 	m = updated.(Model)
@@ -749,7 +762,8 @@ func TestCodexCleanupBatchRetainsVerifiedBytesAndReportsUnstartedFolders(t *test
 	if cmd == nil || !d.Deleting || d.QueueIndex != 1 {
 		t.Fatal("a receipt must advance the running batch")
 	}
-	updated, cmd = m.applyCodexCleanupDelete(codexCleanupDeleteMsg{batch: batch, group: group, err: fmt.Errorf("group became active")})
+	updated, cmd = m.applyCodexCleanupDelete(codexCleanupDeleteMsg{batch: batch, group: group,
+		result: service.DeleteCodexCleanupWorktreeResult{SafetySkippedRoots: 1}, err: fmt.Errorf("group became active")})
 	m = updated.(Model)
 	if cmd == nil || !d.Deleting || d.QueueIndex != 2 {
 		t.Fatal("an incomplete group must not stop the batch")
@@ -760,7 +774,7 @@ func TestCodexCleanupBatchRetainsVerifiedBytesAndReportsUnstartedFolders(t *test
 		t.Fatal("batch termination must leave the verified report visible")
 	}
 	report := ansi.Strip(renderCodexCleanupResults(d, 68, 22))
-	for _, want := range []string{"3.0 GiB verified reclaimed", "9.0 GiB reviewed", "45.0 GiB free on disk", "1 incomplete", "1 unstarted", "Cleanup stopped"} {
+	for _, want := range []string{"3.0 GiB verified reclaimed", "9.0 GiB reviewed", "45.0 GiB free on disk", "1 conversation tree skipped by safety checks", "1 incomplete", "1 unstarted", "Cleanup stopped"} {
 		if !strings.Contains(report, want) {
 			t.Fatalf("missing %q in batch report:\n%s", want, report)
 		}

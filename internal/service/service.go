@@ -214,7 +214,6 @@ func New(cfg config.AppConfig, st *store.Store, bus *events.Bus, detectorList []
 		gitRepoInitializer:     runGitInit,
 		gitRepoCloner:          runGitClone,
 		scheduledScanTimeout:   defaultScheduledScanTimeout,
-		codexThreadDeleter:     codexapp.DeleteThreadsWithProgress,
 		codexCleanupAuditEvery: defaultCodexCleanupAuditInterval,
 	}
 	svc.cfg.EngineerTodoCaptureMode = todocapture.NormalizeCaptureMode(svc.cfg.EngineerTodoCaptureMode)
