@@ -92,13 +92,15 @@ type Model struct {
 	topStatusAttentionPulseStatus string
 	topStatusAttentionPulseUntil  time.Time
 
-	startupScanCompleted    bool
-	suspendedTurnChecked    bool
-	dismissedSuspendedTurns map[string]struct{}
-	restartWarmup           *restartWarmupState
-	projectsReloadInFlight  bool
-	projectsReloadQueued    bool
-	projectRemovalRevision  uint64
+	startupScanCompleted     bool
+	startupAgentTasksPending bool
+	startupAgentTasksErr     error
+	suspendedTurnChecked     bool
+	dismissedSuspendedTurns  map[string]struct{}
+	restartWarmup            *restartWarmupState
+	projectsReloadInFlight   bool
+	projectsReloadQueued     bool
+	projectRemovalRevision   uint64
 	// agentTaskRevision orders local open-task edits against project reload
 	// snapshots; see recordAgentTaskLocalChange.
 	agentTaskRevision     uint64
@@ -861,6 +863,7 @@ func NewWithManagers(ctx context.Context, svc *service.Service, codexManager *co
 		busCh:                         busCh,
 		unsub:                         unsub,
 		loading:                       true,
+		startupAgentTasksPending:      true,
 		status:                        initialProjectsStatus,
 		selfUpdater:                   selfupdate.New(selfupdate.Options{DataDir: initialConfig.DataDir, CurrentVersion: buildinfo.Version(), Distribution: buildinfo.Distribution()}),
 		selfUpdateCheckInFlight:       true,
@@ -1340,6 +1343,7 @@ func (m Model) Init() tea.Cmd {
 	defer done()
 	cmds := []tea.Cmd{
 		tea.EnableMouseCellMotion,
+		m.loadStartupAgentTasksCmd(),
 		m.requestProjectsReloadCmd(),
 		m.requestScanCmd(false),
 		m.loadSuspendedTurnResumeChoicesCmd(),
@@ -2094,6 +2098,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.applyMergeConflictResolverOpenedMsg(msg)
 	case mergeConflictResolverUpdateMsg:
 		return m.applyMergeConflictResolverUpdateMsg(msg)
+	case startupAgentTasksMsg:
+		return m.applyStartupAgentTasks(msg)
 	case projectsMsg:
 		m.flushExpiredPendingGitSummaries()
 		reloadCmd := m.finishProjectsReloadCmd()
@@ -2130,6 +2136,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.ensureSelectedCategoryTab()
 		if msg.agentTaskErr == nil {
 			m.applyAgentTaskSnapshot(msg.openAgentTasks, msg.agentTaskRevision)
+			m.startupAgentTasksPending = false
+			m.startupAgentTasksErr = nil
 		}
 		if msg.orphanedWorktreeErr == nil {
 			m.orphanedWorktreesByRoot = msg.orphanedWorktreesByRoot

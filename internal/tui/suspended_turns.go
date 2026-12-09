@@ -157,7 +157,7 @@ func (m Model) renderRestartWarmupNotice() string {
 	}
 	settled := m.restartWarmup.Total - len(m.restartWarmup.PendingByPath)
 	badge := topStatusWarningBadgeStyle.Render(fmt.Sprintf("RESTART %d/%d", settled, m.restartWarmup.Total))
-	detail := detailWarningStyle.Render("warming up engineer sessions one at a time; wait before opening manually")
+	detail := detailWarningStyle.Render("Resuming sessions")
 	return joinFooterSegments(badge, detail)
 }
 

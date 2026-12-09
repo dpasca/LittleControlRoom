@@ -349,7 +349,7 @@ func TestSuspendedTurnResumeDialogEnterOpensChoicesInBackground(t *testing.T) {
 		t.Fatalf("warmup status = %q", got.status)
 	}
 	topStatus := ansi.Strip(got.renderTopStatusLine(220))
-	if !strings.Contains(topStatus, "RESTART 0/2") || !strings.Contains(topStatus, "warming up engineer sessions one at a time") {
+	if !strings.Contains(topStatus, "RESTART 0/2") || !strings.Contains(topStatus, "Resuming sessions") {
 		t.Fatalf("top status should persist restart warmup progress, got %q", topStatus)
 	}
 	if compactTopStatus := ansi.Strip(got.renderTopStatusLine(80)); !strings.Contains(compactTopStatus, "RESTART 0/2") {

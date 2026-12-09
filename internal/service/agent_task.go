@@ -95,14 +95,7 @@ func (s *Service) ListOpenAgentTasks(ctx context.Context, limit int) ([]model.Ag
 		// One failed Trash deletion must not hide unrelated live tasks.
 		log.Printf("WARN service: purge expired agent tasks: %v", err)
 	}
-	tasks, err := s.store.ListAgentTasks(ctx, model.AgentTaskFilter{
-		Statuses: []model.AgentTaskStatus{
-			model.AgentTaskStatusActive,
-			model.AgentTaskStatusWaiting,
-			model.AgentTaskStatusCompleted,
-		},
-		Limit: limit,
-	})
+	tasks, err := s.ListPersistedOpenAgentTasks(ctx, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -150,6 +143,19 @@ func (s *Service) ListOpenAgentTasks(ctx context.Context, limit int) ([]model.Ag
 		tasks[i] = s.refreshAgentTaskWorkspace(ctx, tasks[i])
 	}
 	return tasks, nil
+}
+
+// ListPersistedOpenAgentTasks reads the dashboard's saved task rows without
+// inspecting workspaces, reconciling live workers, or running Trash retention.
+func (s *Service) ListPersistedOpenAgentTasks(ctx context.Context, limit int) ([]model.AgentTask, error) {
+	return s.store.ListAgentTasks(ctx, model.AgentTaskFilter{
+		Statuses: []model.AgentTaskStatus{
+			model.AgentTaskStatusActive,
+			model.AgentTaskStatusWaiting,
+			model.AgentTaskStatusCompleted,
+		},
+		Limit: limit,
+	})
 }
 
 func (s *Service) PurgeExpiredAgentTasks(ctx context.Context, now time.Time) (int, error) {

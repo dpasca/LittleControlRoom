@@ -547,17 +547,21 @@ func (m Model) renderTopStatusLine(width int) string {
 	mobileNotice := m.renderMobileServerStatusNotice()
 	prioritizeMobileStatus := mobileNotice != "" || strings.HasPrefix(rawStatus, "Mobile client ")
 	restartWarmupNotice := m.renderRestartWarmupNotice()
+	subtaskNotice := m.startupAgentTasksNotice()
 	externalControlNotice := m.renderExternalControlPendingNotice()
-	prioritizeTopStatus := prioritizeMobileStatus || restartWarmupNotice != "" || externalControlNotice != ""
+	prioritizeTopStatus := prioritizeMobileStatus || restartWarmupNotice != "" || subtaskNotice != "" || externalControlNotice != ""
 	statusParts := make([]string, 0, 5)
 	if externalControlNotice != "" {
 		statusParts = append(statusParts, externalControlNotice)
 	}
-	if mobileNotice != "" {
-		statusParts = append(statusParts, mobileNotice)
-	}
 	if restartWarmupNotice != "" {
 		statusParts = append(statusParts, restartWarmupNotice)
+	}
+	if subtaskNotice != "" {
+		statusParts = append(statusParts, subtaskNotice)
+	}
+	if mobileNotice != "" {
+		statusParts = append(statusParts, mobileNotice)
 	}
 	if m.demoRecordingActive() {
 		statusParts = append(statusParts, demoRecordingBadgeStyle.Render("REC"))
@@ -1043,7 +1047,9 @@ func (m Model) renderProjectList(width, height int) string {
 	tabs := m.renderProjectArchiveTabsAt(width, now, stallThreshold)
 	if len(m.projects) == 0 {
 		message := ""
-		if m.loading {
+		if m.startupAgentTasksPending {
+			message = "Loading subtasks…"
+		} else if m.loading {
 			message = "Loading..."
 		} else if filterLabel := m.projectFilterSummaryLabel(24); filterLabel != "" {
 			if m.archiveMode == projectArchiveArchived {
@@ -1216,11 +1222,14 @@ func (m Model) renderProjectList(width, height int) string {
 		agentTaskRow := false
 		if task, ok := m.agentTaskForProjectPath(p.Path); ok {
 			agentTaskRow = true
-			statusText = agentTaskListStatus(task)
+			statusText, statusStyle = m.agentTaskDisplayStatus(task)
 			assessmentText = agentTaskListSummary(task)
-			statusStyle = agentTaskStatusStyle(task)
 			summaryStyle = detailValueStyle
 			if model.NormalizeAgentTaskStatus(task.Status) == model.AgentTaskStatusWaiting {
+				summaryStyle = detailWarningStyle
+			}
+			if _, resuming := m.restartWarmupForProject(p.Path); resuming {
+				assessmentText = "Resuming saved session"
 				summaryStyle = detailWarningStyle
 			}
 		}

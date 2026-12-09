@@ -1847,6 +1847,9 @@ func (m Model) embeddedSidebarProcessRows(snapshot codexapp.Snapshot, projectPat
 		return nil
 	}
 	rows := make([]string, 0, limit)
+	if notice := m.startupAgentTasksNotice(); notice != "" {
+		rows = append(rows, fitStyledWidth(notice, width))
+	}
 	for _, task := range snapshot.BackgroundTasks {
 		if len(rows) >= limit {
 			break
@@ -1857,7 +1860,7 @@ func (m Model) embeddedSidebarProcessRows(snapshot codexapp.Snapshot, projectPat
 		if len(rows) >= limit {
 			break
 		}
-		rows = append(rows, embeddedSidebarDelegatedAgentTaskRow(task, width))
+		rows = append(rows, m.embeddedSidebarDelegatedAgentTaskRow(task, width))
 	}
 	for _, snapshot := range m.projectManagedRuntimeSnapshots(projectPath) {
 		if len(rows) >= limit {
@@ -1895,6 +1898,9 @@ func (m Model) embeddedSidebarProcessDetailRows(snapshot codexapp.Snapshot, proj
 		capacity = 0
 	}
 	rows := make([]string, 0, capacity)
+	if notice := m.startupAgentTasksNotice(); notice != "" {
+		rows = append(rows, fitStyledWidth(notice, width))
+	}
 	for _, task := range snapshot.BackgroundTasks {
 		if limit > 0 && len(rows) >= limit {
 			break
@@ -1905,7 +1911,7 @@ func (m Model) embeddedSidebarProcessDetailRows(snapshot codexapp.Snapshot, proj
 		if limit > 0 && len(rows) >= limit {
 			break
 		}
-		rows = append(rows, embeddedSidebarDelegatedAgentTaskDetailRows(task, width)...)
+		rows = append(rows, m.embeddedSidebarDelegatedAgentTaskDetailRows(task, width)...)
 	}
 	for _, snapshot := range m.projectManagedRuntimeSnapshots(projectPath) {
 		if limit > 0 && len(rows) >= limit {
@@ -1960,16 +1966,17 @@ func (m Model) embeddedSidebarDelegatedAgentTasks(snapshot codexapp.Snapshot, pr
 	return out
 }
 
-func embeddedSidebarDelegatedAgentTaskRow(task model.AgentTask, width int) string {
-	status := agentTaskListStatus(task)
+func (m Model) embeddedSidebarDelegatedAgentTaskRow(task model.AgentTask, width int) string {
+	status, style := m.agentTaskDisplayStatus(task)
 	label := firstNonEmptyTrimmed(task.Title, task.ID)
-	return fitStyledWidth(agentTaskStatusStyle(task).Render(status)+" "+embeddedSidebarMutedStyle.Render(truncateText(label, max(1, width-len(status)-1))), width)
+	return fitStyledWidth(style.Render(status)+" "+embeddedSidebarMutedStyle.Render(truncateText(label, max(1, width-len(status)-1))), width)
 }
 
-func embeddedSidebarDelegatedAgentTaskDetailRows(task model.AgentTask, width int) []string {
+func (m Model) embeddedSidebarDelegatedAgentTaskDetailRows(task model.AgentTask, width int) []string {
 	rows := embeddedSidebarWrappedRows(firstNonEmptyTrimmed(task.Title, task.ID), detailValueStyle, width)
+	status, style := m.agentTaskDisplayStatus(task)
 	rows = append(rows,
-		embeddedSidebarFieldRow("Agent", agentTaskListStatus(task), agentTaskStatusStyle(task), width),
+		embeddedSidebarFieldRow("Agent", status, style, width),
 		embeddedSidebarFieldRow("Task", task.ID, embeddedSidebarMutedStyle, width),
 	)
 	return append(rows, embeddedSidebarWrappedRows("Open it from the project list, under this checkout.", embeddedSidebarMutedStyle, width)...)
