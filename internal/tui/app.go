@@ -892,7 +892,7 @@ func NewWithManagers(ctx context.Context, svc *service.Service, codexManager *co
 		detailViewport:                detailViewport,
 		runtimeViewport:               runtimeViewport,
 		codexViewport:                 codexViewport,
-		uiDiagnostics:                 newUIStallDiagnostics(strings.TrimSpace(homeDir), os.Getpid()),
+		uiDiagnostics:                 newUIStallDiagnostics(initialConfig.DataDir, os.Getpid()),
 		focusedPane:                   focusProjects,
 		assessmentFlashUntil:          make(map[string]time.Time),
 		sortMode:                      sortByRecent,

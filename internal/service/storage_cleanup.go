@@ -127,8 +127,21 @@ func (s *Service) RunStorageCleanup(ctx context.Context) {
 	}
 	pressured := make(map[uint64]bool)
 	lastIssue := ""
+	var lastDiagnosticCleanup time.Time
 	for ctx.Err() == nil {
 		s.sampleCodexDiskSpace()
+		if now := time.Now(); now.Sub(lastDiagnosticCleanup) >= 24*time.Hour {
+			lastDiagnosticCleanup = now
+			pass, cancel := context.WithTimeout(ctx, storageCleanupTimeout)
+			reclaimed, err := expireLCRStallCaptures(pass, s.Config().DataDir, now, checkRemovalProcesses)
+			cancel()
+			if reclaimed > 0 {
+				log.Printf("LCR storage cleanup reclaimed %.1f MiB from expired stall captures", float64(reclaimed)/(1<<20))
+			}
+			if err != nil && ctx.Err() == nil {
+				log.Printf("LCR storage cleanup could not finish aging out stall captures: %v", err)
+			}
+		}
 		pass, cancel := context.WithTimeout(ctx, storageCleanupTimeout)
 		issue := s.reclaimWorktreeOutputs(pass, pressured, DiskSpaceAt)
 		cancel()

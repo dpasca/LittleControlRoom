@@ -154,6 +154,7 @@ func buildCodexCleanupView(d *codexCleanupDialogState, width, bodyH, spinnerFram
 	if d.ErrorMessage != "" {
 		v.add(detailDangerStyle.Render("Could not audit " + d.Provider.Label() + " storage"))
 		v.add(renderWrappedDialogTextLines(detailMutedStyle, width, d.ErrorMessage)...)
+		v.addLCRStorageUsage(d.LCRStorage, width, false)
 		v.add("")
 		v.control("Retry audit", cleanupFocusRefresh, d, true)
 		v.appendText("  ")
@@ -266,12 +267,13 @@ func buildCodexCleanupLanding(d *codexCleanupDialogState, width int) codexCleanu
 		v.add(detailMutedStyle.Render(fmt.Sprintf("%d session%s across %d folder%s",
 			roots+children, pluralSuffix(roots+children), len(d.Audit.Groups), pluralSuffix(len(d.Audit.Groups)))))
 	}
-	usage := fmt.Sprintf("%s measured · %s kept", formatCodexCleanupBytes(d.Audit.Storage.TotalBytes),
+	usage := fmt.Sprintf("%s measured in Codex · %s kept", formatCodexCleanupBytes(d.Audit.Storage.TotalBytes),
 		formatCodexCleanupBytes(d.Audit.Storage.TotalBytes-bytes))
 	v.add(detailMutedStyle.Render(usage))
 	if d.Audit.Storage.Partial {
 		v.add(detailWarningStyle.Render("Partial inventory"))
 	}
+	v.addLCRStorageUsage(d.LCRStorage, width, false)
 	v.add("")
 	v.control(fmt.Sprintf("Review %s ›", formatCodexCleanupBytes(bytes)), cleanupFocusReview, d, len(d.Audit.Groups) > 0)
 	v.appendText("  ")
@@ -288,6 +290,27 @@ func buildCodexCleanupLanding(d *codexCleanupDialogState, width int) codexCleanu
 	v.control("Close", cleanupFocusCancel, d, true)
 	v.add(detailMutedStyle.Render("Tab focus · Enter activate · Esc close"))
 	return v
+}
+
+func (v *codexCleanupView) addLCRStorageUsage(storage *service.LCRStorageUsage, width int, details bool) {
+	if storage == nil {
+		return
+	}
+	if !storage.Available {
+		v.add(detailWarningStyle.Render("LCR data directory could not be measured"))
+		return
+	}
+	total := formatCodexCleanupBytes(storage.TotalBytes)
+	if storage.Partial {
+		total = "at least " + total
+	}
+	line := fmt.Sprintf("LCR data · %s · %s diagnostics", total, formatCodexCleanupBytes(storage.DiagnosticsBytes))
+	v.add(detailMutedStyle.Render(cleanupCellText(line, width)))
+	if details {
+		line = fmt.Sprintf("Workspaces %s · Recovery %s · Stall captures expire after %d days",
+			formatCodexCleanupBytes(storage.WorkspaceBytes), formatCodexCleanupBytes(storage.RecoveryBytes), service.LCRStallCaptureDays)
+		v.add(renderWrappedDialogTextLines(detailMutedStyle, width, line)...)
+	}
 }
 
 func (v *codexCleanupView) menu(d *codexCleanupDialogState, width int) {

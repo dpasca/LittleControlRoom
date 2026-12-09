@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -43,6 +44,7 @@ type codexCleanupDialogState struct {
 	AuditCancel      context.CancelFunc
 	Audit            service.CodexCleanupAudit
 	Overview         service.CodexCleanupOverview
+	LCRStorage       *service.LCRStorageUsage
 	Customizing      bool
 	RetainedByFolder bool
 	RetainedReasons  []service.CodexCleanupRetainedGroup
@@ -96,6 +98,7 @@ type codexCleanupAuditMsg struct {
 	generation int
 	audit      service.CodexCleanupAudit
 	overview   service.CodexCleanupOverview
+	lcrStorage *service.LCRStorageUsage
 	err        error
 }
 
@@ -202,8 +205,13 @@ func (m Model) loadCodexCleanupAuditCmd() tea.Cmd {
 		options := service.CodexCleanupAuditOptions{Category: category, InactiveDays: days, IncludeNewest: includeNewest, LoadedThreadIDs: loadedThreadIDs}
 		result := codexCleanupAuditMsg{owner: dialog, generation: generation}
 		if provider == codexapp.ProviderCodex {
+			var measuring sync.WaitGroup
+			var usage service.LCRStorageUsage
+			measuring.Go(func() { usage = svc.MeasureLCRStorage(ctx) })
 			result.overview, result.err = svc.AuditCodexCleanupOverview(ctx, options)
 			result.audit = codexCleanupAuditForCategory(result.overview, category)
+			measuring.Wait()
+			result.lcrStorage = &usage
 		} else {
 			if category != service.CodexCleanupStale {
 				options.InactiveDays = 7
@@ -297,6 +305,7 @@ func (m Model) applyCodexCleanupAudit(msg codexCleanupAuditMsg) (tea.Model, tea.
 	}
 	dialog.Loading = false
 	dialog.AuditCancel = nil
+	dialog.LCRStorage = msg.lcrStorage
 	if msg.err != nil {
 		dialog.ErrorMessage = msg.err.Error()
 		dialog.Focus = cleanupFocusRefresh
