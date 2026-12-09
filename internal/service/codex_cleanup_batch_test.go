@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,7 +13,58 @@ import (
 	"time"
 
 	"lcroom/internal/codexapp"
+	"lcroom/internal/codexstate"
 )
+
+func TestCodexCleanupBatchDoesNotReuseLineageAfterRolloutReplacement(t *testing.T) {
+	f := newCodexCleanupFixture(t)
+	old := time.Now().Add(-45 * 24 * time.Hour)
+	folder := f.addDeletedWorktree(t, "lineage", old, false)
+	path := f.addThread(t, cleanupThreadFixture{ID: "child", CWD: folder, ParentID: "parent-one", LastActivity: old})
+	input := codexCleanupInventory{
+		rolloutScope: newCodexCleanupRolloutScope(f.codexHome, true),
+		lineageCache: make(codexCleanupLineageCache),
+	}
+	thread := codexstate.Thread{ID: "child", RolloutPath: path}
+	initial := input.inspectThread(thread)
+	if initial.lineage.ParentID != "parent-one" || len(input.lineageCache) != 1 {
+		t.Fatalf("expected cached lineage, got %+v", initial)
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := path + ".new"
+	if err := os.WriteFile(replacement, bytes.ReplaceAll(contents, []byte("parent-one"), []byte("parent-two")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(replacement, initial.file.ModTime, initial.file.ModTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, path); err != nil {
+		t.Fatal(err)
+	}
+	current := input.inspectThread(thread)
+	if current.lineage.ParentID != "parent-two" || current.file.Size != initial.file.Size || !current.file.ModTime.Equal(initial.file.ModTime) {
+		t.Fatalf("expected fresh lineage for same-size, same-mtime replacement, got %+v", current)
+	}
+}
+
+func TestCodexCleanupBoundaryRejectsNewSourceChildInAnotherFolder(t *testing.T) {
+	f := newCodexCleanupFixture(t)
+	ctx := context.Background()
+	old := time.Now().Add(-45 * 24 * time.Hour)
+	folder := f.addDeletedWorktree(t, "selected", old, false)
+	f.addThread(t, cleanupThreadFixture{ID: "selected", CWD: folder, LastActivity: old})
+	audit, err := f.service.AuditCodexSessionStorage(ctx, CodexCleanupAuditOptions{})
+	if err != nil || len(audit.Groups) != 1 {
+		t.Fatalf("expected one reviewed folder, got %+v, %v", audit, err)
+	}
+	f.addThread(t, cleanupThreadFixture{ID: "new-child", CWD: filepath.Join(f.worktreeBase, "other"), ParentID: "selected", LastActivity: old})
+	if err := revalidateCodexCleanupFiles(ctx, f.codexHome, audit.Groups[0]); err == nil || !strings.Contains(err.Error(), "descendants changed") {
+		t.Fatalf("boundary must reject a foreign child from the live index, got %v", err)
+	}
+}
 
 func TestDeleteCodexCleanupBatchReportsChangedGroupAndContinues(t *testing.T) {
 	f := newCodexCleanupFixture(t)

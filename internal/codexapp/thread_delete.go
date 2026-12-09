@@ -22,6 +22,7 @@ import (
 const threadAdminScannerBuffer = 4 * 1024 * 1024
 const threadAdminStderrLimit = 16 * 1024
 const threadDeleteShutdownTimeout = 2 * time.Second
+const threadDeleteRequestTimeout = 30 * time.Minute
 
 var newThreadAdminCommand = func() *exec.Cmd {
 	return exec.Command("codex", "app-server")
@@ -72,8 +73,10 @@ func WithThreadDeleteClient(codexHome string, run func(delete CheckedThreadDelet
 			return nil, nil
 		}
 		if client == nil {
+			startCtx, cancel := context.WithTimeout(ctx, threadDeleteRequestTimeout)
 			var err error
-			client, err = startThreadAdminClient(ctx, codexHome)
+			client, err = startThreadAdminClient(startCtx, codexHome)
+			cancel()
 			if err != nil {
 				return nil, err
 			}
@@ -87,7 +90,10 @@ func WithThreadDeleteClient(codexHome string, run func(delete CheckedThreadDelet
 			if progress != nil {
 				progress(ThreadDeleteProgress{ThreadID: id})
 			}
-			if err := client.deleteThread(ctx, id, check); err != nil {
+			requestCtx, cancel := context.WithTimeout(ctx, threadDeleteRequestTimeout)
+			err := client.deleteThread(requestCtx, id, check)
+			cancel()
+			if err != nil {
 				rootErr := fmt.Errorf("delete Codex thread %s: %w", shortID(id), err)
 				var rpcErr *threadAdminRPCError
 				var checkErr *threadDeleteCheckFailed

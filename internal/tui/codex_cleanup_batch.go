@@ -40,7 +40,7 @@ func (m *Model) startCodexCleanupBatch() tea.Cmd {
 	dialog.Batch = batch
 	dialog.Cancel = cancel
 	dialog.Progress = progress
-	dialog.GroupStartedAt = m.currentTime()
+	dialog.StartedAt = m.currentTime()
 	queue := dialog.Queue
 	svc, manager := m.svc, m.codexManager
 	cachedLoaded := m.cachedLoadedCodexThreadIDs()
@@ -116,7 +116,6 @@ func (m Model) applyCodexCleanupBatchUpdate(msg codexCleanupDeleteMsg) (tea.Mode
 			Group: msg.group, Result: msg.result, Canceled: errors.Is(msg.err, context.Canceled), Err: msg.err,
 		})
 		dialog.QueueIndex++
-		dialog.GroupStartedAt = m.currentTime()
 		return m, msg.batch.next()
 	}
 	if dialog.Cancel != nil {

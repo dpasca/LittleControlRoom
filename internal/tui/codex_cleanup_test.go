@@ -24,7 +24,7 @@ func TestCodexCleanupLiveProgressIncludesCurrentGroupAndWaitTime(t *testing.T) {
 		Phase: "Deleting sessions", CompletedRoots: 57, TotalRoots: 100, ActiveRoots: 4, VerifiedReclaimedBytes: 100 * 1024 * 1024,
 	}, UpdatedAt: now.Add(-20 * time.Second)})
 	d := &codexCleanupDialogState{
-		Deleting: true, Backgrounded: true, GroupStartedAt: now.Add(-10 * time.Minute), Progress: progress,
+		Deleting: true, Backgrounded: true, StartedAt: now.Add(-10 * time.Minute), Progress: progress,
 		Queue:   []service.CodexCleanupWorktreeGroup{codexCleanupTestGroup(now)},
 		Results: []codexCleanupDeleteResult{{Result: service.DeleteCodexCleanupWorktreeResult{VerifiedReclaimedBytes: 10 * 1024 * 1024}}},
 	}
@@ -696,6 +696,9 @@ func TestCodexCleanupLandingReviewsAllEligibleBeforeDeleting(t *testing.T) {
 	first.Category = service.CodexCleanupOrphaned
 	first.InactiveDays = 7
 	first.LastActivity = now.Add(-8 * 24 * time.Hour)
+	first.Threads = append(first.Threads, first.Threads[0])
+	first.RootThreadCount++
+	first.RecoverableBytes = 4 << 30
 	second.Category = service.CodexCleanupMissing
 	second.InactiveDays = service.CodexCleanupMissingDays
 	second.WorktreePath = "/tmp/missing-other"
@@ -710,7 +713,7 @@ func TestCodexCleanupLandingReviewsAllEligibleBeforeDeleting(t *testing.T) {
 	m = updated.(Model)
 	d := m.codexCleanup
 	landing := ansi.Strip(renderCodexCleanupContent(d, 68, 22, 0, now))
-	for _, want := range []string{"3.0 GiB ready to reclaim", "Review 3.0 GiB", "6 sessions across 2 folders", "Customize", "LCR data · at least 99.0 GiB · 1.0 GiB diagnostics"} {
+	for _, want := range []string{"7.0 GiB ready to reclaim", "Review 7.0 GiB", "7 sessions across 2 folders", "Customize", "LCR data · at least 99.0 GiB · 1.0 GiB diagnostics"} {
 		if !strings.Contains(landing, want) {
 			t.Fatalf("missing %q on landing:\n%s", want, landing)
 		}
@@ -730,7 +733,7 @@ func TestCodexCleanupLandingReviewsAllEligibleBeforeDeleting(t *testing.T) {
 	}
 	review := ansi.Strip(renderCodexCleanupConfirmation(d, 68))
 	for _, want := range []string{
-		"Delete 6 sessions permanently",
+		"Delete 7 sessions permanently",
 		"Minimum inactivity · 7 days (30 days for Missing folders)",
 		"Newest activity in this batch · " + first.LastActivity.Local().Format("Jan 2, 2006 15:04 MST"),
 	} {
@@ -754,7 +757,7 @@ func TestCodexCleanupLandingReviewsAllEligibleBeforeDeleting(t *testing.T) {
 	if cmd == nil || !d.Deleting || d.Batch == nil || len(d.Queue) != 2 ||
 		d.Queue[0].WorktreePath != second.WorktreePath || d.Queue[0].Category != second.Category ||
 		d.Queue[1].WorktreePath != first.WorktreePath || d.Queue[1].Category != first.Category {
-		t.Fatalf("combined cleanup did not queue both categories largest first: %+v", d.Queue)
+		t.Fatalf("combined cleanup did not put the higher-yield folder first: %+v", d.Queue)
 	}
 	d.Cancel()
 }

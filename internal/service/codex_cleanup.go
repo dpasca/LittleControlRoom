@@ -196,6 +196,7 @@ type CodexCleanupRolloutFile struct {
 	Path     string
 	Size     int64
 	ModTime  time.Time
+	version  codexCleanupRolloutVersion
 }
 
 type DeleteCodexCleanupWorktreeRequest struct {
@@ -1101,6 +1102,9 @@ func cleanupGroupRevision(group CodexCleanupWorktreeGroup) string {
 			writeRevisionPart(file.Path)
 			writeRevisionPart(fmt.Sprintf("%d", file.Size))
 			writeRevisionPart(file.ModTime.UTC().Format(time.RFC3339Nano))
+			if file.version != (codexCleanupRolloutVersion{}) {
+				writeRevisionPart(fmt.Sprintf("%d:%d:%d:%d", file.version.device, file.version.inode, file.version.changed.Sec, file.version.changed.Nsec))
+			}
 		}
 	}
 	return fmt.Sprintf("%x", hash.Sum(nil))
@@ -1121,10 +1125,10 @@ func (s *Service) DeleteCodexCleanupWorktree(ctx context.Context, request Delete
 		}
 		return codexapp.DeleteThreadsWithCheck(ctx, home, ids, check, progress)
 	}
-	return s.deleteCodexCleanupWorktree(ctx, home, request, deleteThreads, false)
+	return s.deleteCodexCleanupWorktree(ctx, home, request, deleteThreads, nil)
 }
 
-func (s *Service) deleteCodexCleanupWorktree(ctx context.Context, home string, request DeleteCodexCleanupWorktreeRequest, deleteThreads codexapp.CheckedThreadDelete, batch bool) (DeleteCodexCleanupWorktreeResult, error) {
+func (s *Service) deleteCodexCleanupWorktree(ctx context.Context, home string, request DeleteCodexCleanupWorktreeRequest, deleteThreads codexapp.CheckedThreadDelete, batchLineage codexCleanupLineageCache) (DeleteCodexCleanupWorktreeResult, error) {
 	result := DeleteCodexCleanupWorktreeResult{WorktreePath: normalizeCleanupPath(request.WorktreePath)}
 	rootProjectPath := normalizeCleanupPath(request.RootProjectPath)
 	if result.WorktreePath == "" || rootProjectPath == "" || strings.TrimSpace(request.Revision) == "" {
@@ -1181,7 +1185,7 @@ func (s *Service) deleteCodexCleanupWorktree(ctx context.Context, home string, r
 		options.removedWorktreePath = result.WorktreePath
 	}
 	var audit CodexCleanupAudit
-	if batch {
+	if batchLineage != nil {
 		input, inventoryErr := s.readCodexCleanupInventory(ctx, options.Category == CodexCleanupMissing || options.IncludeNewest, false)
 		if inventoryErr != nil {
 			return result, &codexCleanupBatchUnavailable{fmt.Errorf("read Codex cleanup index: %w", inventoryErr)}
@@ -1189,6 +1193,7 @@ func (s *Service) deleteCodexCleanupWorktree(ctx context.Context, home string, r
 		if input.home != home {
 			return result, &codexCleanupBatchUnavailable{fmt.Errorf("Codex home changed during cleanup")}
 		}
+		input.lineageCache = batchLineage
 		options.worktreePath = result.WorktreePath
 		audit, err = auditCodexCleanupInventory(ctx, options, input, false)
 	} else {
@@ -1251,7 +1256,7 @@ func (s *Service) deleteCodexCleanupWorktree(ctx context.Context, home string, r
 	for _, thread := range group.Threads {
 		threadsByID[thread.ID] = thread
 	}
-	if batch {
+	if batchLineage != nil {
 		sort.SliceStable(currentIDs, func(i, j int) bool {
 			return threadsByID[currentIDs[i]].RecoverableBytes > threadsByID[currentIDs[j]].RecoverableBytes
 		})
@@ -1265,16 +1270,20 @@ func (s *Service) deleteCodexCleanupWorktree(ctx context.Context, home string, r
 		if err != nil && ctx.Err() == nil {
 			result.SafetySkippedRoots++
 		}
+		if err == nil {
+			progress.Phase = "Waiting for Codex to delete session"
+			publish()
+		}
 		return err
 	}
 	deletedIDs, deleteErr := deleteThreads(ctx, currentIDs, check, func(update codexapp.ThreadDeleteProgress) {
-		progress.Phase = "Deleting sessions"
 		if update.Rejected {
 			progress.ActiveRoots = max(0, progress.ActiveRoots-1)
 			publish()
 			return
 		}
 		if !update.Completed {
+			progress.Phase = "Checking session before deletion"
 			progress.ActiveRoots++
 			publish()
 			return
@@ -1289,7 +1298,6 @@ func (s *Service) deleteCodexCleanupWorktree(ctx context.Context, home string, r
 		partial, _ := verifyCodexCleanupGroup(verifyCtx, home, CodexCleanupWorktreeGroup{Threads: []CodexCleanupThread{thread}, RecoverableBytes: thread.RecoverableBytes})
 		cancel()
 		progress.VerifiedReclaimedBytes += partial.VerifiedReclaimedBytes
-		progress.Phase = "Deleting sessions"
 		publish()
 	})
 	result.DeletedThreadIDs = append([]string(nil), deletedIDs...)

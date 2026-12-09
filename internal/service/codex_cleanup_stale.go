@@ -11,33 +11,31 @@ import (
 // A broad audit can take time. Recheck selected index rows and file metadata at
 // the deletion boundary so activity or pins changed during that audit fail closed.
 func revalidateCodexCleanupFiles(ctx context.Context, home string, group CodexCleanupWorktreeGroup) error {
-	threads, err := codexstate.ListThreadsIncludingUnknownCWD(ctx, home)
+	var memberIDs []string
+	for _, tree := range group.Threads {
+		memberIDs = append(memberIDs, tree.MemberIDs...)
+	}
+	reviewed := make(map[string]bool, len(memberIDs))
+	for _, id := range memberIDs {
+		reviewed[id] = true
+	}
+	count, children, err := codexstate.ReadCleanupBoundary(ctx, home, group.WorktreePath, reviewed)
 	if err != nil {
 		return fmt.Errorf("recheck Codex session index: %w", err)
-	}
-	byID := make(map[string]codexstate.Thread, len(threads))
-	count := 0
-	for _, thread := range threads {
-		byID[thread.ID] = thread
-		if normalizeCleanupPath(thread.CWD) == group.WorktreePath {
-			count++
-		}
 	}
 	if count != group.TotalThreadCount {
 		return fmt.Errorf("project session count changed during audit; refresh before deleting")
 	}
-	nativeParents, err := codexstate.ThreadSpawnParents(ctx, home)
+	byID, err := codexstate.LookupThreads(ctx, home, memberIDs)
+	if err != nil {
+		return fmt.Errorf("recheck selected Codex sessions: %w", err)
+	}
+	nativeParents, err := codexstate.LookupThreadSpawnParents(ctx, home, memberIDs)
 	if err != nil {
 		return fmt.Errorf("recheck Codex spawn edges: %w", err)
 	}
-	children := make(map[string][]string)
 	for child, parent := range nativeParents {
 		children[parent] = append(children[parent], child)
-	}
-	for _, thread := range threads {
-		if parent := codexstate.ThreadSourceParentID(thread.Source); parent != "" && parent != nativeParents[thread.ID] {
-			children[parent] = append(children[parent], thread.ID)
-		}
 	}
 	if group.Category == codexCleanupConfirmedRemoval {
 		if missing, err := cleanupPathMissing(group.WorktreePath); err != nil || !missing || group.InactiveDays != 0 {
@@ -106,7 +104,7 @@ func checkCodexCleanupRollouts(home, cwd string, tree CodexCleanupThread, byID m
 			return fmt.Errorf("selected session changed during audit; refresh before deleting")
 		}
 		fresh, err := inspectCleanupRolloutFile(home, thread.ID, thread.RolloutPath)
-		if err != nil || fresh.Path != file.Path || fresh.Size != file.Size || !fresh.ModTime.Equal(file.ModTime) {
+		if err != nil || fresh.Path != file.Path || fresh.version != file.version {
 			return fmt.Errorf("selected rollout changed during audit; refresh before deleting")
 		}
 	}

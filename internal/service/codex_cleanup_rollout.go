@@ -5,8 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"lcroom/internal/codexstate"
+
+	"golang.org/x/sys/unix"
 )
 
 type codexCleanupRolloutScope struct {
@@ -19,6 +22,24 @@ type codexCleanupRolloutScope struct {
 type codexCleanupRolloutParent struct {
 	path string
 	info os.FileInfo
+}
+
+type codexCleanupRolloutVersion struct {
+	device, inode uint64
+	size          int64
+	modified      unix.Timespec
+	changed       unix.Timespec
+}
+
+func readCodexCleanupRolloutVersion(path string) (codexCleanupRolloutVersion, error) {
+	var stat unix.Stat_t
+	if err := unix.Lstat(path, &stat); err != nil {
+		return codexCleanupRolloutVersion{}, err
+	}
+	if stat.Mode&unix.S_IFMT != unix.S_IFREG {
+		return codexCleanupRolloutVersion{}, fmt.Errorf("thread rollout is not a regular file")
+	}
+	return codexCleanupRolloutVersion{uint64(stat.Dev), stat.Ino, stat.Size, stat.Mtim, stat.Ctim}, nil
 }
 
 func newCodexCleanupRolloutScope(home string, cacheParents bool) codexCleanupRolloutScope {
@@ -42,12 +63,9 @@ func (s codexCleanupRolloutScope) inspect(threadID, path string) (CodexCleanupRo
 	if !insideCodexRolloutRoots(path, s.roots) {
 		return CodexCleanupRolloutFile{}, fmt.Errorf("thread rollout is outside Codex session storage")
 	}
-	info, err := os.Lstat(path)
+	version, err := readCodexCleanupRolloutVersion(path)
 	if err != nil {
 		return CodexCleanupRolloutFile{}, fmt.Errorf("inspect thread rollout: %w", err)
-	}
-	if !info.Mode().IsRegular() {
-		return CodexCleanupRolloutFile{}, fmt.Errorf("thread rollout is not a regular file")
 	}
 	canonicalPath, err := s.resolve(path)
 	if err != nil {
@@ -59,8 +77,9 @@ func (s codexCleanupRolloutScope) inspect(threadID, path string) (CodexCleanupRo
 	return CodexCleanupRolloutFile{
 		ThreadID: strings.TrimSpace(threadID),
 		Path:     path,
-		Size:     info.Size(),
-		ModTime:  info.ModTime(),
+		Size:     version.size,
+		ModTime:  time.Unix(version.modified.Unix()),
+		version:  version,
 	}, nil
 }
 
