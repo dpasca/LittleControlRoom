@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -9,6 +10,7 @@ import (
 
 	"lcroom/internal/model"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
 
@@ -17,6 +19,75 @@ const (
 	agentTaskDetailSummaryCharLimit     = 240
 	agentTaskDetailSummaryMaxLines      = 4
 )
+
+type startupAgentTasksMsg struct {
+	tasks           []model.AgentTask
+	taskRevision    uint64
+	removalRevision uint64
+	err             error
+}
+
+func (m Model) loadStartupAgentTasksCmd() tea.Cmd {
+	if !m.startupAgentTasksPending {
+		return nil
+	}
+	return func() tea.Msg {
+		msg := startupAgentTasksMsg{taskRevision: m.agentTaskRevision, removalRevision: m.projectRemovalRevision}
+		if m.svc == nil || m.svc.Store() == nil {
+			msg.err = errors.New("service unavailable")
+			return msg
+		}
+		ctx, cancel := m.actionContext(tuiProjectsReloadTimeout)
+		defer cancel()
+		msg.tasks, msg.err = m.svc.ListPersistedOpenAgentTasks(ctx, tuiOpenAgentTaskLimit)
+		return msg
+	}
+}
+
+func (m Model) applyStartupAgentTasks(msg startupAgentTasksMsg) (tea.Model, tea.Cmd) {
+	if !m.startupAgentTasksPending {
+		return m, nil
+	}
+	if msg.removalRevision != m.projectRemovalRevision {
+		return m, m.loadStartupAgentTasksCmd()
+	}
+	m.startupAgentTasksPending = false
+	m.startupAgentTasksErr = msg.err
+	if msg.err != nil {
+		m.appendBackgroundErrorLogEntry("Initial subtask load failed", msg.err, "")
+		return m, nil
+	}
+	m.applyAgentTaskSnapshot(msg.tasks, msg.taskRevision)
+	if m.loading && len(m.allProjects) == 0 && len(m.archivedProjects) == 0 {
+		return m, nil
+	}
+	selectedPath := m.currentSelectedProjectPath()
+	m.rebuildProjectList(selectedPath)
+	if m.currentSelectedProjectPath() == selectedPath {
+		return m, nil
+	}
+	m.syncDetailViewport(false)
+	cmd := m.requestSelectedProjectDetailViewCmd()
+	return m, cmd
+}
+
+func (m Model) startupAgentTasksNotice() string {
+	switch {
+	case m.startupAgentTasksPending:
+		return detailWarningStyle.Render("Loading subtasks…")
+	case m.startupAgentTasksErr != nil:
+		return topStatusWarningBadgeStyle.Render("Subtasks unavailable") + "  " + detailMutedStyle.Render("/errors")
+	default:
+		return ""
+	}
+}
+
+func (m Model) agentTaskDisplayStatus(task model.AgentTask) (string, lipgloss.Style) {
+	if _, resuming := m.restartWarmupForProject(task.WorkspacePath); resuming {
+		return "resuming", detailWarningStyle
+	}
+	return agentTaskListStatus(task), agentTaskStatusStyle(task)
+}
 
 func (m Model) agentTaskProjectSummaries() []model.ProjectSummary {
 	if len(m.openAgentTasks) == 0 {

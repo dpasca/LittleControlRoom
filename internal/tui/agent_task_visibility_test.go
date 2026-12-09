@@ -1,14 +1,70 @@
 package tui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"lcroom/internal/codexapp"
 	"lcroom/internal/model"
 
 	"github.com/charmbracelet/x/ansi"
 )
+
+func TestStartupSubtasksAppearWhileSavedSessionResumes(t *testing.T) {
+	parent := model.ProjectSummary{Path: "/tmp/startup-parent", Name: "Parent", PresentOnDisk: true}
+	task := model.AgentTask{
+		ID: "agt_startup", Title: "Saved worker", Status: model.AgentTaskStatusActive,
+		WorkspacePath: "/tmp/startup-agent-task", OriginProjectPath: parent.Path,
+	}
+	m := Model{startupAgentTasksPending: true, allProjects: []model.ProjectSummary{parent}, visibility: visibilityAllFolders}
+	m.rebuildProjectList(parent.Path)
+	m.beginRestartWarmup([]restartWarmupEntry{{ProjectPath: task.WorkspacePath, Provider: codexapp.ProviderCodex}})
+	if header := ansi.Strip(m.renderTopStatusLine(80)); !strings.Contains(header, "Loading subtasks") ||
+		!strings.Contains(header, "Resuming sessions") {
+		t.Fatalf("startup should show both pending operations: %q", header)
+	}
+	sidebar := func(m Model) string {
+		return ansi.Strip(strings.Join(m.renderEmbeddedSidebarProcessSection(codexapp.Snapshot{}, parent.Path, 45), "\n"))
+	}
+	if text := sidebar(m); !strings.Contains(text, "Loading subtasks") || strings.Contains(text, "No active project processes") {
+		t.Fatalf("sidebar should show loading before the task rows arrive:\n%s", text)
+	}
+	updated, _ := m.Update(startupAgentTasksMsg{tasks: []model.AgentTask{task}})
+	got := updated.(Model)
+	if header := ansi.Strip(got.renderTopStatusLine(80)); strings.Contains(header, "Loading subtasks") ||
+		!strings.Contains(header, "Resuming sessions") {
+		t.Fatalf("session should still show as resuming after the subtask list loads: %q", header)
+	}
+	if rows := ansi.Strip(got.renderProjectList(140, 12)); !strings.Contains(rows, "Saved worker") ||
+		!strings.Contains(rows, "Resuming saved session") {
+		t.Fatalf("the saved task should be visible before the provider resumes:\n%s", rows)
+	}
+	if text := sidebar(got); !strings.Contains(text, "resuming Saved worker") || strings.Contains(text, "Loading subtasks") {
+		t.Fatalf("sidebar should show the same task as resuming:\n%s", text)
+	}
+}
+
+func TestStartupSubtaskReadFailureAndRecoveryAreVisible(t *testing.T) {
+	m := Model{startupAgentTasksPending: true}
+	updated, _ := m.Update(startupAgentTasksMsg{err: errors.New("database busy")})
+	got := updated.(Model)
+	if notice := ansi.Strip(got.startupAgentTasksNotice()); !strings.Contains(notice, "Subtasks unavailable") ||
+		strings.Contains(notice, "Loading subtasks") {
+		t.Fatalf("a failed load should stop showing progress: %q", notice)
+	}
+	updated, _ = got.Update(projectsMsg{})
+	got = updated.(Model)
+	if notice := got.startupAgentTasksNotice(); notice != "" {
+		t.Fatalf("successful refresh should clear the startup error: %q", notice)
+	}
+	removed := model.AgentTask{ID: "agt_stale", Title: "Old task", Status: model.AgentTaskStatusActive, WorkspacePath: "/tmp/startup-stale"}
+	updated, _ = got.Update(startupAgentTasksMsg{tasks: []model.AgentTask{removed}})
+	if tasks := updated.(Model).openAgentTasks; len(tasks) != 0 {
+		t.Fatalf("late startup read should not replace the current list: %+v", tasks)
+	}
+}
 
 // A reload issued before a task was created must not drop that task when its
 // stale snapshot lands after the creation.
