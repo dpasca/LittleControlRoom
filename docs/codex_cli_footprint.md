@@ -493,10 +493,13 @@ ephemeral sessions to avoid leaving new resumable logs when their folders close.
 
 Stale rows show one folder each, with recoverable size and **REMOVE / KEEP**
 counts including spawned sessions. Details and the permanent-deletion warning
-show how many of the folder's indexed sessions will be removed; no hundreds-row
-session list is required. Category identity and the total session count are
-included in the preview revision, along with the inactivity threshold, and
-revalidated before deletion. The selected threshold is applied again during
+show how many of the folder's indexed sessions will be removed. The review also
+shows the minimum required inactivity and the newest activity in the selected
+batch. This timestamp uses the latest of Codex's indexed creation, update, and
+recency timestamps and the rollout modification time across the selected
+conversation trees, including spawned sessions. The preview revision includes
+the category, total session count, and inactivity threshold. LCR revalidates
+them before deletion. The selected threshold is applied again during
 the repeat audit and the final index check, not just to the displayed estimate.
 Immediately before a stale deletion, LCR checks the current session index and
 rollout sizes/modification times again, and the TUI refreshes its managed loaded
@@ -515,10 +518,16 @@ activate **Delete N sessions permanently**, or click that button. LCR repeats th
 complete audit and compares the preview revision before each group. It then
 calls Codex app-server `thread/delete` for each selected root through one
 persistent cleanup client, serializing writes to the shared Codex database.
+Before each request, LCR checks just that conversation tree's current index
+rows, native spawn edges, rollout metadata, and managed loaded sessions.
+The batch skips trees that fail these checks and reports the skip count.
+The native request accepts only a thread ID. Its caller cannot atomically
+require that the index and files still match the last observation.
 SQLite lock responses are retried up to five total attempts, with cancelable
-exponential waits of 250 ms, 500 ms, 1 s, and 2 s. Other failures stop immediately.
-Missing rollout files are tolerated by the API, so a retry can finish metadata
-removal after a partial deletion. The Codex API
+exponential waits of 250 ms, 500 ms, 1 s, and 2 s. Every retry also requires
+the safety check. If an incomplete native request changed the rollout, LCR
+reports the incomplete deletion and verifies the remaining files and index rows.
+Loss of the shared provider stops the queue. The Codex API
 performs the root-and-descendant cascade. Direct SQLite or rollout-file
 deletion is not used.
 

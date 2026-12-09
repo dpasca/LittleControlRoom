@@ -702,9 +702,10 @@ func renderCodexCleanupResults(dialog *codexCleanupDialogState, width, bodyH int
 func renderCodexCleanupBatchResults(dialog *codexCleanupDialogState, width, bodyH int) string {
 	reclaimed, _ := codexCleanupVerifiedTotal(dialog.Results)
 	reviewed, _, _ := codexCleanupGroupTotals(dialog.Queue)
-	var sessions, completed int
+	var sessions, completed, safetySkipped int
 	for _, item := range dialog.Results {
 		sessions += item.Result.DeletedRootThreads + item.Result.DeletedDescendants
+		safetySkipped += item.Result.SafetySkippedRoots
 		if item.Result.Verified && item.Err == nil {
 			completed++
 		}
@@ -717,6 +718,9 @@ func renderCodexCleanupBatchResults(dialog *codexCleanupDialogState, width, body
 	}
 	if dialog.DiskFreeAfter != nil {
 		lines = append(lines, detailMutedStyle.Render(fmt.Sprintf("%.1f GiB free on disk", float64(*dialog.DiskFreeAfter)/(1<<30))))
+	}
+	if safetySkipped > 0 {
+		lines = append(lines, detailWarningStyle.Render(fmt.Sprintf("%d conversation tree%s skipped by safety checks", safetySkipped, pluralSuffix(safetySkipped))))
 	}
 	remaining := max(0, len(dialog.Queue)-dialog.QueueIndex)
 	failed := len(dialog.Results) - completed

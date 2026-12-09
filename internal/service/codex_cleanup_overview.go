@@ -196,7 +196,7 @@ func (result *CodexCleanupOverview) measureSessionActivity(input codexCleanupInv
 	activityByRollout := make(map[string]time.Time, len(input.threads))
 	for _, thread := range input.threads {
 		path := filepath.Clean(thread.RolloutPath)
-		activity := thread.LastActivity
+		activity := thread.CleanupActivityAt()
 		if _, duplicate := activityByRollout[path]; duplicate {
 			activity = time.Time{}
 		}

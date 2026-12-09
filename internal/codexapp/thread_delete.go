@@ -31,7 +31,7 @@ var newThreadAdminCommand = func() *exec.Cmd {
 // supported app-server thread/delete API. The returned ids completed before an
 // error, which lets callers verify and report partial progress accurately.
 func DeleteThreads(ctx context.Context, codexHome string, threadIDs []string) ([]string, error) {
-	return deleteThreads(ctx, codexHome, threadIDs, 1, nil)
+	return deleteThreads(ctx, codexHome, threadIDs, 1, nil, nil)
 }
 
 type ThreadDeleteProgress struct {
@@ -43,20 +43,27 @@ type ThreadDeleteProgress struct {
 // DeleteThreadsWithProgress reuses one client so cleanup does not compete with
 // itself for Codex's shared SQLite writer. Callbacks run on the calling goroutine.
 func DeleteThreadsWithProgress(ctx context.Context, codexHome string, threadIDs []string, progress func(ThreadDeleteProgress)) ([]string, error) {
-	return deleteThreads(ctx, codexHome, threadIDs, 1, progress)
+	return DeleteThreadsWithCheck(ctx, codexHome, threadIDs, nil, progress)
+}
+
+// CheckedThreadDelete runs an optional safety check before each native delete attempt.
+type CheckedThreadDelete func(ctx context.Context, threadIDs []string, check func(context.Context, string) error, progress func(ThreadDeleteProgress)) ([]string, error)
+
+func DeleteThreadsWithCheck(ctx context.Context, codexHome string, threadIDs []string, check func(context.Context, string) error, progress func(ThreadDeleteProgress)) ([]string, error) {
+	return deleteThreads(ctx, codexHome, threadIDs, 1, check, progress)
 }
 
 // WithThreadDeleteClient reuses a single app-server across successive groups.
 // The caller must run groups serially. The client starts only when a group
 // passes LCR's safety checks and requests a deletion.
-func WithThreadDeleteClient(codexHome string, run func(delete func(context.Context, []string, func(ThreadDeleteProgress)) ([]string, error)) error) error {
+func WithThreadDeleteClient(codexHome string, run func(delete CheckedThreadDelete) error) error {
 	var client *threadAdminClient
 	defer func() {
 		if client != nil {
 			client.close()
 		}
 	}()
-	return run(func(ctx context.Context, threadIDs []string, progress func(ThreadDeleteProgress)) ([]string, error) {
+	return run(func(ctx context.Context, threadIDs []string, check func(context.Context, string) error, progress func(ThreadDeleteProgress)) ([]string, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -80,10 +87,11 @@ func WithThreadDeleteClient(codexHome string, run func(delete func(context.Conte
 			if progress != nil {
 				progress(ThreadDeleteProgress{ThreadID: id})
 			}
-			if err := client.deleteThread(ctx, id); err != nil {
+			if err := client.deleteThread(ctx, id, check); err != nil {
 				rootErr := fmt.Errorf("delete Codex thread %s: %w", shortID(id), err)
 				var rpcErr *threadAdminRPCError
-				if !errors.As(err, &rpcErr) || !rpcErr.individualRefusal() {
+				var checkErr *threadDeleteCheckFailed
+				if !errors.As(err, &checkErr) && (!errors.As(err, &rpcErr) || !rpcErr.individualRefusal()) {
 					// Stop any request whose response was lost before the
 					// caller measures which artifacts actually disappeared.
 					client.close()
@@ -113,7 +121,7 @@ func WithThreadDeleteClient(codexHome string, run func(delete func(context.Conte
 	})
 }
 
-// IsThreadDeleteRejected reports an individual provider refusal, separate
+// IsThreadDeleteRejected reports an individual refusal or safety skip, separate
 // from an unavailable app-server or a shared database lock.
 func IsThreadDeleteRejected(err error) bool {
 	var refused *threadDeleteRefusals
@@ -124,7 +132,11 @@ type threadDeleteRefusals struct{ error }
 
 func (e *threadDeleteRefusals) Unwrap() error { return e.error }
 
-func deleteThreads(ctx context.Context, codexHome string, threadIDs []string, concurrency int, progress func(ThreadDeleteProgress)) ([]string, error) {
+type threadDeleteCheckFailed struct{ error }
+
+func (e *threadDeleteCheckFailed) Unwrap() error { return e.error }
+
+func deleteThreads(ctx context.Context, codexHome string, threadIDs []string, concurrency int, check func(context.Context, string) error, progress func(ThreadDeleteProgress)) ([]string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -168,7 +180,7 @@ func deleteThreads(ctx context.Context, codexHome string, threadIDs []string, co
 					return
 				}
 				events <- event{progress: ThreadDeleteProgress{ThreadID: id}}
-				if err := client.deleteThread(ctx, id); err != nil {
+				if err := client.deleteThread(ctx, id, check); err != nil {
 					cancel()
 					events <- event{err: fmt.Errorf("delete Codex thread %s: %w", shortID(id), err)}
 					return
@@ -248,9 +260,14 @@ func (e *threadAdminRPCError) individualRefusal() bool {
 		!strings.Contains(e.message, "failed to scan fork history references")
 }
 
-func (c *threadAdminClient) deleteThread(ctx context.Context, id string) error {
+func (c *threadAdminClient) deleteThread(ctx context.Context, id string, check func(context.Context, string) error) error {
 	const attempts = 5
 	for attempt := 0; attempt < attempts; attempt++ {
+		if check != nil {
+			if err := check(ctx, id); err != nil {
+				return &threadDeleteCheckFailed{err}
+			}
+		}
 		_, err := c.call(ctx, "thread/delete", map[string]any{"threadId": id})
 		var rpcErr *threadAdminRPCError
 		if !errors.As(err, &rpcErr) || !rpcErr.databaseLocked() {

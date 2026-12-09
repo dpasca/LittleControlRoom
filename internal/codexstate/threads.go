@@ -33,20 +33,46 @@ type Thread struct {
 	HasUserEvent   bool
 	StartedAt      time.Time
 	LastActivity   time.Time
+
+	latestIndexedActivity time.Time
+}
+
+// CleanupActivityAt uses the newest indexed timestamp. Codex's recency field
+// controls list ordering and can lag the timestamp of an actual update.
+func (t Thread) CleanupActivityAt() time.Time {
+	if t.latestIndexedActivity.After(t.LastActivity) {
+		return t.latestIndexedActivity
+	}
+	return t.LastActivity
 }
 
 // ListThreads reads Codex's global thread index without mutating it. Optional
 // columns are selected defensively so older state_5.sqlite schemas still yield
 // the session and cwd fields that they know about.
 func ListThreads(ctx context.Context, codexHome string) ([]Thread, error) {
-	return listThreads(ctx, codexHome, true)
+	return listThreads(ctx, codexHome, true, nil)
 }
 
 // ListThreadsIncludingUnknownCWD includes indexed rows whose cwd is empty or
 // malformed. Cleanup audits need those rows so an uncertain descendant cannot
 // be omitted from a cascading thread/delete safety check.
 func ListThreadsIncludingUnknownCWD(ctx context.Context, codexHome string) ([]Thread, error) {
-	return listThreads(ctx, codexHome, false)
+	return listThreads(ctx, codexHome, false, nil)
+}
+
+// LookupThreads reads only the selected keys, including rows with unknown cwd.
+func LookupThreads(ctx context.Context, codexHome string, ids []string) (map[string]Thread, error) {
+	byID := make(map[string]Thread, len(ids))
+	for start := 0; start < len(ids); start += 100 {
+		threads, err := listThreads(ctx, codexHome, false, ids[start:min(start+100, len(ids))])
+		if err != nil {
+			return nil, err
+		}
+		for _, thread := range threads {
+			byID[thread.ID] = thread
+		}
+	}
+	return byID, nil
 }
 
 // ExistingThreadIDs checks only the selected index keys, without loading the
@@ -87,7 +113,7 @@ func ExistingThreadIDs(ctx context.Context, codexHome string, ids []string) (map
 	return found, nil
 }
 
-func listThreads(ctx context.Context, codexHome string, requireCWD bool) ([]Thread, error) {
+func listThreads(ctx context.Context, codexHome string, requireCWD bool, ids []string) ([]Thread, error) {
 	codexHome = ResolveHomeRoot(codexHome)
 	if codexHome == "" || codexHome == "." {
 		return nil, nil
@@ -139,7 +165,14 @@ func listThreads(ctx context.Context, codexHome string, requireCWD bool) ([]Thre
 		intColumn("created_at_ms"), intColumn("updated_at_ms"), intColumn("recency_at_ms"),
 		intColumn("created_at"), intColumn("updated_at"), intColumn("recency_at"), intColumn("is_pinned"),
 	)
-	rows, err := db.QueryContext(ctx, query)
+	args := make([]any, len(ids))
+	if len(ids) > 0 {
+		query += " WHERE id IN (" + strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",") + ")"
+		for i, id := range ids {
+			args[i] = id
+		}
+	}
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query codex threads: %w", err)
 	}
@@ -181,6 +214,17 @@ func listThreads(ctx context.Context, codexHome string, requireCWD bool) ([]Thre
 		thread.HasUserEvent = hasUserEvent != 0
 		thread.StartedAt = firstCodexThreadTime(createdMS, createdSeconds)
 		thread.LastActivity = firstCodexThreadTime(recencyMS, recencySeconds, updatedMS, updatedSeconds, createdMS, createdSeconds)
+		thread.latestIndexedActivity = thread.LastActivity
+		for _, milliseconds := range []int64{createdMS, updatedMS, recencyMS} {
+			if at := time.UnixMilli(milliseconds); milliseconds > 0 && at.After(thread.latestIndexedActivity) {
+				thread.latestIndexedActivity = at
+			}
+		}
+		for _, seconds := range []int64{createdSeconds, updatedSeconds, recencySeconds} {
+			if at := time.Unix(seconds, 0); seconds > 0 && at.After(thread.latestIndexedActivity) {
+				thread.latestIndexedActivity = at
+			}
+		}
 		threads = append(threads, thread)
 	}
 	if err := rows.Err(); err != nil {
@@ -284,6 +328,25 @@ func IndexedWorkingDirectories(ctx context.Context, home string) (map[string]boo
 // ThreadSpawnParents reads the native cascade edges when the installed Codex
 // schema has them. Older indexes record spawn relationships in threads.source.
 func ThreadSpawnParents(ctx context.Context, home string) (map[string]string, error) {
+	return threadSpawnParents(ctx, home, nil)
+}
+
+// LookupThreadSpawnParents includes native edges entering or leaving the selected IDs.
+func LookupThreadSpawnParents(ctx context.Context, home string, ids []string) (map[string]string, error) {
+	parents := make(map[string]string)
+	for start := 0; start < len(ids); start += 100 {
+		batch, err := threadSpawnParents(ctx, home, ids[start:min(start+100, len(ids))])
+		if err != nil {
+			return nil, err
+		}
+		for child, parent := range batch {
+			parents[child] = parent
+		}
+	}
+	return parents, nil
+}
+
+func threadSpawnParents(ctx context.Context, home string, ids []string) (map[string]string, error) {
 	dbPath := filepath.Join(ResolveHomeRoot(home), "state_5.sqlite")
 	if _, err := os.Stat(dbPath); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -302,7 +365,18 @@ func ThreadSpawnParents(ctx context.Context, home string) (map[string]string, er
 	if err != nil || !exists {
 		return nil, err
 	}
-	rows, err := db.QueryContext(ctx, "SELECT child_thread_id, parent_thread_id FROM thread_spawn_edges")
+	query := "SELECT child_thread_id, parent_thread_id FROM thread_spawn_edges"
+	var args []any
+	if len(ids) > 0 {
+		keys := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+		query += " WHERE child_thread_id IN (" + keys + ") OR parent_thread_id IN (" + keys + ")"
+		for range 2 {
+			for _, id := range ids {
+				args = append(args, id)
+			}
+		}
+	}
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

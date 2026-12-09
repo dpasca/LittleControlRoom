@@ -14,8 +14,6 @@ import (
 
 const codexCleanupBatchGroupTimeout = 30 * time.Minute
 
-type codexCleanupThreadDeleteFunc = func(context.Context, []string, func(codexapp.ThreadDeleteProgress)) ([]string, error)
-
 type codexCleanupBatchUnavailable struct{ error }
 
 func (e *codexCleanupBatchUnavailable) Unwrap() error { return e.error }
@@ -37,20 +35,31 @@ func (s *Service) DeleteCodexCleanupBatch(ctx context.Context, requests []Delete
 	if !previousIndex.Mode().IsRegular() {
 		return fmt.Errorf("Codex index is not a regular file")
 	}
-	return codexapp.WithThreadDeleteClient(home, func(deleteThreads codexCleanupThreadDeleteFunc) error {
-		return s.deleteCodexCleanupBatch(ctx, home, requests, report, func(ctx context.Context, ids []string, progress func(codexapp.ThreadDeleteProgress)) ([]string, error) {
+	return codexapp.WithThreadDeleteClient(home, func(deleteThreads codexapp.CheckedThreadDelete) error {
+		indexUnchanged := func() bool {
 			// An already-running app-server can still have the previous
 			// database open after a restore replaces it on disk.
 			currentIndex, err := os.Stat(indexPath)
-			if err != nil || !os.SameFile(previousIndex, currentIndex) {
+			return err == nil && os.SameFile(previousIndex, currentIndex)
+		}
+		return s.deleteCodexCleanupBatch(ctx, home, requests, report, func(ctx context.Context, ids []string, check func(context.Context, string) error, progress func(codexapp.ThreadDeleteProgress)) ([]string, error) {
+			if !indexUnchanged() {
 				return nil, fmt.Errorf("Codex index was replaced or is unavailable")
 			}
-			return deleteThreads(ctx, ids, progress)
+			return deleteThreads(ctx, ids, func(ctx context.Context, id string) error {
+				if err := check(ctx, id); err != nil {
+					return err
+				}
+				if !indexUnchanged() {
+					return fmt.Errorf("Codex index was replaced or is unavailable")
+				}
+				return nil
+			}, progress)
 		})
 	})
 }
 
-func (s *Service) deleteCodexCleanupBatch(ctx context.Context, home string, requests []DeleteCodexCleanupWorktreeRequest, report func(DeleteCodexCleanupWorktreeRequest, DeleteCodexCleanupWorktreeResult, error), deleteThreads codexCleanupThreadDeleteFunc) error {
+func (s *Service) deleteCodexCleanupBatch(ctx context.Context, home string, requests []DeleteCodexCleanupWorktreeRequest, report func(DeleteCodexCleanupWorktreeRequest, DeleteCodexCleanupWorktreeResult, error), deleteThreads codexapp.CheckedThreadDelete) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -71,8 +80,8 @@ func (s *Service) deleteCodexCleanupBatch(ctx context.Context, home string, requ
 		paths[path] = true
 	}
 
-	runDelete := func(ctx context.Context, ids []string, progress func(codexapp.ThreadDeleteProgress)) ([]string, error) {
-		deleted, err := deleteThreads(ctx, ids, progress)
+	runDelete := func(ctx context.Context, ids []string, check func(context.Context, string) error, progress func(codexapp.ThreadDeleteProgress)) ([]string, error) {
+		deleted, err := deleteThreads(ctx, ids, check, progress)
 		if err != nil && !codexapp.IsThreadDeleteRejected(err) {
 			return deleted, &codexCleanupBatchUnavailable{err}
 		}

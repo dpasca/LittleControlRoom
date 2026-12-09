@@ -17,8 +17,18 @@ func LoadedSessionIDs(manager *Manager, provider Provider) []string {
 	if manager == nil {
 		return nil
 	}
+	manager.mu.Lock()
+	sessions := make([]Session, 0, len(manager.sessions)+len(manager.parallelSessions))
+	for _, session := range manager.sessions {
+		sessions = append(sessions, session)
+	}
+	for _, session := range manager.parallelSessions {
+		sessions = append(sessions, session)
+	}
+	manager.mu.Unlock()
 	set := make(map[string]struct{})
-	for _, snapshot := range append(manager.Snapshots(), manager.ParallelSnapshots()...) {
+	for _, session := range sessions {
+		snapshot := sessionStateSnapshot(session)
 		if snapshot.Provider.Normalized() != provider.Normalized() || snapshot.Closed {
 			continue
 		}

@@ -230,6 +230,7 @@ type DeleteCodexCleanupWorktreeResult struct {
 	RequestedRootThreads   int
 	DeletedRootThreads     int
 	DeletedDescendants     int
+	SafetySkippedRoots     int
 	ExpectedBytes          int64
 	VerifiedReclaimedBytes int64
 	Verified               bool
@@ -428,9 +429,10 @@ func auditCodexCleanupInventory(ctx context.Context, options CodexCleanupAuditOp
 			// no bytes to reclaim. When the native spawn graph also confirms
 			// there is no incoming edge, its siblings can be checked separately.
 			direct := thread.Source == "cli" || thread.Source == "vscode" || thread.Source == "exec"
+			activity := thread.CleanupActivityAt()
 			if errors.Is(fileErr, os.ErrNotExist) && input.spawnParents != nil && direct &&
 				thread.AgentRoleKnown && !descendantEvidenceByID[threadID] &&
-				!thread.LastActivity.IsZero() && !thread.LastActivity.After(audit.RecentCutoff) {
+				!activity.IsZero() && !activity.After(audit.RecentCutoff) {
 				independentMissingRollouts[threadID] = true
 			} else {
 				unknownByCWD[cwd] = true
@@ -799,7 +801,7 @@ func buildCleanupThreadCandidate(now time.Time, cwd string, root codexstate.Thre
 		GitBranch:    strings.TrimSpace(root.GitBranch),
 		GitOriginURL: strings.TrimSpace(root.GitOriginURL),
 		StartedAt:    root.StartedAt,
-		LastActivity: root.LastActivity,
+		LastActivity: root.CleanupActivityAt(),
 		Archived:     root.Archived,
 	}
 	seenMembers := make(map[string]struct{}, len(members))
@@ -821,14 +823,15 @@ func buildCleanupThreadCandidate(now time.Time, cwd string, root codexstate.Thre
 		if _, ok := loaded[memberID]; ok {
 			return CodexCleanupThread{}, "loaded"
 		}
-		if member.thread.LastActivity.IsZero() || member.thread.LastActivity.After(now) || now.Sub(member.thread.LastActivity) < recentWindow {
+		indexActivity := member.thread.CleanupActivityAt()
+		if indexActivity.IsZero() || indexActivity.After(now) || now.Sub(indexActivity) < recentWindow {
 			return CodexCleanupThread{}, "recent"
 		}
 		if member.file.ModTime.IsZero() || member.file.ModTime.After(now) || now.Sub(member.file.ModTime) < recentWindow {
 			return CodexCleanupThread{}, "recent"
 		}
-		if candidate.LastActivity.IsZero() || member.thread.LastActivity.After(candidate.LastActivity) {
-			candidate.LastActivity = member.thread.LastActivity
+		if candidate.LastActivity.IsZero() || indexActivity.After(candidate.LastActivity) {
+			candidate.LastActivity = indexActivity
 		}
 		if member.file.ModTime.After(candidate.LastActivity) {
 			candidate.LastActivity = member.file.ModTime
@@ -1112,16 +1115,16 @@ func (s *Service) DeleteCodexCleanupWorktree(ctx context.Context, request Delete
 		ctx = context.Background()
 	}
 	home := s.Config().CodexHome
-	deleter := s.codexThreadDeleter
-	if deleter == nil {
-		deleter = codexapp.DeleteThreadsWithProgress
+	deleteThreads := func(ctx context.Context, ids []string, check func(context.Context, string) error, progress func(codexapp.ThreadDeleteProgress)) ([]string, error) {
+		if s.codexThreadDeleter != nil {
+			return s.codexThreadDeleter(ctx, home, ids, progress)
+		}
+		return codexapp.DeleteThreadsWithCheck(ctx, home, ids, check, progress)
 	}
-	return s.deleteCodexCleanupWorktree(ctx, home, request, func(ctx context.Context, ids []string, progress func(codexapp.ThreadDeleteProgress)) ([]string, error) {
-		return deleter(ctx, home, ids, progress)
-	}, false)
+	return s.deleteCodexCleanupWorktree(ctx, home, request, deleteThreads, false)
 }
 
-func (s *Service) deleteCodexCleanupWorktree(ctx context.Context, home string, request DeleteCodexCleanupWorktreeRequest, deleteThreads codexCleanupThreadDeleteFunc, batch bool) (DeleteCodexCleanupWorktreeResult, error) {
+func (s *Service) deleteCodexCleanupWorktree(ctx context.Context, home string, request DeleteCodexCleanupWorktreeRequest, deleteThreads codexapp.CheckedThreadDelete, batch bool) (DeleteCodexCleanupWorktreeResult, error) {
 	result := DeleteCodexCleanupWorktreeResult{WorktreePath: normalizeCleanupPath(request.WorktreePath)}
 	rootProjectPath := normalizeCleanupPath(request.RootProjectPath)
 	if result.WorktreePath == "" || rootProjectPath == "" || strings.TrimSpace(request.Revision) == "" {
@@ -1253,7 +1256,18 @@ func (s *Service) deleteCodexCleanupWorktree(ctx context.Context, home string, r
 			return threadsByID[currentIDs[i]].RecoverableBytes > threadsByID[currentIDs[j]].RecoverableBytes
 		})
 	}
-	deletedIDs, deleteErr := deleteThreads(ctx, currentIDs, func(update codexapp.ThreadDeleteProgress) {
+	check := func(ctx context.Context, id string) error {
+		tree, ok := threadsByID[id]
+		if !ok {
+			return fmt.Errorf("Codex conversation was not in the reviewed batch")
+		}
+		err := recheckCodexCleanupTree(ctx, home, group, tree, request.CurrentLoadedThreadIDs)
+		if err != nil && ctx.Err() == nil {
+			result.SafetySkippedRoots++
+		}
+		return err
+	}
+	deletedIDs, deleteErr := deleteThreads(ctx, currentIDs, check, func(update codexapp.ThreadDeleteProgress) {
 		progress.Phase = "Deleting sessions"
 		if update.Rejected {
 			progress.ActiveRoots = max(0, progress.ActiveRoots-1)
@@ -1293,6 +1307,7 @@ func (s *Service) deleteCodexCleanupWorktree(ctx context.Context, home string, r
 	verifiedResult, verificationErr := verifyCodexCleanupGroup(verificationCtx, home, group)
 	verifiedResult.WorktreePath = result.WorktreePath
 	verifiedResult.DeletedThreadIDs = result.DeletedThreadIDs
+	verifiedResult.SafetySkippedRoots = result.SafetySkippedRoots
 	progress.VerifiedReclaimedBytes = verifiedResult.VerifiedReclaimedBytes
 	publish()
 	return verifiedResult, errors.Join(deleteErr, verificationErr)
