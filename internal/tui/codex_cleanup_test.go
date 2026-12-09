@@ -99,6 +99,7 @@ func TestCodexCleanupLayoutsKeepActionsAndColumnsVisible(t *testing.T) {
 					d.Focus = cleanupFocusSort
 				case "storage":
 					d.ShowRetained = true
+					d.LCRStorage = &service.LCRStorageUsage{Available: true, TotalBytes: 99 << 30, DiagnosticsBytes: 1 << 30}
 				case "review":
 					d.Confirming = true
 				}
@@ -118,6 +119,13 @@ func TestCodexCleanupLayoutsKeepActionsAndColumnsVisible(t *testing.T) {
 				}
 				if screen == "storage" {
 					want = "Back to cleanup"
+					rendered := ansi.Strip(view.text())
+					if !strings.Contains(rendered, "LCR data · 99.0 GiB · 1.0 GiB diagnostics") {
+						t.Fatalf("missing LCR usage in storage breakdown:\n%s", rendered)
+					}
+					if size.height >= 27 && !strings.Contains(rendered, "Stall captures expire after 30 days") {
+						t.Fatalf("missing diagnostic retention in storage breakdown:\n%s", rendered)
+					}
 				}
 				if !strings.Contains(ansi.Strip(view.text()), want) {
 					t.Fatalf("missing %s", want)
@@ -697,11 +705,12 @@ func TestCodexCleanupLandingReviewsAllEligibleBeforeDeleting(t *testing.T) {
 		second.Category: {Groups: []service.CodexCleanupWorktreeGroup{second}, Storage: service.CodexCleanupStorage{TotalBytes: 53 << 30}},
 	}}
 	m := Model{codexCleanup: &codexCleanupDialogState{Loading: true, Category: codexCleanupAllEligible}}
-	updated, _ := m.applyCodexCleanupAudit(codexCleanupAuditMsg{audit: codexCleanupAuditForCategory(overview, codexCleanupAllEligible), overview: overview})
+	updated, _ := m.applyCodexCleanupAudit(codexCleanupAuditMsg{audit: codexCleanupAuditForCategory(overview, codexCleanupAllEligible), overview: overview,
+		lcrStorage: &service.LCRStorageUsage{Available: true, Partial: true, TotalBytes: 99 << 30, DiagnosticsBytes: 1 << 30}})
 	m = updated.(Model)
 	d := m.codexCleanup
 	landing := ansi.Strip(renderCodexCleanupContent(d, 68, 22, 0, now))
-	for _, want := range []string{"3.0 GiB ready to reclaim", "Review 3.0 GiB", "6 sessions across 2 folders", "Customize"} {
+	for _, want := range []string{"3.0 GiB ready to reclaim", "Review 3.0 GiB", "6 sessions across 2 folders", "Customize", "LCR data · at least 99.0 GiB · 1.0 GiB diagnostics"} {
 		if !strings.Contains(landing, want) {
 			t.Fatalf("missing %q on landing:\n%s", want, landing)
 		}

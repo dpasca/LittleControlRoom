@@ -23,6 +23,10 @@ latest turn assessed as done and have been idle for more than an hour. It
 checks ownership, live activity, and open files. An unavailable or inconclusive
 `lsof` check blocks deletion. The policy belongs to the operator.
 
+The Storage dialog measures LCR's data directory. LCR retires its closed
+stall captures after 30 days. Workspaces and worktree recovery archives are
+accounted for in Storage and follow their own retention and approval rules.
+
 For the whole linked checkout, use LCR's `worktree.remove` control for the
 exact path. For manual review use `/clean`. If pressure persists, identify the
 filesystem, free space, largest retained output, and who owns it. A completed

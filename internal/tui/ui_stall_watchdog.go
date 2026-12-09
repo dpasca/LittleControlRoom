@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"lcroom/internal/service"
 )
 
 const (
@@ -127,22 +129,22 @@ type uiStallDiagnostics struct {
 	haveLastCapture     bool
 }
 
-func newUIStallDiagnostics(homeDir string, pid int) *uiStallDiagnostics {
+func newUIStallDiagnostics(dataDir string, pid int) *uiStallDiagnostics {
 	return &uiStallDiagnostics{
 		pid:              pid,
-		artifactRootDir:  defaultUIStallArtifactRoot(homeDir),
+		artifactRootDir:  defaultUIStallArtifactRoot(dataDir),
 		captureThreshold: uiStallCaptureThreshold,
 		watchdogPoll:     uiStallWatchdogPollInterval,
 		io:               defaultUIStallArtifactIO(),
 	}
 }
 
-func defaultUIStallArtifactRoot(homeDir string) string {
-	homeDir = strings.TrimSpace(homeDir)
-	if homeDir == "" {
+func defaultUIStallArtifactRoot(dataDir string) string {
+	dataDir = strings.TrimSpace(dataDir)
+	if dataDir == "" {
 		return filepath.Join(os.TempDir(), "lcroom-stall-captures")
 	}
-	return filepath.Join(homeDir, ".little-control-room", "stall-captures")
+	return filepath.Join(dataDir, service.LCRStallCaptureDirectory)
 }
 
 func defaultUIStallArtifactIO() uiStallArtifactIO {

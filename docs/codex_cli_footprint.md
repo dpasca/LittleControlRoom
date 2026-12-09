@@ -421,6 +421,12 @@ screen shows the reclaimable amount and opens one review for eligible
 starts one background job and processes the largest savings first. You can
 continue working while it runs and reopen it from Storage.
 
+The Storage screen also measures LCR's own data directory using allocated file
+sizes, with workspaces, worktree recovery data, and diagnostics shown in the
+breakdown. It excludes symlinks and other mounted volumes. The TUI writes stall
+captures under the configured data directory. The maintenance loop retires
+recognized captures after 30 days, once all their files are cold and closed.
+
 **Customize** is available for choosing individual folders or changing the
 stale inactivity threshold (7, 14, 30, or 90 days). The default keeps the latest
 session in each existing folder. You can explicitly include old latest

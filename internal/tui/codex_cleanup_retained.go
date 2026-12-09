@@ -41,6 +41,7 @@ func buildCodexCleanupStorage(d *codexCleanupDialogState, width, bodyH int) code
 	if storage.Partial {
 		v.add(detailWarningStyle.Render("Partial inventory · some files could not be measured."))
 	}
+	v.addLCRStorageUsage(d.LCRStorage, width, bodyH >= 27)
 	v.add("")
 	nameW := max(8, width-23)
 	column := "PROJECT / STORAGE"
