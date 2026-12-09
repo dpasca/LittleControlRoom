@@ -26,6 +26,7 @@ type newTaskDialogState struct {
 	Provider             codexapp.Provider
 	ProviderDefaultLabel string
 	Submitting           bool
+	CreatedPath          string
 }
 
 func (m *Model) openNewTaskDialog(request string, provider codexapp.Provider) tea.Cmd {
@@ -62,11 +63,9 @@ func (m Model) updateNewTaskDialogMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "m":
 		return m, m.openNewTaskModelPickerCmd()
 	case "enter":
-		request := dialog.Request
-		provider := dialog.Provider
-		m.newTaskDialog = nil
+		dialog.Submitting = true
 		m.status = "Creating scratch task..."
-		return m, m.createScratchTaskCmd(request, provider)
+		return m, m.createScratchTaskCmd(dialog.Request, dialog.Provider)
 	}
 	return m, nil
 }
@@ -137,26 +136,62 @@ func (m Model) createScratchTaskCmd(request string, provider codexapp.Provider) 
 }
 
 func (m Model) applyNewTaskResultMsg(msg newTaskResultMsg) (tea.Model, tea.Cmd) {
-	if m.newTaskDialog != nil {
-		m.newTaskDialog.Submitting = false
-	}
+	dialog := m.newTaskDialog
 	if msg.err != nil {
+		if dialog != nil {
+			dialog.Submitting = false
+		}
 		m.reportError("Scratch task setup failed", msg.err, "")
 		return m, nil
 	}
 
 	m.err = nil
-	m.newTaskDialog = nil
-	refreshCmd := m.requestProjectInvalidationCmd(invalidateProjectStructure(""))
-	m.focusedPane = focusProjects
-	m.preferredSelectPath = msg.result.TaskPath
-	m.status = "Scratch task created and added to the list"
+	if dialog == nil {
+		dialog = &newTaskDialogState{Submitting: true}
+		m.newTaskDialog = dialog
+	}
+	dialog.CreatedPath = msg.result.TaskPath
+	dialog.Provider = explicitEmbeddedProvider(msg.provider)
+	if m.archiveMode == projectArchiveArchived {
+		m.archiveMode = projectArchiveMain
+	}
+	m.status = "Scratch task created. Updating the project list..."
 	if provider := explicitEmbeddedProvider(msg.provider); provider != "" {
 		m.rememberEmbeddedProvider(provider)
 		m.setEmbeddedLaunchProviderOverride(msg.result.TaskPath, provider)
-		m.status += "; Enter opens " + provider.Label()
 	}
+	refreshCmd := m.requestProjectInvalidationCmd(invalidateProjectStructure(""))
 	return m, refreshCmd
+}
+
+func (m *Model) finishNewTaskSelection(reloadPending bool, loadErr error) {
+	dialog := m.newTaskDialog
+	if dialog == nil || dialog.CreatedPath == "" {
+		return
+	}
+	if loadErr == nil {
+		if idx := m.indexByPath(dialog.CreatedPath); idx >= 0 {
+			m.selected = idx
+			m.focusedPane = focusProjects
+			m.ensureSelectionVisible()
+			m.newTaskDialog = nil
+			m.status = "Scratch task created and added to the list"
+			if dialog.Provider != "" {
+				m.status += "; Enter opens " + dialog.Provider.Label()
+			}
+			return
+		}
+	}
+	// An earlier reload can finish after creation with a snapshot taken before it.
+	if reloadPending {
+		return
+	}
+	m.newTaskDialog = nil
+	if loadErr != nil {
+		m.status = "Scratch task created, but the project list failed to refresh"
+		return
+	}
+	m.status = "Scratch task created, but its row is unavailable in the current list"
 }
 
 func (m Model) renderNewTaskOverlay(body string, bodyW, bodyH int) string {
@@ -175,9 +210,15 @@ func (m Model) renderNewTaskContent(width int) string {
 	}
 	lines := []string{
 		commandPaletteTitleStyle.Render("New Task"),
-		commandPaletteHintStyle.Render("Create a scratch task and choose which embedded agent Enter should open."),
-		"",
 	}
+	if dialog.Submitting {
+		progress := "Creating scratch task..."
+		if dialog.CreatedPath != "" {
+			progress = "Scratch task created. Updating the project list..."
+		}
+		return strings.Join(append(lines, commandPaletteHintStyle.Render(progress)), "\n")
+	}
+	lines = append(lines, commandPaletteHintStyle.Render("Create a scratch task and choose which embedded agent Enter should open."), "")
 	request := strings.TrimSpace(dialog.Request)
 	if request == "" {
 		request = "Untitled scratch task"

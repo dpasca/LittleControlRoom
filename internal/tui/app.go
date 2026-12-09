@@ -2114,6 +2114,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.loading = false
 			m.err = msg.err
 			m.status = projectLoadFailedStatus(len(m.projects) > 0)
+			m.finishNewTaskSelection(reloadCmd != nil, msg.err)
 			return m, reloadCmd
 		}
 		startupEmptyCache := m.status == initialProjectsStatus && len(msg.projects) == 0 && len(msg.archivedProjects) == 0
@@ -2152,6 +2153,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !startupEmptyCache && (strings.TrimSpace(m.status) == "" || m.status == initialProjectsStatus || recoveredProjectLoad || len(m.projects) == 0) {
 			m.status = loadedProjectsStatus(len(m.projects), m.sortMode, m.visibility, m.projectFilter)
 		}
+		m.finishNewTaskSelection(reloadCmd != nil, nil)
 		if len(m.projects) > 0 {
 			m.syncDetailViewport(false)
 			return m, batchCmds(reloadCmd, m.requestSelectedProjectDetailViewCmd(), m.requestProcessScanCmd(""))

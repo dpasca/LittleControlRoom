@@ -57,6 +57,20 @@ func TestDispatchNewTaskCommandOpensProviderDialogBeforeCreate(t *testing.T) {
 	if got.newTaskDialog.Provider != codexapp.ProviderCodex {
 		t.Fatalf("default dialog provider = %q, want Codex", got.newTaskDialog.Provider)
 	}
+	category, err := st.CreateProjectCategory(ctx, "Private")
+	if err != nil {
+		t.Fatalf("create category: %v", err)
+	}
+	oldTask := model.ProjectSummary{
+		Path: filepath.Join(cfg.ScratchRoot, "old-task"), Name: "Old task",
+		Kind: model.ProjectKindScratchTask, CategoryID: category.ID, PresentOnDisk: true, InScope: true, ManuallyAdded: true,
+	}
+	got.archiveMode = projectArchiveCategory
+	got.selectedCategoryID = category.ID
+	got.projectCategories = []model.ProjectCategory{category}
+	got.allProjects = []model.ProjectSummary{oldTask}
+	got.rebuildProjectList(oldTask.Path)
+	got.projectsReloadInFlight = true
 	if !strings.Contains(got.status, "New task dialog open") {
 		t.Fatalf("status = %q, want dialog status", got.status)
 	}
@@ -84,11 +98,30 @@ func TestDispatchNewTaskCommandOpensProviderDialogBeforeCreate(t *testing.T) {
 
 	updated, _ = got.applyNewTaskResultMsg(msg)
 	got = updated.(Model)
-	if got.newTaskDialog != nil {
-		t.Fatalf("dialog should close after scratch task creation")
+	if got.newTaskDialog == nil || !got.newTaskDialog.Submitting {
+		t.Fatal("dialog should keep Enter from opening the old row while the list refreshes")
 	}
-	if got.preferredSelectPath != msg.result.TaskPath {
-		t.Fatalf("preferredSelectPath = %q, want created task path %q", got.preferredSelectPath, msg.result.TaskPath)
+	stale := projectsMsg{projects: []model.ProjectSummary{oldTask}, categories: []model.ProjectCategory{category}}
+	updated, reload := got.Update(stale)
+	got = updated.(Model)
+	if reload == nil || got.currentSelectedProjectPath() != oldTask.Path {
+		t.Fatalf("stale snapshot selection = %q, reload scheduled = %v", got.currentSelectedProjectPath(), reload != nil)
+	}
+	updated, cmd = got.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	got = updated.(Model)
+	if cmd != nil || got.newTaskDialog == nil {
+		t.Fatal("Enter should stay in the busy dialog until the new row is visible")
+	}
+	fresh := stale
+	newTask, err := st.GetProjectSummary(ctx, msg.result.TaskPath, false)
+	if err != nil {
+		t.Fatalf("read created task: %v", err)
+	}
+	fresh.projects = append(fresh.projects, newTask)
+	updated, _ = got.Update(fresh)
+	got = updated.(Model)
+	if got.newTaskDialog != nil || got.currentSelectedProjectPath() != msg.result.TaskPath {
+		t.Fatalf("fresh snapshot should close the dialog and select %q, selected %q", msg.result.TaskPath, got.currentSelectedProjectPath())
 	}
 	if got.status != "Scratch task created and added to the list; Enter opens Codex" {
 		t.Fatalf("status = %q, want created status", got.status)
@@ -260,8 +293,10 @@ func TestDispatchNewTaskCommandCanPreselectAssistant(t *testing.T) {
 	if fresh := (Model{}).preferredEmbeddedProviderForProject(summary); fresh != codexapp.ProviderOpenCode {
 		t.Fatalf("fresh model preferred provider = %q, want OpenCode", fresh)
 	}
-	if !strings.Contains(got.status, "Enter opens OpenCode") {
-		t.Fatalf("status = %q, want OpenCode launch hint", got.status)
+	updated, _ = got.Update(projectsMsg{projects: []model.ProjectSummary{summary}})
+	got = updated.(Model)
+	if !strings.Contains(got.status, "Enter opens OpenCode") || got.currentSelectedProjectPath() != summary.Path {
+		t.Fatalf("status = %q, selection = %q, want OpenCode launch hint and new task selected", got.status, got.currentSelectedProjectPath())
 	}
 }
 
