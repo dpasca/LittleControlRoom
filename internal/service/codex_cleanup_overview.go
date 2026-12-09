@@ -54,6 +54,7 @@ type codexCleanupInventory struct {
 	records      map[string]store.DeletedWorktreeRecord
 	protected    map[string]bool
 	inspected    map[string]codexCleanupInspection
+	lineageCache codexCleanupLineageCache
 }
 
 type codexCleanupInspection struct {
@@ -63,6 +64,16 @@ type codexCleanupInspection struct {
 	lineageErr error
 }
 
+type codexCleanupCachedLineage struct {
+	path    string
+	version codexCleanupRolloutVersion
+	lineage codexstate.ThreadLineage
+}
+
+// Scoped to one confirmed batch. Every audit still obtains the current index
+// and checks the live file and its path before reusing parsed session metadata.
+type codexCleanupLineageCache map[string]codexCleanupCachedLineage
+
 func (input codexCleanupInventory) inspectThread(thread codexstate.Thread) codexCleanupInspection {
 	if inspection, exists := input.inspected[thread.ID]; exists {
 		return inspection
@@ -70,7 +81,17 @@ func (input codexCleanupInventory) inspectThread(thread codexstate.Thread) codex
 	file, err := input.rolloutScope.inspect(thread.ID, thread.RolloutPath)
 	inspection := codexCleanupInspection{file: file, fileErr: err}
 	if err == nil {
-		inspection.lineage, inspection.lineageErr = codexstate.ReadThreadLineage(file.Path, thread.ID)
+		cached, exists := input.lineageCache[thread.ID]
+		if exists && cached.path == file.Path && cached.version == file.version {
+			inspection.lineage = cached.lineage
+		} else {
+			inspection.lineage, inspection.lineageErr = codexstate.ReadThreadLineage(file.Path, thread.ID)
+			if input.lineageCache != nil && inspection.lineageErr == nil && inspection.lineage.Known {
+				if after, err := readCodexCleanupRolloutVersion(file.Path); err == nil && after == file.version {
+					input.lineageCache[thread.ID] = codexCleanupCachedLineage{file.Path, file.version, inspection.lineage}
+				}
+			}
+		}
 	}
 	if input.inspected != nil {
 		input.inspected[thread.ID] = inspection

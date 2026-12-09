@@ -66,7 +66,7 @@ type codexCleanupDialogState struct {
 	CancelRequested  bool
 	ErrorMessage     string
 	Progress         *atomic.Pointer[codexCleanupProgressSnapshot]
-	GroupStartedAt   time.Time
+	StartedAt        time.Time
 	Batch            *codexCleanupBatch
 	DiskFreeAfter    *uint64
 }
@@ -79,11 +79,14 @@ type codexCleanupProgressSnapshot struct {
 
 func (d *codexCleanupDialogState) progressSnapshot() codexCleanupProgressSnapshot {
 	if d.Progress != nil {
-		if p := d.Progress.Load(); p != nil && (d.Batch == nil || p.GroupIndex == d.QueueIndex) {
-			return *p
+		if p := d.Progress.Load(); p != nil {
+			if d.Batch == nil || p.GroupIndex == d.QueueIndex {
+				return *p
+			}
+			return codexCleanupProgressSnapshot{UpdatedAt: p.UpdatedAt}
 		}
 	}
-	return codexCleanupProgressSnapshot{UpdatedAt: d.GroupStartedAt}
+	return codexCleanupProgressSnapshot{UpdatedAt: d.StartedAt}
 }
 
 type codexCleanupDeleteResult struct {
@@ -237,7 +240,7 @@ func (m *Model) startCodexCleanupGroupDelete(group service.CodexCleanupWorktreeG
 	if m.codexCleanup != nil {
 		m.codexCleanup.Cancel = cancel
 		m.codexCleanup.Progress = progress
-		m.codexCleanup.GroupStartedAt = m.currentTime()
+		m.codexCleanup.StartedAt = m.currentTime()
 	}
 	progress.Store(&codexCleanupProgressSnapshot{CodexCleanupProgress: service.CodexCleanupProgress{Phase: "Preparing cleanup", TotalRoots: len(rootThreadIDs)}, UpdatedAt: m.currentTime()})
 	return func() tea.Msg {
@@ -487,10 +490,17 @@ func (m Model) updateCodexCleanupMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			dialog.Results = nil
 			dialog.ErrorMessage = ""
 			if dialog.hasOverview() {
-				// Recover the most space first even when the user reordered the review.
+				// Codex performs about the same metadata scan for each root.
+				// Start with folders that reclaim the most bytes per request.
 				dialog.Queue = append([]service.CodexCleanupWorktreeGroup(nil), dialog.Queue...)
 				sort.SliceStable(dialog.Queue, func(i, j int) bool {
-					return dialog.Queue[i].RecoverableBytes > dialog.Queue[j].RecoverableBytes
+					left, right := dialog.Queue[i], dialog.Queue[j]
+					leftPerRoot := float64(left.RecoverableBytes) / float64(max(1, len(left.Threads)))
+					rightPerRoot := float64(right.RecoverableBytes) / float64(max(1, len(right.Threads)))
+					if leftPerRoot == rightPerRoot {
+						return left.RecoverableBytes > right.RecoverableBytes
+					}
+					return leftPerRoot > rightPerRoot
 				})
 				return m, m.startCodexCleanupBatch()
 			}
@@ -642,9 +652,9 @@ func renderCodexCleanupProgress(dialog *codexCleanupDialogState, width, spinnerF
 		detailField("Root sessions", fmt.Sprintf("%d/%d completed · %d in flight", p.CompletedRoots, p.TotalRoots, p.ActiveRoots)),
 		detailField("Verified reclaimed", reclaimedText),
 	}
-	if !dialog.GroupStartedAt.IsZero() {
+	if !dialog.StartedAt.IsZero() {
 		waiting := time.Duration(max(0, int(now.Sub(p.UpdatedAt)/time.Second))) * time.Second
-		lines = append(lines, detailField("Time", cleanupJobTiming(now, dialog.GroupStartedAt, p.UpdatedAt)))
+		lines = append(lines, detailField("Time", cleanupJobTiming(now, dialog.StartedAt, p.UpdatedAt)))
 		if waiting >= 15*time.Second {
 			lines = append(lines, renderWrappedDialogTextLines(detailMutedStyle, width, "Still waiting for deletion or storage verification; Esc stops remaining work.")...)
 		}

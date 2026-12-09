@@ -75,6 +75,51 @@ func LookupThreads(ctx context.Context, codexHome string, ids []string) (map[str
 	return byID, nil
 }
 
+// ReadCleanupBoundary counts the live folder rows and finds source-encoded
+// children of the reviewed threads without loading or sorting full thread rows.
+// A child may be indexed with a different or missing working directory.
+func ReadCleanupBoundary(ctx context.Context, home, cwd string, reviewed map[string]bool) (int, map[string][]string, error) {
+	u := url.URL{Scheme: "file", Path: filepath.Join(ResolveHomeRoot(home), "state_5.sqlite"), RawQuery: "mode=ro"}
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		return 0, nil, err
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	columns, err := codexThreadColumns(ctx, db)
+	if err != nil {
+		return 0, nil, err
+	}
+	source := "''"
+	if columns["source"] {
+		source = "COALESCE(source, '')"
+	}
+	rows, err := db.QueryContext(ctx, "SELECT COALESCE(id, ''), COALESCE(cwd, ''), "+source+" FROM threads")
+	if err != nil {
+		return 0, nil, err
+	}
+	defer rows.Close()
+	count := 0
+	children := make(map[string][]string)
+	for rows.Next() {
+		var id, path, source string
+		if err := rows.Scan(&id, &path, &source); err != nil {
+			return 0, nil, err
+		}
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if cleanThreadPath(path) == cwd {
+			count++
+		}
+		if parent := ThreadSourceParentID(source); reviewed[parent] {
+			children[parent] = append(children[parent], id)
+		}
+	}
+	return count, children, rows.Err()
+}
+
 // ExistingThreadIDs checks only the selected index keys, without loading the
 // complete session inventory. A missing/unreadable index fails verification.
 func ExistingThreadIDs(ctx context.Context, codexHome string, ids []string) (map[string]bool, error) {

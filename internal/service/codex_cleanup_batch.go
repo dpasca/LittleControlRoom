@@ -6,13 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 
 	"lcroom/internal/codexapp"
 	"lcroom/internal/codexstate"
 )
-
-const codexCleanupBatchGroupTimeout = 30 * time.Minute
 
 type codexCleanupBatchUnavailable struct{ error }
 
@@ -87,13 +84,12 @@ func (s *Service) deleteCodexCleanupBatch(ctx context.Context, home string, requ
 		}
 		return deleted, err
 	}
+	lineage := make(codexCleanupLineageCache)
 	for _, request := range requests {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		groupCtx, cancel := context.WithTimeout(ctx, codexCleanupBatchGroupTimeout)
-		result, err := s.deleteCodexCleanupWorktree(groupCtx, home, request, runDelete, true)
-		cancel()
+		result, err := s.deleteCodexCleanupWorktree(ctx, home, request, runDelete, lineage)
 		if report != nil {
 			report(request, result, err)
 		}
