@@ -37,11 +37,19 @@ checkout.
 
 ## Palace integration
 
+For project navigation, the host's `GET /projects` includes an optional
+`owner_boards` array with each registered board's `id`, `title`, and root
+`url`. It is attached to the exact project or linked checkout in the registry.
+Use these links whenever the project is shown, including when it has no
+pending decisions or the board is offline. Project reads never wait for a
+board to respond. The links are only included on loopback requests and follow
+the visibility rules of the project list.
+
 The Palace backend can read `GET /api/owner-boards` from the same local LCR
-listener it uses for project status. The endpoint is host-only and uses the
-same project visibility filtering as LCR's other read surfaces. The version
-1 envelope includes `as_of` and `boards`. For each board, use the following
-fields.
+listener for card, availability, and receipt updates. The endpoint is host-only
+and uses the same project visibility filtering as LCR's other read surfaces.
+The version 1 envelope includes `as_of` and `boards`. For each board, use the
+following fields.
 
 | Field | Meaning |
 | --- | --- |

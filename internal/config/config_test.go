@@ -1251,11 +1251,22 @@ func TestSaveEditableSettingsBacksUpExistingConfig(t *testing.T) {
 	}
 }
 
-func TestSaveEditableSettingsKeepsPrivateReaders(t *testing.T) {
+func TestSaveEditableSettingsKeepsFileOnlySettings(t *testing.T) {
 	useTempHome(t)
 	path := filepath.Join(t.TempDir(), "config.toml")
 	want := []string{"/work/one", "~/work/two"}
 	raw := fmt.Sprintf("private_readers = [%q, %q]\n", want[0], want[1])
+	boardPath := filepath.Join(t.TempDir(), "project")
+	raw += fmt.Sprintf(`
+[[owner_boards]]
+id = "prototype"
+title = "Steel Crisis"
+project_path = %q
+url = "http://127.0.0.1:8745/"
+legacy_acceptance = true
+director_provider = "codex"
+director_session_id = "director-1"
+`, boardPath)
 	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1271,6 +1282,15 @@ func TestSaveEditableSettingsKeepsPrivateReaders(t *testing.T) {
 	}
 	if !saved.PrivacyMode || !reflect.DeepEqual(saved.Paths, want) {
 		t.Fatalf("saved policy = %#v, want privacy mode on and paths %q", saved, want)
+	}
+	cfg, err := Parse("scan", []string{"--config", path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantBoard := OwnerBoard{ID: "prototype", Title: "Steel Crisis", ProjectPath: boardPath, URL: "http://127.0.0.1:8745/",
+		LegacyAcceptance: true, DirectorProvider: "codex", DirectorSessionID: "director-1"}
+	if len(cfg.OwnerBoards) != 1 || cfg.OwnerBoards[0] != wantBoard {
+		t.Fatalf("saved boards = %#v, want %#v", cfg.OwnerBoards, wantBoard)
 	}
 }
 

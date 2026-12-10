@@ -596,18 +596,18 @@ func SaveEditableSettings(path string, settings EditableSettings) error {
 	if path == "" {
 		return fmt.Errorf("config path is required")
 	}
-	privateReaders, err := readPrivateReaderSettings(path)
-	if err != nil {
+	var fileOnly struct {
+		PrivateReaders *[]string    `toml:"private_readers,omitempty"`
+		OwnerBoards    []OwnerBoard `toml:"owner_boards,omitempty"`
+	}
+	if err := readOptionalConfigFields(path, &fileOnly); err != nil {
 		return err
 	}
-	content := renderEditableSettings(settings)
-	if privateReaders.Paths != nil {
-		raw, err := toml.Marshal(map[string][]string{"private_readers": privateReaders.Paths})
-		if err != nil {
-			return fmt.Errorf("encode private_readers: %w", err)
-		}
-		content += string(raw)
+	encoded, err := toml.Marshal(fileOnly)
+	if err != nil {
+		return fmt.Errorf("encode file-only settings: %w", err)
 	}
+	content := renderEditableSettings(settings) + string(encoded)
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create config directory: %w", err)

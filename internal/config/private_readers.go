@@ -19,18 +19,23 @@ type privateReaderSettings struct {
 }
 
 func readPrivateReaderSettings(path string) (privateReaderSettings, error) {
+	var settings privateReaderSettings
+	err := readOptionalConfigFields(path, &settings)
+	return settings, err
+}
+
+func readOptionalConfigFields(path string, fields any) error {
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return privateReaderSettings{}, nil
+		return nil
 	}
 	if err != nil {
-		return privateReaderSettings{}, fmt.Errorf("read config file %s: %w", path, err)
+		return fmt.Errorf("read config file %s: %w", path, err)
 	}
-	var settings privateReaderSettings
-	if err := toml.Unmarshal(raw, &settings); err != nil {
-		return privateReaderSettings{}, fmt.Errorf("parse config file %s: %w", path, err)
+	if err := toml.Unmarshal(raw, fields); err != nil {
+		return fmt.Errorf("parse config file %s: %w", path, err)
 	}
-	return settings, nil
+	return nil
 }
 
 // AllowsPrivateReads checks the current config for an exact project path.

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +19,92 @@ import (
 	"lcroom/internal/service"
 	"lcroom/internal/store"
 )
+
+func TestProjectListExposesBoardLinkOnItsExactCheckout(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	root, checkout := filepath.Join(dir, "game"), filepath.Join(dir, "game--prototype")
+	db, err := store.Open(filepath.Join(dir, "projects.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	for _, project := range []model.ProjectState{
+		{Path: root, Name: "Game", InScope: true, UpdatedAt: time.Now()},
+		{Path: checkout, Name: "Prototype", InScope: true, UpdatedAt: time.Now(),
+			WorktreeRootPath: root, WorktreeKind: model.WorktreeKindLinked},
+	} {
+		if err := db.UpsertProjectState(ctx, project); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var requests atomic.Int32
+	board := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		switch r.URL.Path {
+		case "/api/owner":
+			_, _ = io.WriteString(w, `{"items":[]}`)
+		case "/api/state":
+			_, _ = io.WriteString(w, `{"items":{}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(board.Close)
+	cfg := config.Default()
+	cfg.DataDir = dir
+	cfg.OwnerBoards = []config.OwnerBoard{{
+		ID: "prototype", Title: "Mech game", ProjectPath: checkout, URL: board.URL + "/",
+	}}
+	handler := New(service.New(cfg, db, events.NewBus(), nil)).Handler(ctx)
+
+	read := func(endpoint, remoteAddr string, result any) {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodGet, endpoint, nil)
+		request.RemoteAddr = remoteAddr
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("%s returned %d: %s", endpoint, response.Code, response.Body)
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), result); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const loopback = "127.0.0.1:40001"
+	var projects []projectWithOwnerBoardLinks
+	read("/projects", loopback, &projects)
+	if len(projects) != 2 || requests.Load() != 0 {
+		t.Fatalf("project list must retain both checkouts without polling: %#v", projects)
+	}
+	for _, project := range projects {
+		if project.Path == checkout {
+			want := ownerBoardLink{ID: "prototype", Title: "Mech game", URL: board.URL + "/"}
+			if len(project.OwnerBoards) != 1 || project.OwnerBoards[0] != want {
+				t.Fatalf("prototype is missing its board link: %#v", project)
+			}
+		} else if len(project.OwnerBoards) != 0 {
+			t.Fatalf("link appeared on an unrelated project: %#v", project)
+		}
+	}
+
+	var lanProjects []projectWithOwnerBoardLinks
+	read("/projects", "192.0.2.10:40001", &lanProjects)
+	for _, project := range lanProjects {
+		if len(project.OwnerBoards) != 0 {
+			t.Fatalf("project list exposed a host-only board link: %#v", project)
+		}
+	}
+
+	var inventory ownerBoardInventory
+	read("/api/owner-boards", loopback, &inventory)
+	if len(inventory.Boards) != 1 || inventory.Boards[0].Availability != "online" ||
+		len(inventory.Boards[0].OpenCards) != 0 || inventory.Boards[0].URL != board.URL+"/" {
+		t.Fatalf("inventory must retain an online board without open cards: %#v", inventory.Boards)
+	}
+}
 
 func TestOwnerBoardsTrackLegacyCardsHandoffAndOfflineReceipts(t *testing.T) {
 	ctx := t.Context()
@@ -185,5 +272,8 @@ func TestOwnerBoardsTrackLegacyCardsHandoffAndOfflineReceipts(t *testing.T) {
 	private := New(service.New(cfg, db, events.NewBus(), nil)).Handler(ctx)
 	if got := inventory(private); len(got) != 0 {
 		t.Fatalf("privacy mode exposed an owner board: %#v", got)
+	}
+	if body := read(private, "/projects?historical=1", http.StatusOK).Body.String(); body != "[]\n" {
+		t.Fatalf("privacy mode exposed the project or its board link: %s", body)
 	}
 }

@@ -20,9 +20,9 @@ type OwnerBoard struct {
 	Title             string           `toml:"title"`
 	ProjectPath       string           `toml:"project_path"`
 	URL               string           `toml:"url"`
-	LegacyAcceptance  bool             `toml:"legacy_acceptance"`
-	DirectorProvider  control.Provider `toml:"director_provider"`
-	DirectorSessionID string           `toml:"director_session_id"`
+	LegacyAcceptance  bool             `toml:"legacy_acceptance,omitempty"`
+	DirectorProvider  control.Provider `toml:"director_provider,omitempty"`
+	DirectorSessionID string           `toml:"director_session_id,omitempty"`
 }
 
 func normalizeOwnerBoards(boards []OwnerBoard) error {

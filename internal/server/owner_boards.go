@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"time"
 
+	"lcroom/internal/config"
+	"lcroom/internal/model"
 	"lcroom/internal/service"
 )
 
@@ -24,6 +26,33 @@ type ownerBoardInventory struct {
 	SchemaVersion int                        `json:"schema_version"`
 	AsOf          time.Time                  `json:"as_of"`
 	Boards        []service.OwnerBoardStatus `json:"boards"`
+}
+
+type ownerBoardLink struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	URL   string `json:"url"`
+}
+
+type projectWithOwnerBoardLinks struct {
+	model.ProjectSummary
+	OwnerBoards []ownerBoardLink `json:"owner_boards,omitempty"`
+}
+
+// Attach configured links without polling the boards. A board belongs to
+// its exact checkout, even when that checkout is part of a worktree family.
+func projectsWithOwnerBoardLinks(projects []model.ProjectSummary, boards []config.OwnerBoard) []projectWithOwnerBoardLinks {
+	linksByPath := make(map[string][]ownerBoardLink, len(boards))
+	for _, board := range boards {
+		linksByPath[board.ProjectPath] = append(linksByPath[board.ProjectPath], ownerBoardLink{
+			ID: board.ID, Title: board.Title, URL: board.URL,
+		})
+	}
+	result := make([]projectWithOwnerBoardLinks, len(projects))
+	for i, project := range projects {
+		result[i] = projectWithOwnerBoardLinks{ProjectSummary: project, OwnerBoards: linksByPath[project.Path]}
+	}
+	return result
 }
 
 func (s *Server) handleOwnerBoards(w http.ResponseWriter, r *http.Request) {

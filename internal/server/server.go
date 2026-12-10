@@ -289,6 +289,10 @@ func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.populateProjectBriefs(r.Context(), projects, visible)
+	if mobileAuthRemoteIsLoopback(r.RemoteAddr) && len(cfg.OwnerBoards) > 0 {
+		writeJSON(w, projectsWithOwnerBoardLinks(visible, cfg.OwnerBoards))
+		return
+	}
 	writeJSON(w, visible)
 }
 
