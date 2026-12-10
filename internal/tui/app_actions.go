@@ -557,6 +557,8 @@ func (m Model) dispatchCommand(inv commands.Invocation) (tea.Model, tea.Cmd) {
 		return m, m.openProjectCollaborations(m.currentSelectedProjectPath())
 	case commands.KindWakeups:
 		return m, m.openWakeups("")
+	case commands.KindDeliveries:
+		return m, m.openEngineerDeliveries()
 	case commands.KindSettings:
 		return m, m.openSettingsMode()
 	case commands.KindSkills:

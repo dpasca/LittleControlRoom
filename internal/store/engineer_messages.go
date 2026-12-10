@@ -83,6 +83,11 @@ func (s *Store) CreateEngineerMessage(ctx context.Context, message control.Engin
 		message.TodoID != 0 || message.EngineerModelSelection != (control.EngineerModelSelection{})) {
 		return control.EngineerMessage{}, errors.New("current-session messages require resume_or_new without an exact target, task callback, model change, or TODO redirect")
 	}
+	if message.SessionMode == control.SessionModeStartIfClosed &&
+		(message.TargetSessionID != "" || message.RequestedTargetSessionID != "" || message.AgentTaskID != "" ||
+			message.TodoID != 0 || !message.DeliverAt.IsZero() || message.EngineerModelSelection != (control.EngineerModelSelection{})) {
+		return control.EngineerMessage{}, errors.New("start_if_closed requires an immediate assignment without an exact target, task callback, model change, or TODO redirect")
+	}
 	message.Prompt = strings.TrimSpace(message.Prompt)
 	message.TodoLabel = strings.TrimSpace(message.TodoLabel)
 	message.TodoText = strings.TrimSpace(message.TodoText)
@@ -493,7 +498,8 @@ func (s *Store) recordEngineerMessageState(ctx context.Context, id string, state
 	}
 	// Only the host's proven pre-submission refusal may release a current-session
 	// binding. Interrupted/uncertain submissions keep their recipient on retry.
-	clearTarget := current.FollowCurrentSession && !current.SubmissionUncertain && state == control.EngineerMessageQueued && targetSessionID == ""
+	clearTarget := (current.FollowCurrentSession || current.SessionMode == control.SessionModeStartIfClosed) &&
+		!current.SubmissionUncertain && state == control.EngineerMessageQueued && targetSessionID == ""
 	_, err = tx.ExecContext(ctx, `
 		UPDATE engineer_messages
 		SET state = ?,

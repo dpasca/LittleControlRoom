@@ -210,6 +210,8 @@ func renderEngineerSendPromptConfirmation(input control.EngineerSendPromptInput,
 	mode := "resume or open"
 	if input.SessionMode == control.SessionModeNew {
 		mode = "start fresh"
+	} else if input.SessionMode == control.SessionModeStartIfClosed {
+		mode = "Use open session or start a fresh one if closed"
 	}
 	visibility := "background"
 	if input.Reveal {
@@ -217,6 +219,9 @@ func renderEngineerSendPromptConfirmation(input control.EngineerSendPromptInput,
 	}
 
 	headline := "Routine handoff: send a message to an engineer session"
+	if input.SessionMode == control.SessionModeStartIfClosed {
+		headline = "Assignment with permission to launch the recipient"
+	}
 	if input.Scheduled() {
 		headline = "Scheduled wakeup: resume an engineer session later, possibly while you are away"
 	}

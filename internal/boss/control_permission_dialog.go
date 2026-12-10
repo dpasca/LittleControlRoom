@@ -105,6 +105,14 @@ func permissionChoiceLabel(op control.Operation, choice PermissionChoice) string
 // permissionChoiceHint explains the highlighted choice in plain terms.
 func permissionChoiceHint(op control.Operation, choice PermissionChoice, limit int) string {
 	same := " Same action, target and settings only; revoke with /collab."
+	if input, err := engineerSendPromptInputFromInvocation(op.Invocation); err == nil &&
+		input.SessionMode == control.SessionModeStartIfClosed {
+		launch := " May start " + input.Provider.Label() + " in " + filepath.Base(input.ProjectPath) + " if closed."
+		if choice == PermissionAllowOnce {
+			return "Approves this assignment and its optional launch." + launch
+		}
+		same = launch + " Revoke with /collab."
+	}
 	if limit > 0 {
 		same += fmt.Sprintf(" Covers %d launches including this one.", limit)
 	}

@@ -45,3 +45,35 @@ func TestCurrentSessionAddressingValidationAndPermission(t *testing.T) {
 		t.Fatal("current-session addressing silently widened an existing exact-session permission")
 	}
 }
+
+func TestStartIfClosedUsesSeparateLaunchPermission(t *testing.T) {
+	op := Operation{ProjectPath: "/caller", Provider: "codex", SessionKey: "caller-key", Capability: CapabilityEngineerSendPrompt}
+	input := EngineerSendPromptInput{ProjectPath: "/target", Provider: ProviderClaudeCode, SessionMode: SessionModeStartIfClosed, Prompt: "A new assignment"}
+	setInput := func(input EngineerSendPromptInput) {
+		t.Helper()
+		args, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		op.Invocation = Invocation{Capability: op.Capability, Args: args}
+	}
+	setInput(input)
+	launch, ok := PermissionForOperation(op)
+	if !ok || launch.Target != "/target" {
+		t.Fatalf("launch permission = %+v, eligible = %v", launch, ok)
+	}
+	if _, ok := CollaborationForOperation(op); ok {
+		t.Fatal("a messaging grant would authorize a launch")
+	}
+	input.SessionMode = SessionModeResumeOrNew
+	input.FollowCurrentSession = true
+	setInput(input)
+	message, ok := PermissionForOperation(op)
+	if !ok || message.Constraints == launch.Constraints {
+		t.Fatalf("message permission = %+v, eligible = %v", message, ok)
+	}
+	input.SessionMode = SessionModeStartIfClosed
+	if _, err := NormalizeEngineerSendPromptInput(input); err == nil {
+		t.Fatal("accepted two conflicting delivery modes")
+	}
+}

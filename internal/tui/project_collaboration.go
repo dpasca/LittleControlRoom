@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -175,6 +176,13 @@ func (m Model) renderProjectCollaborations(body string, width, height int) strin
 				scope += fmt.Sprintf(" · %d/%d used", p.Used, p.Limit)
 			}
 			action := string(p.Capability)
+			if p.Capability == control.CapabilityEngineerSendPrompt {
+				var input control.EngineerSendPromptInput
+				if json.Unmarshal([]byte(p.Constraints), &input) == nil && input.SessionMode == control.SessionModeStartIfClosed {
+					action = "Assign and start " + input.Provider.Label() + " if closed"
+					scope = control.Provider(p.Provider).Label() + " caller · " + scope
+				}
+			}
 			if p.Scope == control.PermissionScopeSessionWorkers {
 				action = "Worker delegation"
 				scope += fmt.Sprintf(" · unlimited · %d used", p.Used)

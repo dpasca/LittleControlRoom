@@ -1699,7 +1699,7 @@ func (m *Model) openCodexSessionCmdPreparedWithModelPreference(
 			}
 		}
 		attemptLimit := 1
-		if req.ForceNew {
+		if req.ForceNew && !req.RequireNoLiveSession {
 			attemptLimit = maxForceNewEmbeddedOpenAttempts
 		}
 		var (

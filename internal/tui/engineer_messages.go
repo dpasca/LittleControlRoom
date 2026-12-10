@@ -283,6 +283,10 @@ type engineerMessageDisposition struct {
 }
 
 func (m Model) engineerMessageDisposition(message control.EngineerMessage) engineerMessageDisposition {
+	startIfClosed := message.SessionMode == control.SessionModeStartIfClosed
+	if startIfClosed && message.SubmissionUncertain {
+		return engineerMessageDisposition{failure: errors.New("delivery may have reached the recipient before LCR restarted. Check the destination before resubmitting")}
+	}
 	project, err := m.resolveControlProjectRef(message.ProjectPath, "")
 	if err != nil {
 		return engineerMessageDisposition{wait: true, waitReason: "project-unloaded", waitStatus: "Message is waiting for the destination project to load; delivery will retry automatically until its deadline."}
@@ -294,8 +298,8 @@ func (m Model) engineerMessageDisposition(message control.EngineerMessage) engin
 	if provider == "" {
 		return engineerMessageDisposition{project: project, failure: errors.New("engineer message provider is unavailable")}
 	}
-	forceNew := message.SessionMode == control.SessionModeNew
 	snapshot, live := m.liveEmbeddedSnapshotForProject(project.Path, provider)
+	forceNew := message.SessionMode == control.SessionModeNew || startIfClosed && !live
 	if !forceNew && !live && message.FollowCurrentSession {
 		status := fmt.Sprintf("Message is waiting for an open %s session.", provider.Label())
 		if current, ok := m.managedEmbeddedProviderForProject(project.Path); ok && current != provider {
@@ -308,7 +312,7 @@ func (m Model) engineerMessageDisposition(message control.EngineerMessage) engin
 			waitStatus: status + " Open the requested session before the delivery deadline.",
 		}
 	}
-	if !message.FollowCurrentSession && (forceNew || strings.TrimSpace(message.TargetSessionID) == "") {
+	if !message.FollowCurrentSession && (forceNew || startIfClosed || strings.TrimSpace(message.TargetSessionID) == "") {
 		if err := m.engineerSendProviderConflict(project, provider, message.SessionMode, false); err != nil {
 			return engineerMessageDisposition{project: project, failure: err}
 		}
@@ -330,6 +334,9 @@ func (m Model) engineerMessageDisposition(message control.EngineerMessage) engin
 		return engineerMessageDisposition{project: project, deliver: true, bindSessionID: targetSessionID}
 	}
 	liveSessionID := strings.TrimSpace(snapshot.ThreadID)
+	if startIfClosed && liveSessionID == "" {
+		return engineerMessageDisposition{project: project, wait: true, waitReason: "recipient-starting", waitStatus: "The destination session is still opening. Delivery retries once its session ID is available."}
+	}
 	if targetSessionID == "" {
 		targetSessionID = liveSessionID
 	}
@@ -452,7 +459,8 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 		return m, m.recordEngineerMessageWaitingCmd(message, "project-unloaded", "Message is waiting for the destination project to load; delivery will retry automatically until its deadline.")
 	}
 	provider := codexProviderFromControlProvider(message.Provider)
-	forceNew := message.SessionMode == control.SessionModeNew
+	startIfClosed := message.SessionMode == control.SessionModeStartIfClosed
+	forceNew := message.SessionMode == control.SessionModeNew || startIfClosed && message.TargetSessionID == ""
 	if !message.FollowCurrentSession && (forceNew || strings.TrimSpace(message.TargetSessionID) == "") {
 		if err := m.engineerSendProviderConflict(project, provider, message.SessionMode, false); err != nil {
 			return m, m.recordEngineerMessageStateCmd(message, control.EngineerMessageFailed, "", "Engineer message delivery failed: "+err.Error(), err)
@@ -460,7 +468,8 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 	}
 	updated, cmd := m.launchEmbeddedForProjectWithOptions(project, provider, embeddedLaunchOptions{
 		requireLiveIdle:      message.AgentTaskRevision > 0,
-		requireLiveSession:   message.FollowCurrentSession,
+		requireLiveSession:   message.FollowCurrentSession || startIfClosed && !forceNew,
+		requireNoLiveSession: startIfClosed && forceNew,
 		keepExistingProvider: true,
 		submissionCheck: func() error {
 			if message.AgentTaskRevision == 0 {
@@ -484,7 +493,7 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 			status = "Engineer message delivery is waiting for its target session."
 		}
 		targetSessionID := message.TargetSessionID
-		if message.FollowCurrentSession && !message.SubmissionUncertain {
+		if (message.FollowCurrentSession || startIfClosed) && !message.SubmissionUncertain {
 			targetSessionID = "" // No launch command ran, so no input was submitted.
 		}
 		return m, m.recordEngineerMessageStateCmd(message, control.EngineerMessageQueued, targetSessionID, status, nil)
@@ -562,11 +571,15 @@ func (m Model) engineerMessageDeliveryCmd(message control.EngineerMessage, cmd t
 		if targetSessionID == "" {
 			targetSessionID = strings.TrimSpace(opened.snapshot.ThreadID)
 		}
-		if message.FollowCurrentSession && !message.SubmissionUncertain && errors.Is(stateErr, codexapp.ErrCurrentSessionUnavailable) {
+		startIfClosed := message.SessionMode == control.SessionModeStartIfClosed
+		if (message.FollowCurrentSession || startIfClosed) && !message.SubmissionUncertain && errors.Is(stateErr, codexapp.ErrCurrentSessionUnavailable) {
 			state = control.EngineerMessageQueued
 			stateErr = nil
 			targetSessionID = ""
 			status = "The current engineer changed before submission; the message remains queued for the current session."
+			if startIfClosed {
+				status = "The destination session changed before submission. Delivery retries with the original request."
+			}
 			opened.deliveryDeferred = true
 		} else if opened.snapshot.BusyExternal {
 			state = control.EngineerMessageQueued
@@ -579,6 +592,10 @@ func (m Model) engineerMessageDeliveryCmd(message control.EngineerMessage, cmd t
 		} else if stateErr != nil {
 			state = control.EngineerMessageFailed
 			status = "Engineer message delivery failed: " + stateErr.Error()
+		}
+		if startIfClosed && state == control.EngineerMessageQueued {
+			// All retryable outcomes above refuse the input before submission.
+			targetSessionID = ""
 		}
 		if state == control.EngineerMessageDelivered && strings.TrimSpace(opened.snapshot.ThreadID) != "" {
 			// A resume alias (notably an LCAgent run ID) can name the same

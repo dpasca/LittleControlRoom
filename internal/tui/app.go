@@ -161,6 +161,7 @@ type Model struct {
 	externalControlConfirmation         *externalControlConfirmationState
 	projectCollaborationDialog          *projectCollaborationDialog
 	wakeupsDialog                       *wakeupsDialog
+	engineerDeliveriesDialog            *engineerDeliveriesDialog
 	controlContinuationsInFlight        bool
 	bossSetupPrompt                     *bossSetupPromptState
 	errorLogVisible                     bool
@@ -1566,6 +1567,25 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if msg, ok := msg.(wakeupsLoadedMsg); ok {
 		return m.applyWakeupsLoaded(msg)
+	}
+	if msg, ok := msg.(engineerDeliveriesLoadedMsg); ok {
+		if m.engineerDeliveriesDialog != nil {
+			dialog := *m.engineerDeliveriesDialog
+			dialog.items = msg.items
+			dialog.err = msg.err
+			dialog.busy = false
+			dialog.selected = min(dialog.selected, max(0, len(m.displayableEngineerDeliveries(msg.items))-1))
+			m.engineerDeliveriesDialog = &dialog
+		}
+		return m, nil
+	}
+	if m.engineerDeliveriesDialog != nil {
+		if key, ok := msg.(tea.KeyMsg); ok {
+			return m.updateEngineerDeliveries(key)
+		}
+		if _, ok := msg.(tea.MouseMsg); ok {
+			return m, nil
+		}
 	}
 	if loaded, ok := msg.(agentTaskTrashLoadedMsg); ok {
 		return m.applyAgentTaskTrashLoaded(loaded)

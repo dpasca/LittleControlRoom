@@ -776,6 +776,9 @@ type LaunchRequest struct {
 	// RequireLiveSession prevents a project-directed message from launching or
 	// replacing a conversation if its selected recipient disappears.
 	RequireLiveSession bool
+	// RequireNoLiveSession prevents a conditional fresh launch from replacing
+	// a session that opened after the mailbox selected its delivery route.
+	RequireNoLiveSession bool
 	// KeepExistingProvider protects a session opened while a prompt delivery is preparing.
 	KeepExistingProvider bool
 	SubmissionCheck      func() error  `json:"-"`
@@ -905,6 +908,9 @@ func (r LaunchRequest) Validate() error {
 	}
 	if r.RequireLiveSession && !r.RequireResumeID {
 		return fmt.Errorf("live session delivery requires an exact session id")
+	}
+	if r.RequireNoLiveSession && !r.ForceNew {
+		return fmt.Errorf("conditional fresh delivery requires a fresh launch")
 	}
 	if r.RequireResumeID {
 		if r.ForceNew {
@@ -1228,6 +1234,9 @@ func (m *Manager) Open(req LaunchRequest) (Session, bool, error) {
 	}
 	if req.RequireLiveSession && (!ok || existingState.Provider.Normalized() != req.Provider.Normalized() ||
 		!sessionMatchesResumeID(existing, existingState, req.ResumeID)) {
+		return nil, false, ErrCurrentSessionUnavailable
+	}
+	if req.RequireNoLiveSession && ok {
 		return nil, false, ErrCurrentSessionUnavailable
 	}
 	if req.RequireLiveIdle && ok && (existingState.ActiveTurnID != "" || existingState.Busy || existingState.BusyExternal || existingState.Closed || existingState.PendingApproval != nil || existingState.PendingToolInput != nil) {

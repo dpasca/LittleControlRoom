@@ -88,8 +88,9 @@ func TestEngineerDeliveryNoticesSurviveRestartAndNotifyExactCaller(t *testing.T)
 				if len(notices) != 1 || notices[0].TargetSessionID != "exact-caller" || notices[0].FollowCurrentSession || notices[0].Provider != control.Provider(provider) {
 					t.Fatalf("notice lost or duplicated: %#v", notices)
 				}
-				if outcome == "waiting" && !strings.Contains(notices[0].Prompt, "session_mode new") {
-					t.Fatal("waiting notice omitted the offer to start a session")
+				if outcome == "waiting" && (!strings.Contains(notices[0].Prompt, "/deliveries") ||
+					strings.Contains(notices[0].Prompt, "session_mode new")) {
+					t.Fatal("waiting notice should point to the original delivery and avoid proposing a duplicate startup prompt")
 				}
 				// Callback failure must not create an endless return-message loop.
 				if _, err := st.RecordEngineerMessageState(ctx, notices[0].ID, control.EngineerMessageFailed, "", "Caller was replaced", errors.New("session changed")); err != nil {

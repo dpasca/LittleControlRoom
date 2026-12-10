@@ -75,6 +75,9 @@ func (m Model) View() string {
 	if m.wakeupsDialog != nil {
 		return m.renderWakeups(body, m.width, m.height)
 	}
+	if m.engineerDeliveriesDialog != nil {
+		return m.renderEngineerDeliveries(body, m.width, m.height)
+	}
 	if m.claudeAuthDialog != nil {
 		return m.renderClaudeAuthOverlay(body, m.width, m.height)
 	}

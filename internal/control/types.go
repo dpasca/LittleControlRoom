@@ -249,8 +249,9 @@ func (p Provider) Label() string {
 type SessionMode string
 
 const (
-	SessionModeResumeOrNew SessionMode = "resume_or_new"
-	SessionModeNew         SessionMode = "new"
+	SessionModeResumeOrNew   SessionMode = "resume_or_new"
+	SessionModeNew           SessionMode = "new"
+	SessionModeStartIfClosed SessionMode = "start_if_closed"
 )
 
 func SessionModeValues() []SessionMode {
@@ -270,6 +271,8 @@ func NormalizeSessionMode(value string) SessionMode {
 		return SessionModeResumeOrNew
 	case string(SessionModeNew), "fresh", "force_new", "force-new":
 		return SessionModeNew
+	case string(SessionModeStartIfClosed):
+		return SessionModeStartIfClosed
 	default:
 		return ""
 	}

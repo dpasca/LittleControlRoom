@@ -345,6 +345,28 @@ the bound recipient to avoid duplicating the message into another conversation.
 Replies intended for the original caller, task reviews, and automatic completion
 reports continue to use exact session addresses.
 
+For a new assignment that should run even if the destination is closed, use
+`session_mode: start_if_closed` and an explicit provider. LCR delivers to an
+open matching session or starts a fresh session with the original request.
+Use a self-contained startup prompt. This mode does not replace an open
+session, resume a historical conversation, change models, redirect a TODO, or
+accept scheduled delivery. A matching session that opens during launch
+preparation can receive the original queued request on the next attempt.
+
+The approval covers delivery and the optional launch together. In the review,
+choose one time or save a directional permission for the same caller
+project/provider and destination project/provider. Revoke saved permissions
+with `/collab`. An existing collaboration or message permission cannot
+authorize this mode. Provider tool approvals continue to apply. If LCR
+restarts after claiming the message and cannot tell whether it was submitted,
+the delivery fails with an explicit uncertain outcome for review.
+
+Use `/deliveries` on the dashboard or from an engineer pane to inspect sends
+waiting for approval, queued delivery reasons, deadlines, and recent outcomes.
+Press `r` to refresh or `ctrl+g` to review the next pending control approval.
+Open a waiting recipient without repeating the original assignment in its
+startup prompt.
+
 For ordinary sends without a session address, use the provider the operator
 last chose for the project. A newer conversation from another provider leaves
 that choice in place. For projects without an operator choice, use the

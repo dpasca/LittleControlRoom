@@ -7,6 +7,13 @@ import "strings"
 // consumes this state after rendering and substitutes a fixed mask in the saved
 // recording; it does not change what the local operator sees.
 func (m Model) DemoRecordingPrivate() bool {
+	if m.engineerDeliveriesDialog != nil && !m.privacyMode {
+		for _, item := range m.engineerDeliveriesDialog.items {
+			if !m.engineerDeliveryKnownPublic(item) {
+				return true
+			}
+		}
+	}
 	if m.archiveMode == projectArchiveCategory {
 		if category, ok := m.projectCategoryByID(m.selectedCategoryID); ok && category.Private {
 			return true

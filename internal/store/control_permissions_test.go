@@ -125,6 +125,59 @@ func TestSavedLaunchPermissionHasFixedModelAndAtomicBudget(t *testing.T) {
 	}
 }
 
+func TestSavedStartIfClosedPermissionScope(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "state.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := t.Context()
+	origin, target := t.TempDir(), t.TempDir()
+	propose := func(id, from, to string, provider control.Provider) control.Operation {
+		return permissionOperation(t, st, id, id+"-session", from, to, control.CapabilityEngineerSendPrompt, map[string]any{
+			"project_path": to, "provider": provider, "session_mode": control.SessionModeStartIfClosed, "prompt": id,
+		})
+	}
+	first := propose("first", origin, target, control.ProviderClaudeCode)
+	if _, found, err := st.ClaimNextControlOperation(ctx); err != nil || !found {
+		t.Fatalf("first approval missing: found = %t, error = %v", found, err)
+	}
+	if _, err := st.ApproveControlPermission(ctx, first.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []control.Operation{
+		propose("other-sender", t.TempDir(), target, control.ProviderClaudeCode),
+		propose("other-destination", origin, t.TempDir(), control.ProviderClaudeCode),
+		propose("other-provider", origin, target, control.ProviderCodex),
+	} {
+		if allowed, err := st.PermissionAllowsOperation(ctx, op); err != nil || allowed {
+			t.Fatalf("launch permission escaped its scope for %s: allowed = %t, error = %v", op.ID, allowed, err)
+		}
+	}
+	// Leave another proposal awaiting approval, then claim the covered request.
+	if _, found, err := st.ClaimNextControlOperation(ctx); err != nil || !found {
+		t.Fatalf("manual approval missing: found = %t, error = %v", found, err)
+	}
+	next := propose("matching-later", origin, target, control.ProviderClaudeCode)
+	if claimed, found, err := st.ClaimNextControlOperation(ctx); err != nil || !found || claimed.ID != next.ID {
+		t.Fatalf("matching approval was not claimed: id = %s, found = %t, error = %v", claimed.ID, found, err)
+	}
+	if _, automatic, err := st.ConfirmControlPermission(ctx, next.ID); err != nil || !automatic {
+		t.Fatalf("saved launch permission did not apply: automatic = %t, error = %v", automatic, err)
+	}
+	permissions, err := st.ListControlPermissions(ctx, origin)
+	if err != nil || len(permissions) != 1 {
+		t.Fatalf("listed permissions = %+v, error = %v", permissions, err)
+	}
+	if err := st.RevokeControlPermission(ctx, origin, permissions[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	afterRevoke := propose("after-revoke", origin, target, control.ProviderClaudeCode)
+	if allowed, err := st.PermissionAllowsOperation(ctx, afterRevoke); err != nil || allowed {
+		t.Fatalf("revoked launch permission still applies: allowed = %t, error = %v", allowed, err)
+	}
+}
+
 func TestContinuationIntentIsAtomicAndPartOfIdempotency(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "state.sqlite"))
 	if err != nil {

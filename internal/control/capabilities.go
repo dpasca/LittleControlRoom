@@ -479,7 +479,7 @@ func CapabilityByName(name CapabilityName) (Capability, bool) {
 func EngineerSendPromptCapability() Capability {
 	return Capability{
 		Name:         CapabilityEngineerSendPrompt,
-		Description:  "Send a message to an embedded engineer session through a durable queue. For project updates, use follow_current_session=true to resolve the open recipient at delivery time without launching a session. For a reply to a specific caller, use exact target_session_id; a target replaced through /handoff is forwarded to its recorded successor, and other replaced exact targets fail closed. Automatic project collaboration requires resume_or_new, an explicit provider and either addressing choice, no TODO redirect, and no model change. LCR resumes an idle exact target, steers an eligible active target, or waits until delivery is possible. Completed worker turns report back to the exact calling session.",
+		Description:  "Send a message to an embedded engineer session through a durable queue. For a new assignment that should run even if the project session is closed, use session_mode=start_if_closed with an explicit provider. This requires launch approval or a matching launch grant. For project updates, use follow_current_session=true to resolve the open recipient at delivery time without launching a session. For a reply to a specific caller, use exact target_session_id; a target replaced through /handoff is forwarded to its recorded successor, and other replaced exact targets fail closed. Automatic project collaboration covers exact and follow-current messages without model changes or TODO redirects. Completed worker turns report back to the exact calling session.",
 		InputSchema:  engineerSendPromptInputSchema(),
 		OutputSchema: engineerSendPromptOutputSchema(),
 		Risk:         RiskExternal,
@@ -755,6 +755,10 @@ func NormalizeEngineerSendPromptInput(input EngineerSendPromptInput) (EngineerSe
 			return EngineerSendPromptInput{}, fmt.Errorf("follow_current_session cannot change models or redirect TODO work")
 		}
 	}
+	if input.SessionMode == SessionModeStartIfClosed &&
+		(input.Provider == ProviderAuto || input.TodoID != 0 || input.Scheduled() || input.EngineerModelSelection != (EngineerModelSelection{})) {
+		return EngineerSendPromptInput{}, fmt.Errorf("start_if_closed requires an explicit provider and cannot schedule delivery, change models, or redirect TODO work")
+	}
 	if input.Prompt == "" {
 		return EngineerSendPromptInput{}, fmt.Errorf("prompt is required")
 	}
@@ -853,7 +857,7 @@ func NormalizeAgentTaskContinueInput(input AgentTaskContinueInput) (AgentTaskCon
 		return AgentTaskContinueInput{}, fmt.Errorf("unsupported engineer provider: %s", input.Provider)
 	}
 	input.SessionMode = input.SessionMode.Normalized()
-	if input.SessionMode == "" {
+	if input.SessionMode == "" || input.SessionMode == SessionModeStartIfClosed {
 		return AgentTaskContinueInput{}, fmt.Errorf("unsupported engineer session mode: %s", input.SessionMode)
 	}
 	if err := input.EngineerModelSelection.Normalize(input.Provider); err != nil {
@@ -1663,8 +1667,8 @@ func engineerSendPromptInputSchema() map[string]any {
 			},
 			"session_mode": map[string]any{
 				"type":        "string",
-				"enum":        SessionModeStrings(false),
-				"description": "Use new when explicitly requesting a fresh conversation. Starting work with a different provider requires a separate agent task or worktree.",
+				"enum":        append(SessionModeStrings(false), string(SessionModeStartIfClosed)),
+				"description": "For a new assignment, start_if_closed uses the open session for the explicit provider, or starts a fresh session when none is open. It needs launch approval or a matching launch grant. Do not combine it with an exact target, follow_current_session, a model change, scheduling or a TODO redirect. Use new to explicitly request a fresh conversation.",
 			},
 			"target_session_id": map[string]any{
 				"type":        "string",

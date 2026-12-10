@@ -110,6 +110,10 @@ Before doing anything else after a restart, resume or `/handoff`:
 - Recipient states differ; report the one you observe rather than assuming.
   An exact, eligible, idle target can be resumed by LCR for delivery. A
   `follow_current_session` message waits while no current session is open. A
+  new assignment can use `session_mode: start_if_closed` with an explicit
+  provider and launch approval or a matching saved grant. LCR delivers the
+  original message to an open matching recipient or starts a fresh session.
+  `/deliveries` shows blocked sends and deadlines. A
   stale exact target fails unless LCR holds a recorded `/handoff` successor to
   forward to. A busy recipient receives it when idle where that is supported.
   If the host is asleep or LCR is not running, nothing is processed until LCR

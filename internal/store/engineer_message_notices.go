@@ -23,7 +23,7 @@ func recordEngineerMessageNotice(ctx context.Context, tx *sql.Tx, message contro
 		prompt += "\nDelivery deadline: " + message.ExpiresAt.Format(time.RFC3339)
 	}
 	if kind == "no-current-session" {
-		prompt += fmt.Sprintf("\nNo engineer session is open. You can offer to start one: propose engineer.send_prompt for project_path %s with provider %s, session_mode new and an explicit startup prompt, without follow_current_session. The original message stays queued until a session opens or its deadline expires; do not resend it.", message.ProjectPath, message.Provider)
+		prompt += "\nThe original message will be delivered when a matching session opens before the deadline. View the request in /deliveries. Do not put the same assignment in a separate startup prompt."
 	}
 	prompt += "\nThis is a delivery status notice, not a worker completion. Continue independent authorized work; do not send an acknowledgment-only reply."
 	_, err := tx.ExecContext(ctx, `
