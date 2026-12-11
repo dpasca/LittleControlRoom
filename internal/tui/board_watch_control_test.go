@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"lcroom/internal/codexapp"
 	"lcroom/internal/control"
 	"lcroom/internal/model"
 )
@@ -20,6 +21,56 @@ func boardWatchTestProject(t *testing.T, m Model) (project, outbox string) {
 		t.Fatal(err)
 	}
 	return project, filepath.Join(project, "review-events.jsonl")
+}
+
+func TestBoardReviewWaitNamesItsItemAndCheckout(t *testing.T) {
+	m, _ := wakeupsTestModel(t)
+	project, outbox := boardWatchTestProject(t, m)
+	m.allProjects = []model.ProjectSummary{{Path: project, Name: "marketing-worktree", PresentOnDisk: true}}
+	registration := m.executeBoardWatchControl(boardWatchInvocation(t, control.CapabilityEngineerBoardWatchRegister,
+		control.EngineerBoardWatchRegisterInput{BoardID: "board-1", ProjectPath: project, Provider: control.ProviderCodex, TargetSessionID: "old-codex", OutboxPath: outbox})).cmd().(boardWatchControlMsg)
+	if registration.err != nil {
+		t.Fatal(registration.err)
+	}
+	event := control.BoardReviewEvent{Schema: control.BoardReviewEventSchema, Kind: control.BoardReviewRequested, EventID: "review:1", BoardID: "board-1", ItemID: "decision:ST-203", CreatedAt: time.Now()}
+	line, _ := json.Marshal(event)
+	if err := os.WriteFile(outbox, append(line, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	launches := 0
+	m.codexManager = codexapp.NewManagerWithFactory(func(req codexapp.LaunchRequest, _ func()) (codexapp.Session, error) {
+		launches++
+		return &fakeCodexSession{projectPath: project, snapshot: codexapp.Snapshot{
+			Provider: req.Provider, ThreadID: "claude-current", Started: true, Phase: codexapp.SessionPhaseIdle,
+		}}, nil
+	})
+	if _, _, err := m.codexManager.Open(codexapp.LaunchRequest{ProjectPath: project, Provider: codexapp.ProviderClaudeCode}); err != nil {
+		t.Fatal(err)
+	}
+	loaded := m.loadEngineerMessagesCmd(true)().(engineerMessagesLoadedMsg)
+	if loaded.err != nil || loaded.boardWatchErr != nil || len(loaded.messages) != 1 {
+		t.Fatalf("loaded = %#v", loaded)
+	}
+	updated, cmd := m.applyEngineerMessagesLoaded(loaded)
+	if cmd == nil {
+		t.Fatal("mailbox did not record the blocked board review")
+	}
+	receipt := cmd().(engineerMessageDeliveryRecordedMsg)
+	if receipt.recordErr != nil || receipt.message.State != control.EngineerMessageQueued ||
+		receipt.message.AttemptCount != 0 || receipt.message.TargetSessionID != "old-codex" {
+		t.Fatalf("delivery receipt = %#v", receipt)
+	}
+	result, _ := normalizeUpdateModel(updated).applyEngineerMessageDeliveryRecorded(receipt)
+	got := normalizeUpdateModel(result)
+	want := "Board review decision:ST-203 queued for Codex. Claude Code blocks delivery on marketing-worktree."
+	if got.status != want || got.attentionDialog != nil || launches != 1 {
+		t.Fatalf("status = %q, dialog = %#v, launches = %d", got.status, got.attentionDialog, launches)
+	}
+	receipt.providerWait.categoryPrivate = true
+	result, _ = got.applyEngineerMessageDeliveryRecorded(receipt)
+	if status := normalizeUpdateModel(result).status; status != "Engineer delivery queued for a private project." {
+		t.Fatalf("private project status = %q", status)
+	}
 }
 
 func boardWatchInvocation(t *testing.T, capability control.CapabilityName, args any) control.Invocation {

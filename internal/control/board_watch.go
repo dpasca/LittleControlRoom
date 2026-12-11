@@ -132,7 +132,16 @@ func ParseBoardReviewEvent(line []byte, boardID string, now time.Time) (BoardRev
 // BoardReviewOperationID is the stable idempotency key of the mailbox message
 // that wakes a director for one event of one registration.
 func BoardReviewOperationID(watchID, eventID string) string {
-	return "board-review:" + watchID + ":" + eventID
+	return boardReviewOperationPrefix + watchID + ":" + eventID
+}
+
+const boardReviewOperationPrefix = "board-review:"
+
+// BoardReviewOperationParts identifies a board wake without inspecting its prompt.
+func BoardReviewOperationParts(operationID string) (watchID, eventID string, ok bool) {
+	key, prefixed := strings.CutPrefix(operationID, boardReviewOperationPrefix)
+	watchID, eventID, separated := strings.Cut(key, ":")
+	return watchID, eventID, prefixed && separated && watchID != "" && eventID != ""
 }
 
 // BoardReviewWakePrompt is the fixed text delivered to the director. It only

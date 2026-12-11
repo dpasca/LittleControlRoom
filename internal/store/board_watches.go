@@ -542,6 +542,13 @@ func (s *Store) PendingBoardWatchEvents(ctx context.Context, limit int) ([]Pendi
 	return keys, nil
 }
 
+// BoardWatchEventItemID returns the board item named by a stored review event.
+func (s *Store) BoardWatchEventItemID(ctx context.Context, watchID, eventID string) (string, error) {
+	var itemID string
+	err := s.db.QueryRowContext(ctx, `SELECT item_id FROM board_watch_events WHERE watch_id = ? AND event_id = ?`, watchID, eventID).Scan(&itemID)
+	return itemID, err
+}
+
 // MarkBoardWatchEventQueued links the mailbox message. It reports true when the
 // event is queued with exactly this message, including when another poll
 // linked the same deterministic message first. It reports false when the event

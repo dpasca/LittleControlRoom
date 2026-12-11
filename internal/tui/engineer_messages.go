@@ -61,6 +61,14 @@ type engineerMessageDeliveryRecordedMsg struct {
 	stateErr        error
 	recordErr       error
 	retryAttempt    int
+	providerWait    *engineerMessageProviderWait
+}
+
+type engineerMessageProviderWait struct {
+	source          string
+	projectName     string
+	categoryPrivate bool
+	blocking        codexapp.Provider
 }
 
 type engineerMessageReceiptRetryMsg struct {
@@ -280,6 +288,7 @@ type engineerMessageDisposition struct {
 	failure       error
 	waitReason    string
 	waitStatus    string
+	blocking      codexapp.Provider
 }
 
 func (m Model) engineerMessageDisposition(message control.EngineerMessage) engineerMessageDisposition {
@@ -321,7 +330,7 @@ func (m Model) engineerMessageDisposition(message control.EngineerMessage) engin
 		return engineerMessageDisposition{project: project, wait: true, waitReason: "recipient-unavailable", waitStatus: "The originating session is closed. Delivery will retry when it opens."}
 	}
 	if block, blocked := m.embeddedLaunchBlock(project, provider, forceNew); blocked {
-		return engineerMessageDisposition{project: project, wait: true, waitReason: "recipient-unavailable", waitStatus: block.Message}
+		return engineerMessageProviderBlocked(project, block)
 	}
 	if forceNew {
 		if status, blocked := m.controlFreshSessionBlockedByActiveEngineerTurn(project, provider, "this message"); blocked {
@@ -360,6 +369,12 @@ func (m Model) engineerMessageDisposition(message control.EngineerMessage) engin
 		}
 	}
 	return engineerMessageDisposition{project: project, deliver: true, bindSessionID: targetSessionID}
+}
+
+func engineerMessageProviderBlocked(project model.ProjectSummary, block embeddedLaunchBlock) engineerMessageDisposition {
+	return engineerMessageDisposition{
+		project: project, wait: true, waitReason: "recipient-unavailable", waitStatus: block.Message, blocking: block.BlockingProvider,
+	}
 }
 
 func (m Model) embeddedSessionMatchesResumeID(projectPath, resumeID string) bool {
@@ -416,7 +431,7 @@ func (m Model) applyEngineerMessagesLoaded(msg engineerMessagesLoadedMsg) (tea.M
 		case disposition.wait:
 			if disposition.waitReason != "" && message.LastError != disposition.waitStatus {
 				m.engineerMessageDeliveries[message.ID] = struct{}{}
-				return m, m.recordEngineerMessageWaitingCmd(message, disposition.waitReason, disposition.waitStatus)
+				return m, m.recordEngineerMessageWaitingCmd(message, disposition)
 			}
 			continue
 		case disposition.deliver:
@@ -456,7 +471,10 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 	message := msg.message
 	project, err := m.resolveControlProjectRef(message.ProjectPath, "")
 	if err != nil {
-		return m, m.recordEngineerMessageWaitingCmd(message, "project-unloaded", "Message is waiting for the destination project to load; delivery will retry automatically until its deadline.")
+		return m, m.recordEngineerMessageWaitingCmd(message, engineerMessageDisposition{
+			waitReason: "project-unloaded",
+			waitStatus: "Message is waiting for the destination project to load; delivery will retry automatically until its deadline.",
+		})
 	}
 	provider := codexProviderFromControlProvider(message.Provider)
 	startIfClosed := message.SessionMode == control.SessionModeStartIfClosed
@@ -465,6 +483,9 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 		if err := m.engineerSendProviderConflict(project, provider, message.SessionMode, false); err != nil {
 			return m, m.recordEngineerMessageStateCmd(message, control.EngineerMessageFailed, "", "Engineer message delivery failed: "+err.Error(), err)
 		}
+	}
+	if block, blocked := m.embeddedLaunchBlock(project, provider, forceNew); blocked {
+		return m, m.recordEngineerMessageWaitingCmd(message, engineerMessageProviderBlocked(project, block))
 	}
 	updated, cmd := m.launchEmbeddedForProjectWithOptions(project, provider, embeddedLaunchOptions{
 		requireLiveIdle:      message.AgentTaskRevision > 0,
@@ -503,20 +524,46 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 	return m, m.engineerMessageDeliveryCmd(message, cmd)
 }
 
-func (m Model) recordEngineerMessageWaitingCmd(message control.EngineerMessage, reason, status string) tea.Cmd {
+func (m Model) recordEngineerMessageWaitingCmd(message control.EngineerMessage, disposition engineerMessageDisposition) tea.Cmd {
 	svc := m.svc
 	parent := m.ctx
+	projectPrivate := disposition.project.CategoryPrivate || m.demoRecordingProjectPrivate(message.ProjectPath)
 	if parent == nil {
 		parent = context.Background()
 	}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(parent, engineerMessageStoreTimeout)
 		defer cancel()
-		recorded, err := svc.Store().RecordEngineerMessageWaiting(ctx, message.ID, reason, status)
-		if err != nil {
-			recorded = message // The next poll can retry this atomic receipt/notice.
+		st := svc.Store()
+		recorded, err := st.RecordEngineerMessageWaiting(ctx, message.ID, disposition.waitReason, disposition.waitStatus)
+		result := engineerMessageDeliveryRecordedMsg{
+			message: recorded, desiredState: control.EngineerMessageQueued, recordErr: err,
 		}
-		return engineerMessageDeliveryRecordedMsg{message: recorded, desiredState: control.EngineerMessageQueued, status: status, recordErr: err}
+		if err != nil {
+			result.message = message // The next poll can retry this atomic receipt/notice.
+			result.status = disposition.waitStatus
+			return result
+		}
+		if recorded.State != control.EngineerMessageQueued {
+			return result
+		}
+		result.status = disposition.waitStatus
+		if disposition.blocking != "" {
+			source := "Engineer message " + shortID(message.ID)
+			if watchID, eventID, ok := control.BoardReviewOperationParts(message.OperationID); ok {
+				source = "Board review"
+				if itemID, err := st.BoardWatchEventItemID(ctx, watchID, eventID); err == nil && itemID != "" {
+					source += " " + itemID
+				}
+			}
+			result.providerWait = &engineerMessageProviderWait{
+				source:          source,
+				projectName:     projectNameForPicker(disposition.project, message.ProjectPath),
+				categoryPrivate: projectPrivate,
+				blocking:        disposition.blocking,
+			}
+		}
+		return result
 	}
 }
 
@@ -709,7 +756,13 @@ func (m Model) applyEngineerMessageDeliveryRecorded(msg engineerMessageDeliveryR
 		}
 		m.appendBackgroundErrorLogEntry("Engineer message delivery failed", err, msg.message.ProjectPath)
 	}
-	if strings.TrimSpace(msg.status) != "" {
+	if wait := msg.providerWait; wait != nil {
+		if wait.categoryPrivate {
+			m.status = "Engineer delivery queued for a private project."
+		} else {
+			m.status = fmt.Sprintf("%s queued for %s. %s blocks delivery on %s.", wait.source, msg.message.Provider.Label(), wait.blocking.Label(), wait.projectName)
+		}
+	} else if strings.TrimSpace(msg.status) != "" {
 		m.status = msg.status
 	}
 	if msg.message.State == control.EngineerMessageQueued {
