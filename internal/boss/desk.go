@@ -312,6 +312,12 @@ func (m Model) bossDeskNowRows(width int, now time.Time) []string {
 
 func (m Model) bossDeskNeedsUserRows(width int, now time.Time) []string {
 	rows := make([]string, 0, bossDeskDecisionLimit)
+	for _, b := range m.snapshot.HumanBlocks {
+		if len(rows) >= bossDeskDecisionLimit {
+			break
+		}
+		rows = append(rows, m.bossDeskAttentionRow(AttentionItem{Kind: AttentionItemProject, ProjectPath: b.Project}, bossAssessmentWaitingStyle, "needs Davide", b.Notice(), width))
+	}
 	for _, task := range m.snapshot.OpenAgentTasks {
 		if len(rows) >= bossDeskDecisionLimit {
 			break
@@ -526,6 +532,10 @@ func (m Model) bossDeskWatchingRows(width int, now time.Time) []string {
 }
 
 func (m Model) bossDeskNextLine(width int, now time.Time) string {
+	if len(m.snapshot.HumanBlocks) > 0 {
+		b := m.snapshot.HumanBlocks[0]
+		return m.bossDeskAttentionRow(AttentionItem{Kind: AttentionItemProject, ProjectPath: b.Project}, bossAssessmentWaitingStyle, "needs Davide", b.Notice(), width)
+	}
 	for _, task := range m.snapshot.OpenAgentTasks {
 		if model.NormalizeAgentTaskStatus(task.Status) == model.AgentTaskStatusWaiting {
 			return m.bossDeskAttentionRow(attentionItemForAgentTask(task), bossAssessmentWaitingStyle, "next", "Review "+compactAgentTaskTitle(task), width)

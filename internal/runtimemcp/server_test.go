@@ -541,14 +541,20 @@ func TestRuntimeMCPRequestBrowserAttentionValidatesAttachedBrowser(t *testing.T)
 				t.Fatalf("WriteManagedPlaywrightState() error = %v", err)
 			}
 
-			input := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"request_browser_attention","arguments":{"message":"Sign in to Gitea, then return to Little Control Room."}}}`)
+			input := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"request_browser_attention","arguments":{"url":"https://example.test/login?project=gitea","message":"Sign in to Gitea, then return to Little Control Room."}}}`)
 			var output bytes.Buffer
+			st, err := store.Open(filepath.Join(dataDir, "state.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
 			err = Run(context.Background(), Options{
 				ProjectPath:       projectPath,
 				Provider:          "codex",
 				DataDir:           dataDir,
 				SessionKey:        tc.sessionKey,
 				BrowserSessionKey: tc.browserSessionKey,
+				Store:             st,
 				Input:             input,
 				Output:            &output,
 			})

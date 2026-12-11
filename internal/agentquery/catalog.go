@@ -252,7 +252,7 @@ func Capabilities() []Capability {
 			pagedSchema(map[string]any{
 				"query":              stringProperty("Optional case-insensitive literal substring of task ID, title, summary, workspace path, or session ID. Applied before the result limit.", 1),
 				"include_historical": booleanProperty("Include completed and archived tasks. Defaults to false."),
-				"awaiting_review":    booleanProperty("Only tasks waiting on their caller: a submitted result nobody has reviewed (review_state awaiting_review) or a worker that ended without a structured result (review_state unclassified). Use this instead of relying on the push notice."),
+				"awaiting_review":    booleanProperty("Only tasks waiting on their caller: a submitted result nobody has reviewed (review_state awaiting_review) or a worker that ended without a structured result (review_state unclassified), or a host-observed owner block (needs_owner). Use this instead of relying on the push notice."),
 				"origin_session_id":  stringProperty("Only tasks created by this exact caller session id or control session key.", 1),
 			}, nil),
 		),

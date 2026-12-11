@@ -167,7 +167,25 @@ func (s *Store) FinalizeStructuredTaskWithReason(ctx context.Context, task model
 			readyAt = time.Now().Unix()
 		}
 	}
-	err := s.workflowTransaction(ctx, task, workflow, model.AgentTaskStatusWaiting, func(tx *sql.Tx) error {
+	status := model.AgentTaskStatusWaiting
+	if workflow.Phase != "canceled" {
+		block, err := s.SessionHumanBlock(ctx, task.WorkspacePath, string(task.Provider), task.SessionID, workflow.WorkerKey, "")
+		if err != nil {
+			return task, err
+		}
+		if block != nil {
+			status = model.AgentTaskStatusNeedsOwner
+			workflow.Phase = "needs_owner"
+			summary = block.Notice()
+			readyAt = time.Now().Unix()
+		}
+	}
+	err := s.workflowTransaction(ctx, task, workflow, status, func(tx *sql.Tx) error {
+		if status == model.AgentTaskStatusNeedsOwner {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO agent_task_owner_blocks(task_id,revision,summary) VALUES(?,?,?)`, task.ID, workflow.RunID, summary); err != nil {
+				return err
+			}
+		}
 		if workflow.Result != nil {
 			evidence, err := json.Marshal(task.Repository)
 			if err != nil {
@@ -277,8 +295,16 @@ func (s *Store) ReviewAgentTaskResult(ctx context.Context, actor model.AgentTask
 }
 
 func (s *Store) GetAgentTaskResult(ctx context.Context, taskID string, revision int64) (map[string]any, error) {
+	var ownerSummary string
+	ownerErr := s.db.QueryRowContext(ctx, `SELECT summary FROM agent_task_owner_blocks WHERE task_id=? AND revision=?`, taskID, revision).Scan(&ownerSummary)
+	if ownerErr != nil && !errors.Is(ownerErr, sql.ErrNoRows) {
+		return nil, ownerErr
+	}
 	var resultJSON, reviewJSON, repositoryJSON string
 	err := s.db.QueryRowContext(ctx, `SELECT r.result_json,r.review_json,COALESCE(h.repository_json,'null') FROM agent_task_results r LEFT JOIN agent_task_result_handoffs h ON h.task_id=r.task_id AND h.revision=r.revision WHERE r.task_id=? AND r.revision=?`, taskID, revision).Scan(&resultJSON, &reviewJSON, &repositoryJSON)
+	if errors.Is(err, sql.ErrNoRows) && ownerErr == nil {
+		return map[string]any{"outcome": "needs_owner", "summary": ownerSummary}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +320,12 @@ func (s *Store) GetAgentTaskResult(ctx context.Context, taskID string, revision 
 	if err := json.Unmarshal([]byte(repositoryJSON), &repository); err != nil {
 		return nil, err
 	}
-	return map[string]any{"worker_claims": result, "caller_review": review, "host_repository_evidence": repository}, nil
+	payload := map[string]any{"worker_claims": result, "caller_review": review, "host_repository_evidence": repository}
+	if ownerErr == nil {
+		payload["outcome"] = "needs_owner"
+		payload["summary"] = ownerSummary
+	}
+	return payload, nil
 }
 
 func (s *Store) StopStructuredTask(ctx context.Context, task model.AgentTask, caller bool) error {
@@ -336,7 +367,7 @@ func (s *Store) ValidateTaskReviewDelivery(ctx context.Context, message control.
 		return err
 	}
 	workflow := task.Workflow
-	unclassified := workflow.Phase == "unclassified" && workflow.Result == nil
+	unclassified := (workflow.Phase == "unclassified" && workflow.Result == nil) || workflow.Phase == "needs_owner"
 	if !workflow.Enabled || workflow.RunID != message.AgentTaskRevision || (workflow.Result == nil && !unclassified) || !workflow.Handoff || workflow.Review != nil || workflow.CallerStopped || workflow.Phase == "canceled" {
 		return errors.New("task result delivery was canceled or superseded")
 	}

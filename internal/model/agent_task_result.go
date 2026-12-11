@@ -108,6 +108,9 @@ func (t AgentTask) ResultDeliveryState() string {
 // for a submitted result nobody has reviewed, "unclassified" for a worker that
 // ended without any structured result, "" otherwise.
 func (t AgentTask) ReviewState() string {
+	if t.Status == AgentTaskStatusNeedsOwner {
+		return "needs_owner"
+	}
 	w := t.Workflow
 	if !w.Enabled {
 		if !t.ResultReadyAt.IsZero() && t.ResultConsumedAt.IsZero() && t.Status != AgentTaskStatusArchived {

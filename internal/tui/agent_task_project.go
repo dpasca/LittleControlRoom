@@ -132,7 +132,7 @@ const agentTaskSessionBindingGrace = 30 * time.Minute
 // task capture an unrelated live session days later.
 func agentTaskAcceptsSessionBinding(task model.AgentTask, now time.Time) bool {
 	switch model.NormalizeAgentTaskStatus(task.Status) {
-	case model.AgentTaskStatusActive, model.AgentTaskStatusWaiting:
+	case model.AgentTaskStatusNeedsOwner, model.AgentTaskStatusActive, model.AgentTaskStatusWaiting:
 		return true
 	case model.AgentTaskStatusCompleted:
 		last := agentTaskLastActivity(task)
@@ -252,7 +252,7 @@ func removeAgentTask(tasks []model.AgentTask, taskID string) []model.AgentTask {
 
 func agentTaskIsOpen(task model.AgentTask) bool {
 	switch model.NormalizeAgentTaskStatus(task.Status) {
-	case model.AgentTaskStatusActive, model.AgentTaskStatusWaiting:
+	case model.AgentTaskStatusNeedsOwner, model.AgentTaskStatusActive, model.AgentTaskStatusWaiting:
 		return true
 	default:
 		return false
@@ -264,7 +264,7 @@ func agentTaskIsVisible(task model.AgentTask) bool {
 		return task.CleanupError != ""
 	}
 	switch model.NormalizeAgentTaskStatus(task.Status) {
-	case model.AgentTaskStatusActive, model.AgentTaskStatusWaiting, model.AgentTaskStatusCompleted:
+	case model.AgentTaskStatusNeedsOwner, model.AgentTaskStatusActive, model.AgentTaskStatusWaiting, model.AgentTaskStatusCompleted:
 		return true
 	default:
 		return false
@@ -279,7 +279,7 @@ func agentTaskProjectStatus(task model.AgentTask) model.ProjectStatus {
 		return model.StatusActive
 	}
 	switch model.NormalizeAgentTaskStatus(task.Status) {
-	case model.AgentTaskStatusWaiting:
+	case model.AgentTaskStatusNeedsOwner, model.AgentTaskStatusWaiting:
 		return model.StatusPossiblyStuck
 	case model.AgentTaskStatusCompleted:
 		return model.StatusIdle
@@ -328,7 +328,7 @@ func agentTaskAttentionScore(task model.AgentTask) int {
 		return 0
 	}
 	switch model.NormalizeAgentTaskStatus(task.Status) {
-	case model.AgentTaskStatusWaiting:
+	case model.AgentTaskStatusNeedsOwner, model.AgentTaskStatusWaiting:
 		return 100
 	case model.AgentTaskStatusCompleted:
 		return 0
@@ -346,7 +346,7 @@ func agentTaskClassificationType(task model.AgentTask) model.SessionCategory {
 		return model.SessionCategoryInProgress
 	}
 	switch model.NormalizeAgentTaskStatus(task.Status) {
-	case model.AgentTaskStatusWaiting:
+	case model.AgentTaskStatusNeedsOwner, model.AgentTaskStatusWaiting:
 		return model.SessionCategoryWaitingForUser
 	case model.AgentTaskStatusCompleted:
 		return model.SessionCategoryCompleted
@@ -370,6 +370,9 @@ func agentTaskLastActivity(task model.AgentTask) time.Time {
 }
 
 func agentTaskListStatus(task model.AgentTask) string {
+	if task.Status == model.AgentTaskStatusNeedsOwner {
+		return "needs Davide"
+	}
 	if task.Status == model.AgentTaskStatusArchived && task.CleanupError != "" {
 		return "cleanup"
 	}

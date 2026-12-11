@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -481,7 +482,7 @@ func (s *Server) handleToolCallBase(ctx context.Context, raw json.RawMessage) (t
 		if err := json.Unmarshal(args, &req); err != nil {
 			return toolCallResult{}, fmt.Errorf("decode request_browser_attention args: %w", err)
 		}
-		report, isErr := s.requestBrowserAttention(req)
+		report, isErr := s.requestBrowserAttention(ctx, req)
 		return s.jsonToolResult(report, isErr)
 	case "restart_browser":
 		var req restartBrowserArgs
@@ -732,7 +733,7 @@ func (s *Server) restartBrowser() (map[string]any, bool) {
 	return report, false
 }
 
-func (s *Server) requestBrowserAttention(req requestBrowserAttentionArgs) (map[string]any, bool) {
+func (s *Server) requestBrowserAttention(ctx context.Context, req requestBrowserAttentionArgs) (map[string]any, bool) {
 	attentionMessage := strings.TrimSpace(req.Message)
 	if attentionMessage == "" {
 		return map[string]any{
@@ -800,9 +801,24 @@ func (s *Server) requestBrowserAttention(req requestBrowserAttentionArgs) (map[s
 		}, true
 	}
 
+	if s.stateStore == nil {
+		return map[string]any{"success": false, "error": "Cannot persist browser handoff without the LCR database"}, true
+	}
+	page, parseErr := url.Parse(strings.TrimSpace(req.URL))
+	if parseErr != nil || model.HandoffURL(req.URL) == "" || page.User != nil {
+		return map[string]any{"success": false, "error": "Supply a reopenable http(s) page URL without credentials or secret parameters so Davide can return after the session closes."}, true
+	}
+	sid, err := s.stateStore.ResolveEngineerSession(ctx, s.projectPath, model.SessionSource(s.provider), s.sessionKey)
+	if err == nil {
+		err = s.stateStore.RequestHumanBlock(ctx, model.HumanBlock{Project: s.projectPath, Provider: s.provider, SessionID: sid, Key: sessionKey, ControlKey: s.sessionKey, Request: "browser:" + attentionMessage, Message: attentionMessage, URL: model.HandoffURL(req.URL), PageURL: page.String(), Since: now})
+	}
+	if err != nil {
+		return map[string]any{"success": false, "error": err.Error()}, true
+	}
+
 	return map[string]any{
 		"success":          true,
-		"message":          "Little Control Room recorded the managed-browser handoff. Stop this turn now and do not call Playwright again until the user sends a new message.",
+		"message":          "Little Control Room recorded the managed-browser handoff. State in your final message that the requested step is NOT done and is BLOCKED: needs Davide. Stop this turn now and do not call Playwright again until the user sends a new message.",
 		"requested_action": attentionMessage,
 		"project_path":     s.projectPath,
 		"provider":         s.provider,
@@ -1204,13 +1220,14 @@ func runtimeTools(todoMode todocapture.CaptureMode, structuredTools, claudeAppro
 				"type":                 "object",
 				"additionalProperties": false,
 				"properties": map[string]any{
+					"url": map[string]any{"type": "string", "description": "Current handoff page URL, excluding credentials and sensitive query parameters."},
 					"message": map[string]any{
 						"type":        "string",
 						"description": "Short user-facing instruction describing the exact browser action needed, for example: Sign in to Gitea in the managed browser, then return to Little Control Room.",
 						"maxLength":   managedBrowserAttentionMessageMaxRuneCount,
 					},
 				},
-				"required": []string{"message"},
+				"required": []string{"message", "url"},
 			},
 		},
 		mcpTool{
@@ -1819,5 +1836,6 @@ type stopProcessArgs struct {
 }
 
 type requestBrowserAttentionArgs struct {
+	URL     string `json:"url"`
 	Message string `json:"message"`
 }

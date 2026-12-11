@@ -20,7 +20,7 @@ func (s *Store) TakePendingAgentTaskNotices(ctx context.Context, path string, pr
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT m.id, t.id, t.title, t.result_ready_at, t.workflow_json
+	rows, err := s.db.QueryContext(ctx, `SELECT m.id, t.id, t.title, t.result_ready_at, t.workflow_json,t.status,t.summary
  FROM engineer_messages m JOIN agent_tasks t ON t.id = m.agent_task_id AND t.result_message_id = m.id
  WHERE m.state = 'queued' AND m.project_path = ? AND m.provider = ?
  AND ((m.target_session_id <> '' AND m.target_session_id = ?) OR
@@ -32,13 +32,13 @@ func (s *Store) TakePendingAgentTaskNotices(ctx context.Context, path string, pr
 		return nil, err
 	}
 	type candidate struct {
-		message, id, title, workflow string
-		ready                        int64
+		message, id, title, workflow, status, summary string
+		ready                                         int64
 	}
 	var candidates []candidate
 	for rows.Next() {
 		var c candidate
-		if err := rows.Scan(&c.message, &c.id, &c.title, &c.ready, &c.workflow); err != nil {
+		if err := rows.Scan(&c.message, &c.id, &c.title, &c.ready, &c.workflow, &c.status, &c.summary); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -70,6 +70,10 @@ func (s *Store) TakePendingAgentTaskNotices(ctx context.Context, path string, pr
 		outcome := "unclassified"
 		if workflow.Result != nil {
 			outcome = string(workflow.Result.Outcome)
+		}
+		if c.status == "needs_owner" {
+			notices = append(notices, map[string]any{"message_id": c.message, "task_id": c.id, "title": c.title, "outcome": "needs_owner", "result_revision": workflow.RunID, "review_instruction": c.summary, "ready_at": time.Unix(c.ready, 0).UTC().Format(time.RFC3339)})
+			continue
 		}
 		notices = append(notices, map[string]any{"message_id": c.message, "task_id": c.id, "title": c.title, "outcome": outcome, "ready_at": time.Unix(c.ready, 0).UTC().Format(time.RFC3339), "result_revision": workflow.RunID, "review_instruction": "Inspect work.agent_task_get for this task and result_revision. Independently verify the work; if a structured result exists, record agent_task.review_result (accept or changes_requested). Full callback remains queued for idle delivery. Continue authorized work; do not send an acknowledgment-only reply."})
 	}

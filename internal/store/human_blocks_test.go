@@ -1,0 +1,114 @@
+package store
+
+import (
+	"lcroom/internal/model"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestHumanBlockRestartResolutionAndReissue(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "state.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := model.HumanBlock{Project: "/worker", Provider: "codex", SessionID: "worker-thread", Key: "browser", Request: "browser:Sign in", Message: "Sign in", Since: time.Now(), URL: "https://example.org/login"}
+	if err := st.RequestHumanBlock(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	get := func() model.HumanBlock {
+		t.Helper()
+		list, err := st.HumanBlocks(ctx)
+		if err != nil || len(list) != 1 {
+			t.Fatalf("blocks %v, %v", list, err)
+		}
+		return list[0]
+	}
+	first := get()
+	st.Close()
+	st, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if got := get(); !got.Since.Equal(b.Since) {
+		t.Fatal(got)
+	}
+	if err := st.ResolveHumanBlock(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordHumanBlock(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.HumanBlocks(ctx); err != nil || len(got) != 0 {
+		t.Fatal(got, err)
+	}
+	if err := st.RequestHumanBlock(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(); got.ID == first.ID {
+		t.Fatal(got)
+	}
+}
+
+func TestHumanBlockDirectorChain(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := t.Context()
+	for _, pair := range [][2]string{{"worker", "director"}, {"director", "caller"}} {
+		_, err = st.CreateEngineerDispatch(ctx, model.EngineerDispatch{OriginOperationID: pair[0], WorkerProjectPath: "/" + pair[0], WorkerProvider: "codex", WorkerSessionID: pair[0], CallerProjectPath: "/" + pair[1], CallerProvider: "codex", CallerSessionID: pair[1], CallerSessionKey: "key"})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := model.HumanBlock{ID: 1, Project: "/worker", Provider: "codex", SessionID: "worker", Message: "Sign in", Since: time.Now(), URL: "https://example.org/login"}
+	for range 2 {
+		if err := st.QueueHumanBlockNotices(ctx, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"director", "caller"} {
+		var count int
+		if err := st.db.QueryRowContext(ctx, "SELECT count(*) FROM engineer_messages WHERE target_session_id=? AND instr(prompt,?)>0", id, b.Notice()).Scan(&count); err != nil || count != 1 {
+			t.Fatal(id, count, err)
+		}
+	}
+}
+
+func TestHumanBlockOverridesTaskResult(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := t.Context()
+	task, err := st.CreateAgentTask(ctx, model.CreateAgentTaskInput{ID: "agt_owner", Title: "store", Provider: "codex", WorkspacePath: "/worker", Workflow: model.AgentTaskWorkflow{Enabled: true, Phase: "queued"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.BeginStructuredTaskRun(ctx, task, "worker-key", false); err != nil {
+		t.Fatal(err)
+	}
+	task, err = st.GetAgentTask(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := model.HumanBlock{Project: "/worker", Provider: "codex", Key: "worker-key", Request: "browser:sign in", Message: "sign in", Since: time.Now()}
+	if err := st.RequestHumanBlock(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	task, err = st.FinalizeStructuredTask(ctx, task)
+	if err != nil || task.ReviewState() != "needs_owner" || task.Workflow.Phase != "needs_owner" || task.Summary != b.Notice() {
+		t.Fatal(task, err)
+	}
+	result, err := st.GetAgentTaskResult(ctx, task.ID, task.Workflow.RunID)
+	if err != nil || result["outcome"] != "needs_owner" || result["summary"] != b.Notice() {
+		t.Fatal(result, err)
+	}
+
+}

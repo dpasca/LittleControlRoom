@@ -205,6 +205,7 @@ func (s *Server) Handler(ctx context.Context) http.Handler {
 	mux.HandleFunc("/api/mobile/auth/logout", s.handleMobileAuthLogout)
 	mux.Handle("/projects", s.protectMobile(http.HandlerFunc(s.handleProjects)))
 	mux.Handle("/projects/detail", s.protectMobile(http.HandlerFunc(s.handleProjectDetail)))
+	mux.Handle("/api/mobile/human-blocks", s.protectMobile(http.HandlerFunc(s.handleHumanBlocks)))
 	mux.Handle("/api/mobile/dashboard", s.protectMobile(http.HandlerFunc(s.handleMobileDashboard)))
 	mux.Handle("/api/mobile/projects/detail", s.protectMobile(http.HandlerFunc(s.handleMobileProjectDetail)))
 	mux.Handle("/api/mobile/projects/sessions", s.protectMobile(http.HandlerFunc(s.handleMobileProjectSessions)))
@@ -490,3 +491,65 @@ func projectSummaryHidden(project model.ProjectSummary, excludeProjectPatterns [
 }
 
 var _ = events.Event{}
+
+func (s *Server) handleHumanBlocks(w http.ResponseWriter, r *http.Request) {
+	if !requireGET(w, r) {
+		return
+	}
+	ctx := r.Context()
+	cfg := s.svc.Config()
+	projects, err := s.visibleBriefProjects(ctx, cfg)
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	visible := map[string]bool{}
+	for _, p := range projects {
+		visible[p.Path] = true
+	}
+	st := s.svc.Store()
+	blocks, err := st.HumanBlocks(ctx)
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	tasks, err := st.ListAgentTasks(ctx, model.AgentTaskFilter{})
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	restrict := cfg.PrivacyMode || len(cfg.ExcludeProjectPatterns) > 0
+	results := []map[string]any{}
+	now := time.Now()
+	for _, t := range tasks {
+		if (cfg.PrivacyMode && t.CategoryPrivate) || (restrict && ((t.OriginProjectPath != "" && !visible[t.OriginProjectPath]) || (t.OriginWorktreePath != "" && !visible[t.OriginWorktreePath]))) {
+			delete(visible, t.WorkspacePath)
+			continue
+		}
+		visible[t.WorkspacePath] = true
+		activity, err := st.AgentTaskActivity(ctx, t, now)
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		status, review := t.Status, t.ReviewState()
+		if status == model.AgentTaskStatusActive {
+			for _, b := range blocks {
+				if b.Project == t.WorkspacePath && b.Provider == string(t.Provider) && ((b.SessionID != "" && b.SessionID == t.SessionID) || (b.ControlKey != "" && b.ControlKey == t.Workflow.WorkerKey)) {
+					status = model.AgentTaskStatusNeedsOwner
+					review = "needs_owner"
+					break
+				}
+			}
+		}
+		results = append(results, map[string]any{"id": t.ID, "title": t.Title, "origin_project": t.OriginProjectPath, "origin_worktree": t.OriginWorktreePath, "status": status, "review_state": review, "activity": activity})
+	}
+	pending := blocks[:0]
+	for _, b := range blocks {
+		if !restrict || visible[b.Project] {
+			pending = append(pending, b)
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, map[string]any{"human_blocks": pending, "agent_tasks": results})
+}

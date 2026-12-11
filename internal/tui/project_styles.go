@@ -369,6 +369,10 @@ func (m *Model) sortProjects(projects []model.ProjectSummary) {
 	case sortByRecent:
 		uisurface.SortProjectsByRecent(projects)
 	default:
+		urgent := map[string]bool{}
+		for _, b := range m.humanBlocks {
+			urgent[b.Project] = true
+		}
 		attentionScores := make(map[string]int, len(projects))
 		attentionScoreFor := func(project model.ProjectSummary) int {
 			if score, ok := attentionScores[project.Path]; ok {
@@ -379,6 +383,9 @@ func (m *Model) sortProjects(projects []model.ProjectSummary) {
 			return score
 		}
 		sort.SliceStable(projects, func(i, j int) bool {
+			if urgent[projects[i].Path] != urgent[projects[j].Path] {
+				return urgent[projects[i].Path]
+			}
 			scoreI := attentionScoreFor(projects[i])
 			scoreJ := attentionScoreFor(projects[j])
 			if scoreI != scoreJ {

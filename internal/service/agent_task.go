@@ -152,6 +152,7 @@ func (s *Service) ListPersistedOpenAgentTasks(ctx context.Context, limit int) ([
 		Statuses: []model.AgentTaskStatus{
 			model.AgentTaskStatusActive,
 			model.AgentTaskStatusWaiting,
+			model.AgentTaskStatusNeedsOwner,
 			model.AgentTaskStatusCompleted,
 		},
 		Limit: limit,
@@ -315,6 +316,14 @@ func (s *Service) MarkAgentTaskReadyForReview(ctx context.Context, taskID, summa
 		return task, err
 	}
 	status := model.AgentTaskStatusWaiting
+	block, err := s.store.SessionHumanBlock(ctx, task.WorkspacePath, string(task.Provider), task.SessionID, task.Workflow.WorkerKey, "")
+	if err != nil {
+		return task, err
+	}
+	if block != nil {
+		status = model.AgentTaskStatusNeedsOwner
+		summary = block.Notice()
+	}
 	readyAt := time.Now()
 	summary = strings.TrimSpace(summary)
 	return s.store.UpdateAgentTask(ctx, model.UpdateAgentTaskInput{
@@ -333,7 +342,7 @@ func (s *Service) QueueAgentTaskResultCallback(ctx context.Context, taskID strin
 	}
 	// A worker that ended without any structured result still owes its caller a
 	// notice: nothing else would ever tell them the run needs a resume.
-	unclassified := task.Workflow.Enabled && task.ReviewState() == "unclassified"
+	unclassified := task.Workflow.Enabled && (task.ReviewState() == "unclassified" || task.Status == model.AgentTaskStatusNeedsOwner)
 	if task.Workflow.Enabled && (!task.Workflow.Handoff || task.Workflow.CallerStopped || task.Workflow.Phase == "canceled" || (task.Workflow.Result == nil && !unclassified) || task.Workflow.Review != nil) {
 		return task, nil
 	}
@@ -413,6 +422,9 @@ func agentTaskResultCallbackProvider(source model.SessionSource) control.Provide
 }
 
 func agentTaskResultCallbackPrompt(task model.AgentTask) string {
+	if task.Status == model.AgentTaskStatusNeedsOwner {
+		return fmt.Sprintf("%s\nDelegated task %s (%s) requires owner action. Relay this block to your caller.", task.Summary, task.ID, task.Title)
+	}
 	if task.Workflow.Enabled && task.Workflow.Result == nil {
 		return fmt.Sprintf("Delegated task %s (%s) run %d ended without submitting a structured result, so there is nothing for agent_task.review_result yet. %s\nInspect work.agent_task_get (task_id) and the worker transcript. If the stop looks transient (for example the model was at capacity), offer the user to resume the same worker with agent_task.continue; it continues on the worker's existing edits, so do not clean or revert the checkout first. This notice does not authorize commits, pushes or deletion.", task.ID, task.Title, task.Workflow.RunID, strings.TrimSpace(task.Summary))
 	}

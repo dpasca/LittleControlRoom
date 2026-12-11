@@ -33,10 +33,13 @@ import (
 )
 
 type Model struct {
-	ctx   context.Context
-	svc   *service.Service
-	busCh <-chan events.Event
-	unsub func()
+	reviewHumanBlock    int64
+	resolvingHumanBlock int64
+	humanBlocks         []model.HumanBlock
+	ctx                 context.Context
+	svc                 *service.Service
+	busCh               <-chan events.Event
+	unsub               func()
 
 	codexFastModeBusy     bool
 	claudePermissionsBusy bool
@@ -1344,6 +1347,7 @@ func (m Model) Init() tea.Cmd {
 	defer done()
 	cmds := []tea.Cmd{
 		tea.EnableMouseCellMotion,
+		m.pollHumanBlocks(),
 		m.loadStartupAgentTasksCmd(),
 		m.requestProjectsReloadCmd(),
 		m.requestScanCmd(false),
@@ -1533,6 +1537,68 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if key, ok := msg.(tea.KeyMsg); ok && (m.reviewHumanBlock != 0 || key.String() == browserAttentionReviewKey) {
+		if next, cmd, handled := m.updateHumanBlockAttention(key); handled {
+			return next, cmd
+		}
+	}
+	switch v := msg.(type) {
+	case humanBlocksPoll:
+		return m, m.pollHumanBlocks()
+	case humanBlocksLoaded:
+		if v.blocks != nil {
+			changed := len(m.humanBlocks) != len(v.blocks)
+			if !changed {
+				for i, b := range v.blocks {
+					if b.ID != m.humanBlocks[i].ID {
+						changed = true
+						break
+					}
+				}
+			}
+			firstArrival := len(m.humanBlocks) == 0
+			m.humanBlocks = v.blocks
+			// The durable prompt now owns this handoff, including its dismissal.
+			// Keep a failed reveal available for retry or explicit takeover.
+			if n := m.browserAttention; n != nil && !n.revealFailed() {
+				for _, b := range v.blocks {
+					if b.Project == n.ProjectPath && b.Key == n.ManagedBrowserSessionKey && b.Request == "browser:"+n.AttentionMessage {
+						m.dismissBrowserAttentionNotification()
+						break
+					}
+				}
+			}
+			visible := m.visibleHumanBlocks()
+			if len(visible) == 0 {
+				m.reviewHumanBlock = 0
+			} else if m.reviewHumanBlock != 0 || (firstArrival && !m.codexVisible() && !m.commandMode && !m.settingsMode && !m.setupMode) {
+				found := false
+				for _, b := range visible {
+					if b.ID == m.reviewHumanBlock {
+						found = true
+					}
+				}
+				if !found {
+					m.reviewHumanBlock = visible[0].ID
+				}
+			}
+			if changed {
+				m.rebuildProjectList(m.currentSelectedProjectPath())
+			}
+		}
+		if v.err != nil {
+			m.appendBackgroundErrorLogEntry("Human block alert failed", v.err, "")
+		}
+		return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg { return humanBlocksPoll{} })
+	case humanBlockActionDone:
+		m.resolvingHumanBlock = 0
+		if v.err != nil {
+			m.status = v.err.Error()
+		} else {
+			m.status = "Updated human block."
+		}
+		return m, nil
+	}
 	if msg, ok := msg.(controlContinuationsProcessedMsg); ok {
 		m.controlContinuationsInFlight = false
 		if msg.err != nil {

@@ -88,7 +88,7 @@ func (s *Service) TaskResumeControlKey(ctx context.Context, projectPath string, 
 	if err != nil || !ok {
 		return "", err
 	}
-	if (task.Status != model.AgentTaskStatusActive && task.Status != model.AgentTaskStatusWaiting) ||
+	if (task.Status != model.AgentTaskStatusActive && task.Status != model.AgentTaskStatusWaiting && task.Status != model.AgentTaskStatusNeedsOwner) ||
 		!task.Repository.Isolated || !task.Repository.Write ||
 		!task.Workflow.Enabled || task.Workflow.WorkerKey == "" ||
 		task.SessionID == "" ||
@@ -457,8 +457,8 @@ func dirtyTaskBoundary(task model.AgentTask, sessionKey, observed string) error 
 
 func unfinishedTaskHandoff(task model.AgentTask) bool {
 	workflow := task.Workflow
-	return workflow.Enabled && workflow.Handoff && workflow.Result == nil && workflow.Review == nil &&
-		(workflow.Phase == "unclassified" || workflow.Phase == "canceled")
+	return workflow.Enabled && workflow.Handoff && workflow.Review == nil &&
+		(workflow.Phase == "needs_owner" || (workflow.Result == nil && (workflow.Phase == "unclassified" || workflow.Phase == "canceled")))
 }
 
 // sameTaskWorkerIdentity reports whether sessionKey belongs to the worker that

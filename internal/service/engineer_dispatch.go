@@ -34,6 +34,7 @@ type EngineerTurnCompletion struct {
 	SessionID       string
 	Summary         string
 	Problem         string
+	OwnerBlock      *model.HumanBlock
 	WaitingForInput bool
 	Interrupted     bool
 }
@@ -87,6 +88,13 @@ func (s *Service) RouteEngineerTurnCompletion(ctx context.Context, completion En
 	dispatches, err := s.store.ListAwaitingEngineerDispatches(ctx, completion.ProjectPath, completion.Provider, completion.SessionID)
 	if err != nil || len(dispatches) == 0 {
 		return nil, err
+	}
+	if completion.OwnerBlock == nil {
+		b, err := s.store.SessionHumanBlock(ctx, completion.ProjectPath, string(completion.Provider), completion.SessionID, "", "")
+		if err != nil {
+			return nil, err
+		}
+		completion.OwnerBlock = b
 	}
 	branch := ""
 	if summary, err := s.store.GetProjectSummary(ctx, completion.ProjectPath, true); err == nil {
@@ -166,6 +174,10 @@ func engineerDispatchReplyPrompt(dispatch model.EngineerDispatch, sessionID, bra
 	provider := agentTaskResultCallbackProvider(dispatch.WorkerProvider)
 	lines := []string{"An engineer you dispatched through Little Control Room finished the turn you requested."}
 	switch {
+	case completion.OwnerBlock != nil:
+		lines[0] = completion.OwnerBlock.Notice()
+		lines = append(lines, "The requested work is incomplete. Relay this block to your caller.")
+		completion.Summary = ""
 	case completion.WaitingForInput:
 		lines[0] = "An engineer you dispatched through Little Control Room is waiting for input on the turn you requested."
 		lines = append(lines, "Turn state: waiting for input. The worker needs an answer or approval to proceed.")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"lcroom/internal/codexapp"
 	"lcroom/internal/control"
@@ -43,6 +44,7 @@ func latestEngineerDispatchOutput(snapshot codexapp.Snapshot) string {
 type engineerDispatchReplyRoutedMsg struct {
 	projectPath string
 	dispatch    model.EngineerDispatch
+	ownerBlock  *model.HumanBlock
 	routed      bool
 	err         error
 }
@@ -76,10 +78,13 @@ func (m Model) routeEngineerDispatchReplyCmd(projectPath string, snapshot codexa
 			WaitingForInput: snapshot.PendingApproval != nil || snapshot.PendingToolInput != nil || snapshot.PendingElicitation != nil,
 			Interrupted:     snapshot.LatestTurnStateKnown && !snapshot.LatestTurnCompleted,
 		}
+		if b, ok := snapshotHumanBlock(projectPath, snapshot, time.Now()); ok {
+			completion.OwnerBlock = &b
+		}
 		dispatches, err := svc.RouteEngineerTurnCompletion(ctx, completion)
 		var replies []tea.Cmd
 		for _, dispatch := range dispatches {
-			msg := engineerDispatchReplyRoutedMsg{projectPath: projectPath, dispatch: dispatch, routed: true}
+			msg := engineerDispatchReplyRoutedMsg{projectPath: projectPath, dispatch: dispatch, routed: true, ownerBlock: completion.OwnerBlock}
 			replies = append(replies, func() tea.Msg { return msg })
 		}
 		if err != nil {
@@ -122,11 +127,15 @@ func (m Model) applyEngineerDispatchReplyRouted(msg engineerDispatchReplyRoutedM
 	}
 	if msg.err != nil {
 		m.appendBackgroundErrorLogEntry("Engineer completion report failed", msg.err, msg.projectPath)
-		m.status = label + " finished, but its report to the requesting session failed: " + msg.err.Error()
+		m.status = label + " report to the requesting session failed: " + msg.err.Error()
 		return m, nil
 	}
 	if !msg.routed {
 		return m, nil
+	}
+	if msg.ownerBlock != nil {
+		m.status = msg.ownerBlock.Notice()
+		return m, m.requestEngineerMessagesPollCmd()
 	}
 	if msg.dispatch.ReplyState != model.EngineerDispatchReplySent {
 		m.status = label + " finished; its report is waiting: " + firstNonEmptyTrimmed(msg.dispatch.ReplyError, "the requesting session is not ready")

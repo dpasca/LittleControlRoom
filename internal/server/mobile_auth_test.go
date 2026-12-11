@@ -52,6 +52,13 @@ func TestMobileAuthPairingProtectsRoutesAndPersistsSession(t *testing.T) {
 		t.Fatalf("unpaired dashboard status = %d, want 401", protectedResponse.Code)
 	}
 
+	blockRequest := httptest.NewRequest(http.MethodGet, "http://lcr.test/api/mobile/human-blocks", nil)
+	blockRequest.RemoteAddr = protectedRequest.RemoteAddr
+	blockResponse := httptest.NewRecorder()
+	handler.ServeHTTP(blockResponse, blockRequest)
+	if blockResponse.Code != http.StatusUnauthorized {
+		t.Fatal("unpaired human blocks", blockResponse.Code)
+	}
 	statusResponse := httptest.NewRecorder()
 	statusRequest := httptest.NewRequest(http.MethodGet, "http://lcr.test/api/mobile/auth/status", nil)
 	statusRequest.RemoteAddr = "192.0.2.10:1234"

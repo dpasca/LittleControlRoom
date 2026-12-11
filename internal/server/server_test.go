@@ -406,3 +406,56 @@ func TestHealthOmitsConfigPathForLANClients(t *testing.T) {
 		t.Fatalf("LAN health = %v, want status ok without config path", health)
 	}
 }
+
+func TestMobileHumanBlocksEphemeralListener(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	cfg := config.Default()
+	cfg.DataDir = dir
+	cfg.ExcludeProjectPatterns = nil
+	svc := service.New(cfg, st, events.NewBus(), nil)
+	b := model.HumanBlock{Project: "/store-worker", Key: "browser", SessionID: "worker-session", Provider: "codex", Request: "browser:sign-in", Message: "Sign in to Apple", URL: "https://example.org/login", Since: time.Now()}
+	if err := st.RequestHumanBlock(t.Context(), b); err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.CreateAgentTask(t.Context(), model.CreateAgentTaskInput{ID: "agt_stream", Title: "store worker", WorkspacePath: b.Project, Provider: "codex", OriginProjectPath: "/game", OriginWorktreePath: "/game-release"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordAgentTaskEngineerSession(t.Context(), task.ID, task.Provider, b.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(New(svc).Handler(t.Context()))
+	defer srv.Close()
+	res, err := srv.Client().Get(srv.URL + "/api/mobile/human-blocks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var payload struct {
+		Blocks []model.HumanBlock `json:"human_blocks"`
+		Tasks  []map[string]any   `json:"agent_tasks"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&payload); err != nil || len(payload.Blocks) != 1 || payload.Blocks[0].SessionID != b.SessionID || payload.Tasks == nil {
+		t.Fatalf("%d %+v %v", res.StatusCode, payload, err)
+	}
+	if len(payload.Tasks) != 1 {
+		t.Fatal(payload.Tasks)
+	}
+	record := payload.Tasks[0]
+	if record["id"] != task.ID || record["origin_project"] != "/game" || record["origin_worktree"] != "/game-release" || record["status"] != "needs_owner" || record["review_state"] != "needs_owner" || record["activity"] == nil {
+		t.Fatal(record)
+	}
+	res, err = srv.Client().Post(srv.URL+"/api/mobile/human-blocks", "text/plain", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatal(res.StatusCode)
+	}
+}

@@ -1,0 +1,320 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/charmbracelet/lipgloss"
+	"lcroom/internal/browserctl"
+	"lcroom/internal/codexapp"
+	"lcroom/internal/control"
+	"lcroom/internal/model"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type humanBlocksPoll struct{}
+type humanBlocksLoaded struct {
+	blocks []model.HumanBlock
+	err    error
+}
+type humanBlockActionDone struct{ err error }
+
+func snapshotHumanBlock(project string, s codexapp.Snapshot, now time.Time) (model.HumanBlock, bool) {
+	b := model.HumanBlock{Project: project, Provider: string(embeddedProvider(s)), SessionID: s.ThreadID, ControlKey: s.ControlSessionKey, Key: firstNonEmptyTrimmed(s.ControlSessionKey, s.ThreadID), Since: now}
+	switch {
+	case s.PendingApproval != nil:
+		b.Request = "approval:" + s.PendingApproval.TurnID + ":" + s.PendingApproval.ID
+		b.Message = s.PendingApproval.Summary()
+	case s.PendingToolInput != nil:
+		b.Request = "input:" + s.PendingToolInput.TurnID + ":" + s.PendingToolInput.ID
+		b.Message = s.PendingToolInput.Summary()
+	case s.PendingElicitation != nil:
+		b.Request = "elicitation:" + s.PendingElicitation.TurnID + ":" + s.PendingElicitation.ID
+		b.Message = s.PendingElicitation.Summary()
+		b.URL = s.PendingElicitation.URL
+	default:
+		state, ok := browserAttentionFromSnapshot(s)
+		if !ok {
+			return b, false
+		}
+		b.Message = firstNonEmptyTrimmed(state.AttentionMessage, state.Activity.Summary())
+		b.Request = "browser:" + b.Message
+		b.Key = firstNonEmptyTrimmed(s.ManagedBrowserSessionKey, b.Key)
+		b.URL = state.OpenURL
+		if !state.Activity.LastEventAt.IsZero() {
+			b.Since = state.Activity.LastEventAt
+		}
+	}
+	b.URL = model.HandoffURL(b.URL)
+	return b, b.Key != "" && !s.Closed
+}
+
+func (m Model) pollHumanBlocks() tea.Cmd {
+	if m.svc == nil || m.svc.Store() == nil {
+		return nil
+	}
+	st := m.svc.Store()
+	ctx := m.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	current := []model.HumanBlock{}
+	live := map[string]string{}
+
+	if prompt := m.externalControlConfirmation; prompt != nil {
+		op := prompt.operation
+		current = append(current, model.HumanBlock{Project: op.ProjectPath, Provider: op.Provider, Key: op.SessionKey, Request: "control:" + op.ID, Message: "Review " + string(op.Capability) + " in the LCR confirmation dialog (ctrl+g)", Since: op.UpdatedAt})
+	}
+
+	for project, s := range m.codexSnapshots {
+		if s.Started && !s.Closed && s.ThreadID != "" {
+			live[project] = s.ThreadID
+		}
+		for {
+			b, ok := snapshotHumanBlock(project, s, time.Now())
+			if !ok {
+				break
+			}
+			current = append(current, b)
+			// Providers can ask for distinct approvals and structured answers on
+			// the same turn. Keep each outstanding request in the durable queue.
+			if s.PendingApproval != nil {
+				s.PendingApproval = nil
+				continue
+			}
+			if s.PendingToolInput != nil {
+				s.PendingToolInput = nil
+				continue
+			}
+			break
+		}
+	}
+	return func() tea.Msg {
+		for _, b := range current {
+			if strings.HasPrefix(b.Request, "control:") {
+				var err error
+				b.SessionID, err = st.ResolveEngineerSession(ctx, b.Project, model.SessionSource(b.Provider), b.Key)
+				if err != nil {
+					return humanBlocksLoaded{err: err}
+				}
+			}
+			if err := st.RecordHumanBlock(ctx, b); err != nil {
+				return humanBlocksLoaded{err: err}
+			}
+		}
+		blocks, err := st.HumanBlocks(ctx)
+		if err != nil {
+			return humanBlocksLoaded{err: err}
+		}
+		pending := blocks[:0]
+		for _, b := range blocks {
+			if strings.HasPrefix(b.Request, "control:") {
+				op, err := st.GetControlOperation(ctx, strings.TrimPrefix(b.Request, "control:"))
+				if err != nil {
+					return humanBlocksLoaded{err: err}
+				}
+				if op.Status != control.OperationWaitingForConfirmation {
+					if err := st.ResolveHumanBlock(ctx, b.ID); err != nil {
+						return humanBlocksLoaded{err: err}
+					}
+					continue
+				}
+			} else if !strings.HasPrefix(b.Request, "browser:") && b.SessionID != "" && live[b.Project] == b.SessionID {
+				found := false
+				for _, v := range current {
+					if v.Project == b.Project && v.Key == b.Key && v.Request == b.Request {
+						found = true
+						break
+					}
+				}
+				if !found {
+					if err := st.ResolveHumanBlock(ctx, b.ID); err != nil {
+						return humanBlocksLoaded{err: err}
+					}
+					continue
+				}
+			}
+			pending = append(pending, b)
+		}
+		return humanBlocksLoaded{pending, err}
+	}
+}
+func (m Model) humanBlockCommand(args string) (tea.Model, tea.Cmd) {
+	fields := strings.Fields(args)
+	if len(fields) == 0 {
+		if blocks := m.visibleHumanBlocks(); len(blocks) > 0 {
+			m.reviewHumanBlock = blocks[0].ID
+		} else {
+			m.status = "No pending human blocks."
+		}
+		return m, nil
+	}
+	if len(fields) != 2 || fields[0] != "resolve" {
+		m.status = "Usage: /blocks [resolve ID]"
+		return m, nil
+	}
+	id, err := strconv.ParseInt(fields[1], 10, 64)
+	if err != nil || id <= 0 {
+		m.status = "Enter the numeric block ID."
+		return m, nil
+	}
+	return m, func() tea.Msg {
+		return humanBlockActionDone{m.svc.Store().ResolveHumanBlock(m.ctx, id)}
+	}
+}
+
+func (m Model) visibleHumanBlocks() []model.HumanBlock {
+	if !m.privacyMode {
+		return m.humanBlocks
+	}
+	visible := make([]model.HumanBlock, 0, len(m.humanBlocks))
+	for _, b := range m.humanBlocks {
+		if task, ok := m.agentTaskForProjectPath(b.Project); ok {
+			if !task.CategoryPrivate && !m.demoRecordingProjectPrivate(task.OriginProjectPath) {
+				visible = append(visible, b)
+			}
+			continue
+		}
+		if _, known := m.projectSummaryByPathAllProjects(b.Project); known && !m.demoRecordingProjectPrivate(b.Project) {
+			visible = append(visible, b)
+		}
+	}
+	return visible
+}
+
+// This review is driven by the persisted queue. Provider prompts can disappear
+// while the operator is reading another project's transcript.
+func (m Model) renderHumanBlockAttention(body string) string {
+	blocks := m.visibleHumanBlocks()
+	if len(blocks) == 0 || m.width <= 0 || m.height <= 0 {
+		return body
+	}
+	banner := renderFooterAlert(truncateText(fmt.Sprintf("alt+w · Needs Davide (%d) · %s · %s", len(blocks), filepath.Base(blocks[0].Project), singleLineStatusText(blocks[0].Message)), m.width))
+	body = overlayBlock(body, lipgloss.NewStyle().Width(m.width).Render(banner), m.width, m.height, 0, 0)
+	for i, b := range blocks {
+		if b.ID != m.reviewHumanBlock {
+			continue
+		}
+		width := min(m.width, 84)
+		inner := max(1, width-6)
+		lines := []string{detailSectionStyle.Render(fmt.Sprintf("Needs Davide · %d of %d", i+1, len(blocks))), detailField("Project", singleLineStatusText(b.Project)), detailField("Requested", formatBrowserAttentionRequestedAt(m.currentTime(), b.Since))}
+		lines = append(lines, renderWrappedDialogTextLines(detailValueStyle, inner, b.Message)...)
+		if b.URL != "" {
+			lines = append(lines, detailField("Page", truncateText(b.URL, inner)))
+		}
+		action := "open requesting session"
+		if strings.HasPrefix(b.Request, "control:") {
+			action = "review approval"
+		}
+		if strings.HasPrefix(b.Request, "browser:") {
+			if m.humanBlockSessionLive(b) || b.URL == "" {
+				action = "show managed browser"
+			} else {
+				action = "open saved page in default browser"
+			}
+		}
+		lines = append(lines, "", renderDialogAction("Enter", action, commitActionKeyStyle, commitActionTextStyle))
+		if b.URL != "" && (m.humanBlockSessionLive(b) || !strings.HasPrefix(b.Request, "browser:")) {
+			lines = append(lines, renderDialogAction("u", "open saved page in default browser", navigateActionKeyStyle, navigateActionTextStyle))
+		}
+		if strings.HasPrefix(b.Request, "browser:") && !m.humanBlockSessionLive(b) && b.Key != "" && b.SessionID != "" {
+			lines = append(lines, renderDialogAction("o", "show original managed browser", navigateActionKeyStyle, navigateActionTextStyle))
+		}
+		if len(blocks) > 1 {
+			lines = append(lines, renderDialogAction("Tab", "next request", navigateActionKeyStyle, navigateActionTextStyle))
+		}
+		lines = append(lines, renderDialogAction("r", "mark resolved", pushActionKeyStyle, pushActionTextStyle), renderDialogAction("Esc", "back", cancelActionKeyStyle, cancelActionTextStyle))
+		panel := renderDialogPanel(width, inner, strings.Join(lines, "\n"))
+		return overlayBlock(body, panel, m.width, m.height, max(0, (m.width-width)/2), max(0, (m.height-lipgloss.Height(panel))/2))
+	}
+	return body
+}
+func (m Model) updateHumanBlockAttention(key tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+	blocks := m.visibleHumanBlocks()
+	if len(blocks) == 0 {
+		return m, nil, false
+	}
+	if m.reviewHumanBlock == 0 {
+		m.reviewHumanBlock = blocks[0].ID
+		return m, nil, true
+	}
+	for i, b := range blocks {
+		if b.ID != m.reviewHumanBlock {
+			continue
+		}
+		switch key.String() {
+		case "esc", "q":
+			m.reviewHumanBlock = 0
+		case "tab", "right":
+			m.reviewHumanBlock = blocks[(i+1)%len(blocks)].ID
+		case "shift+tab", "left":
+			m.reviewHumanBlock = blocks[(i+len(blocks)-1)%len(blocks)].ID
+		case "r":
+			if m.resolvingHumanBlock == 0 {
+				m.resolvingHumanBlock = b.ID
+				next, cmd := m.humanBlockCommand(fmt.Sprintf("resolve %d", b.ID))
+				return next, cmd, true
+			}
+		case "u":
+			if b.URL != "" {
+				m.reviewHumanBlock = 0
+				return m, openHumanBlockPage(b), true
+			}
+		case "enter", "o":
+			if key.String() == "o" && !strings.HasPrefix(b.Request, "browser:") {
+				return m, nil, true
+			}
+			m.reviewHumanBlock = 0
+			if n := m.browserAttention; n != nil && n.revealFailed() && n.ManagedBrowserSessionKey == b.Key && n.ProjectPath == b.Project && strings.HasPrefix(b.Request, "browser:") && key.String() == "enter" && m.humanBlockSessionLive(b) {
+				n.Reviewing = true
+				return m, nil, true
+			}
+			if strings.HasPrefix(b.Request, "control:") && m.externalControlConfirmation != nil && "control:"+m.externalControlConfirmation.operation.ID == b.Request {
+				next, cmd := m.openExternalControlConfirmationReview()
+				return next, cmd, true
+			}
+			if key.String() == "enter" && strings.HasPrefix(b.Request, "browser:") && b.URL != "" && !m.humanBlockSessionLive(b) {
+				return m, openHumanBlockPage(b), true
+			}
+			if strings.HasPrefix(b.Request, "browser:") && b.Key != "" && b.SessionID != "" {
+				a := browserctl.SessionActivity{State: browserctl.SessionActivityStateWaitingForUser, AttentionMessage: b.Message, LastEventAt: b.Since}
+				next, cmd := m.openManagedBrowserLogin(b.Project, codexapp.Provider(b.Provider), b.SessionID, b.Key, a, b.URL, "Showing managed browser…", "Finish the browser request, then resolve it in alt+w.")
+				return next, cmd, true
+			}
+			if strings.HasPrefix(b.Request, "browser:") && b.URL != "" {
+				return m, openHumanBlockPage(b), true
+			}
+			next, cmd := m.resumeEmbeddedSession(b.Project, codexapp.Provider(b.Provider), b.SessionID)
+			return next, cmd, true
+		case "ctrl+c":
+			m.reviewHumanBlock = 0
+			return m, nil, true
+		}
+		return m, nil, true
+	}
+	return m, nil, false
+}
+
+func (m Model) humanBlockSessionLive(b model.HumanBlock) bool {
+	s, ok := m.codexSnapshots[b.Project]
+	if !ok || !s.Started || s.Closed || b.SessionID == "" || s.ThreadID != b.SessionID || string(embeddedProvider(s)) != b.Provider || s.ManagedBrowserSessionKey != b.Key {
+		return false
+	}
+	state, waiting := browserAttentionFromSnapshot(s)
+	return waiting && b.Request == "browser:"+firstNonEmptyTrimmed(state.AttentionMessage, state.Activity.Summary()) && (b.URL == "" || model.HandoffURL(state.OpenURL) == b.URL)
+
+}
+
+func openHumanBlockPage(b model.HumanBlock) tea.Cmd {
+	return func() tea.Msg {
+		target := firstNonEmptyTrimmed(b.PageURL, b.URL)
+		if model.HandoffURL(target) == "" {
+			return browserOpenMsg{projectPath: b.Project, err: fmt.Errorf("no web page saved for request #%d", b.ID)}
+		}
+		return browserOpenMsg{projectPath: b.Project, err: openRuntimeURLInBrowser(target), status: "Opened saved handoff page."}
+	}
+}

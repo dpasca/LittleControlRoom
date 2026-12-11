@@ -589,7 +589,7 @@ func (e *Executor) agentTaskList(ctx context.Context, raw json.RawMessage) (map[
 	originSessionID := strings.TrimSpace(args.OriginSessionID)
 	filter := model.AgentTaskFilter{Query: strings.TrimSpace(args.Query), IncludeArchived: args.IncludeHistorical, Limit: maximumPageLimit}
 	if !args.IncludeHistorical {
-		filter.Statuses = []model.AgentTaskStatus{model.AgentTaskStatusActive, model.AgentTaskStatusWaiting}
+		filter.Statuses = []model.AgentTaskStatus{model.AgentTaskStatusActive, model.AgentTaskStatusWaiting, model.AgentTaskStatusNeedsOwner}
 	}
 	tasks, err := e.reader.ListAgentTasks(ctx, filter)
 	if err != nil {

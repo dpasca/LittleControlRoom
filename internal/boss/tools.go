@@ -1188,6 +1188,7 @@ func (e *QueryExecutor) agentTaskReport(ctx context.Context, action bossAction, 
 			filter.Statuses = []model.AgentTaskStatus{
 				model.AgentTaskStatusActive,
 				model.AgentTaskStatusWaiting,
+				model.AgentTaskStatusNeedsOwner,
 			}
 		}
 		loaded, err := taskReader.ListAgentTasks(ctx, filter)

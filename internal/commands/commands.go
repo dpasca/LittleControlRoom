@@ -14,6 +14,7 @@ type Kind string
 const (
 	KindCollab          Kind = "collab"
 	KindWakeups         Kind = "wakeups"
+	KindHumanBlocks     Kind = "blocks"
 	KindDeliveries      Kind = "deliveries"
 	KindChat            Kind = "chat"
 	KindAIStats         Kind = "ai-stats"
@@ -173,6 +174,7 @@ var specs = []Spec{
 	{Name: "chat", Usage: "/chat", Summary: "Open Chat"},
 	{Name: "help", Usage: "/help", Summary: "Alias for /chat", Hidden: true},
 	{Name: "ai", Usage: "/ai", Summary: "Open the internal AI stats dialog"},
+	{Name: "blocks", Usage: "/blocks [resolve ID]", Summary: "Review or resolve requests for Davide"},
 	{Name: "perf", Usage: "/perf", Summary: "Open the internal responsiveness and wait tracker"},
 	{Name: "record", Usage: "/record [start [path]|stop|status]", Summary: "Start or stop a demo recording without restarting LCR"},
 	{Name: "errors", Usage: "/errors", Summary: "Open the recent error log"},
@@ -566,6 +568,8 @@ func Parse(input string) (Invocation, error) {
 			return Invocation{}, fmt.Errorf("usage: /wakeups")
 		}
 		return Invocation{Kind: KindWakeups, Canonical: "/wakeups"}, nil
+	case "blocks":
+		return Invocation{Kind: KindHumanBlocks, Message: rawArgs, Canonical: "/blocks"}, nil
 	case "deliveries":
 		if strings.TrimSpace(rawArgs) != "" {
 			return Invocation{}, fmt.Errorf("usage: /deliveries")

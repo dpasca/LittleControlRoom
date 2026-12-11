@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+
 	"strings"
 	"time"
 
@@ -65,6 +66,10 @@ func (m Model) renderDetailViewport(width, height int) string {
 }
 
 func (m Model) View() string {
+	return m.renderHumanBlockAttention(m.viewWithOverlays())
+}
+
+func (m Model) viewWithOverlays() string {
 	body := m.view()
 	if m.agentTaskTrash != nil && m.orphanedWorktreeInspection == nil {
 		return m.renderAgentTaskTrash(body, m.width, m.height)

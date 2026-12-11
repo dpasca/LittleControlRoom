@@ -484,6 +484,10 @@ func (m Model) handleBossEngineerTurnCompletion(projectPath string, hadPrev bool
 		return m, m.markAgentTaskReadyForReviewCmd(projectPath, task, snapshot, session)
 	}
 	dispatchCmd := m.routeEngineerDispatchReplyCmd(projectPath, snapshot, session)
+	if block, waiting := snapshotHumanBlock(projectPath, snapshot, m.currentTime()); waiting {
+		updated, noticeCmd := m.recordBossHostNotice(bossHostNotice{Content: block.Notice(), AnnounceInChat: true})
+		return updated, batchCmds(dispatchCmd, noticeCmd)
+	}
 	if latestEngineerTranscriptOutput(snapshot) == "" && session != nil {
 		return m, batchCmds(dispatchCmd, m.bossEngineerCompletionNoticeCmd(projectPath, snapshot, session))
 	}
@@ -513,6 +517,11 @@ func (m Model) markAgentTaskReadyForReviewCmd(projectPath string, task model.Age
 		}
 		completeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
+		if b, ok := snapshotHumanBlock(projectPath, snapshot, time.Now()); ok {
+			if err := svc.Store().RecordHumanBlock(completeCtx, b); err != nil {
+				return agentTaskEngineerReturnedMsg{projectPath: projectPath, taskID: taskID, err: err}
+			}
+		}
 		var updated model.AgentTask
 		var err error
 		if task.Workflow.Enabled {
@@ -526,6 +535,10 @@ func (m Model) markAgentTaskReadyForReviewCmd(projectPath string, task model.Age
 				projectPath: strings.TrimSpace(projectPath), taskID: taskID, label: label,
 				snapshot: snapshot, task: updated, superseded: true,
 			}
+		}
+		if updated.Status == model.AgentTaskStatusNeedsOwner {
+			notice = updated.Summary
+			summary = updated.Summary
 		}
 		var callbackErr error
 		if err == nil {

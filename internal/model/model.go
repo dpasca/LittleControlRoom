@@ -105,10 +105,11 @@ const (
 type AgentTaskStatus string
 
 const (
-	AgentTaskStatusActive    AgentTaskStatus = "active"
-	AgentTaskStatusWaiting   AgentTaskStatus = "waiting"
-	AgentTaskStatusCompleted AgentTaskStatus = "completed"
-	AgentTaskStatusArchived  AgentTaskStatus = "archived"
+	AgentTaskStatusNeedsOwner AgentTaskStatus = "needs_owner"
+	AgentTaskStatusActive     AgentTaskStatus = "active"
+	AgentTaskStatusWaiting    AgentTaskStatus = "waiting"
+	AgentTaskStatusCompleted  AgentTaskStatus = "completed"
+	AgentTaskStatusArchived   AgentTaskStatus = "archived"
 )
 
 type AgentTaskResourceKind string
@@ -715,7 +716,7 @@ func NormalizeAgentTaskKind(kind AgentTaskKind) AgentTaskKind {
 
 func NormalizeAgentTaskStatus(status AgentTaskStatus) AgentTaskStatus {
 	switch status {
-	case AgentTaskStatusWaiting, AgentTaskStatusCompleted, AgentTaskStatusArchived:
+	case AgentTaskStatusNeedsOwner, AgentTaskStatusWaiting, AgentTaskStatusCompleted, AgentTaskStatusArchived:
 		return status
 	default:
 		return AgentTaskStatusActive

@@ -1102,6 +1102,7 @@ func runTUI(ctx context.Context, svc *service.Service, mobileListenAddress strin
 	}()
 
 	startManagedPlaywrightStateCleanup(runCtx, svc.Config())
+	go svc.StartHumanBlockNotices(runCtx)
 	go svc.StartScheduler(runCtx)
 	go svc.StartSessionClassifier(runCtx)
 	go svc.StartTodoWorktreeSuggester(runCtx)
@@ -1389,6 +1390,7 @@ func runServe(ctx context.Context, svc *service.Service, addr string) int {
 			fmt.Fprintf(os.Stderr, "initial serve scan failed: %v\n", err)
 		}
 	}()
+	go svc.StartHumanBlockNotices(ctx)
 	go svc.StartScheduler(ctx)
 	go svc.StartCodexCleanupAuditor(ctx, nil)
 	go svc.StartSessionClassifier(ctx)

@@ -249,6 +249,7 @@ func (s *Service) archiveAgentTasksForRemovedWorktree(ctx context.Context, workt
 		Statuses: []model.AgentTaskStatus{
 			model.AgentTaskStatusActive,
 			model.AgentTaskStatusWaiting,
+			model.AgentTaskStatusNeedsOwner,
 			model.AgentTaskStatusCompleted,
 		},
 	})

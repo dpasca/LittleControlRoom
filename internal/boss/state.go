@@ -24,6 +24,7 @@ const (
 )
 
 type StateSnapshot struct {
+	HumanBlocks            []model.HumanBlock
 	LoadedAt               time.Time
 	TotalProjects          int
 	ActiveTabProjects      int
@@ -145,6 +146,19 @@ func LoadStateSnapshot(ctx context.Context, svc *service.Service, now time.Time,
 		ActiveTabProjects:      inventory.DashboardBuckets[projectDashboardBucketActive],
 		ArchivedProjects:       inventory.DashboardBuckets[projectDashboardBucketArchived],
 		LoadedProjectRefsKnown: true,
+	}
+	blocks, err := svc.Store().HumanBlocks(ctx)
+	if err != nil {
+		return StateSnapshot{}, err
+	}
+	visible := map[string]bool{}
+	for _, p := range allProjects {
+		visible[p.Path] = true
+	}
+	for _, b := range blocks {
+		if !opts.PrivacyMode || visible[b.Project] {
+			snapshot.HumanBlocks = append(snapshot.HumanBlocks, b)
+		}
 	}
 	for _, project := range allProjects {
 		if !projectActiveTab(project) && !projectArchivedTab(project) {
@@ -681,6 +695,8 @@ func AttentionTextWithLimit(snapshot StateSnapshot, now time.Time, limit int) st
 
 func compactAttentionAgentTaskKind(task AgentTaskBrief) string {
 	switch model.NormalizeAgentTaskStatus(task.Status) {
+	case model.AgentTaskStatusNeedsOwner:
+		return "needs Davide"
 	case model.AgentTaskStatusWaiting:
 		return "review"
 	default:
@@ -809,6 +825,8 @@ func operationalAgentTaskLine(task AgentTaskBrief, now time.Time) string {
 
 func agentTaskBriefStatusLabel(status model.AgentTaskStatus) string {
 	switch model.NormalizeAgentTaskStatus(status) {
+	case model.AgentTaskStatusNeedsOwner:
+		return "needs Davide"
 	case model.AgentTaskStatusWaiting:
 		return "review"
 	case model.AgentTaskStatusCompleted:

@@ -2042,6 +2042,8 @@ func compactAgentTaskTitle(task AgentTaskBrief) string {
 
 func bossAgentTaskStatusCell(task AgentTaskBrief) (string, lipgloss.Style) {
 	switch model.NormalizeAgentTaskStatus(task.Status) {
+	case model.AgentTaskStatusNeedsOwner:
+		return "needs Davide", bossAssessmentWaitingStyle
 	case model.AgentTaskStatusWaiting:
 		return "review", bossAssessmentWaitingStyle
 	case model.AgentTaskStatusCompleted:

@@ -348,6 +348,13 @@ func (s *Store) initSchema(ctx context.Context) error {
  task_id TEXT NOT NULL UNIQUE REFERENCES agent_tasks(id) ON DELETE RESTRICT,
  session_key TEXT NOT NULL
  );`,
+		`CREATE TABLE IF NOT EXISTS agent_task_owner_blocks (
+ task_id TEXT NOT NULL REFERENCES agent_tasks(id) ON DELETE CASCADE, revision INTEGER NOT NULL,
+ summary TEXT NOT NULL, PRIMARY KEY(task_id,revision));`,
+		`CREATE TABLE IF NOT EXISTS human_blocks (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL, provider TEXT NOT NULL, owner TEXT NOT NULL,
+ control_key TEXT NOT NULL DEFAULT '', request TEXT NOT NULL, session TEXT NOT NULL, message TEXT NOT NULL, url TEXT NOT NULL, since INTEGER NOT NULL,
+ resolved INTEGER NOT NULL DEFAULT 0, UNIQUE(project,provider,owner,request));`,
 		`CREATE TABLE IF NOT EXISTS agent_tasks (
 			id TEXT PRIMARY KEY,
 			parent_task_id TEXT NOT NULL DEFAULT '',
