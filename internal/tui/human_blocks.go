@@ -64,6 +64,7 @@ func (m Model) pollHumanBlocks() tea.Cmd {
 	}
 	current := []model.HumanBlock{}
 	live := map[string]string{}
+	liveTurn := map[string]time.Time{}
 
 	if prompt := m.externalControlConfirmation; prompt != nil {
 		op := prompt.operation
@@ -73,6 +74,7 @@ func (m Model) pollHumanBlocks() tea.Cmd {
 	for project, s := range m.codexSnapshots {
 		if s.Started && !s.Closed && s.ThreadID != "" {
 			live[project] = s.ThreadID
+			liveTurn[project] = s.LatestTurnStartedAt
 		}
 		for {
 			b, ok := snapshotHumanBlock(project, s, time.Now())
@@ -123,7 +125,10 @@ func (m Model) pollHumanBlocks() tea.Cmd {
 					}
 					continue
 				}
-			} else if !strings.HasPrefix(b.Request, "browser:") && b.SessionID != "" && live[b.Project] == b.SessionID {
+			} else if b.SessionID != "" && live[b.Project] == b.SessionID && (!strings.HasPrefix(b.Request, "browser:") || liveTurn[b.Project].After(b.Since)) {
+				// A browser handoff is settled once the requesting session has
+				// moved on to a later turn (the operator replied after acting)
+				// and no longer reports the same request.
 				found := false
 				for _, v := range current {
 					if v.Project == b.Project && v.Key == b.Key && v.Request == b.Request {
@@ -211,17 +216,17 @@ func (m Model) renderHumanBlockAttention(body string) string {
 			action = "review approval"
 		}
 		if strings.HasPrefix(b.Request, "browser:") {
-			if m.humanBlockSessionLive(b) || b.URL == "" {
+			if m.humanBlockSessionOpen(b) || b.URL == "" {
 				action = "show managed browser"
 			} else {
 				action = "open saved page in default browser"
 			}
 		}
 		lines = append(lines, "", renderDialogAction("Enter", action, commitActionKeyStyle, commitActionTextStyle))
-		if b.URL != "" && (m.humanBlockSessionLive(b) || !strings.HasPrefix(b.Request, "browser:")) {
+		if b.URL != "" && (m.humanBlockSessionOpen(b) || !strings.HasPrefix(b.Request, "browser:")) {
 			lines = append(lines, renderDialogAction("u", "open saved page in default browser", navigateActionKeyStyle, navigateActionTextStyle))
 		}
-		if strings.HasPrefix(b.Request, "browser:") && !m.humanBlockSessionLive(b) && b.Key != "" && b.SessionID != "" {
+		if strings.HasPrefix(b.Request, "browser:") && !m.humanBlockSessionOpen(b) && b.Key != "" && b.SessionID != "" {
 			lines = append(lines, renderDialogAction("o", "show original managed browser", navigateActionKeyStyle, navigateActionTextStyle))
 		}
 		if len(blocks) > 1 {
@@ -277,7 +282,9 @@ func (m Model) updateHumanBlockAttention(key tea.KeyMsg) (tea.Model, tea.Cmd, bo
 				next, cmd := m.openExternalControlConfirmationReview()
 				return next, cmd, true
 			}
-			if key.String() == "enter" && strings.HasPrefix(b.Request, "browser:") && b.URL != "" && !m.humanBlockSessionLive(b) {
+			// Sign-in pages only work inside the managed browser profile, so the
+			// default browser is reserved for requests whose session has ended.
+			if key.String() == "enter" && strings.HasPrefix(b.Request, "browser:") && b.URL != "" && !m.humanBlockSessionOpen(b) {
 				return m, openHumanBlockPage(b), true
 			}
 			if strings.HasPrefix(b.Request, "browser:") && b.Key != "" && b.SessionID != "" {
@@ -297,6 +304,13 @@ func (m Model) updateHumanBlockAttention(key tea.KeyMsg) (tea.Model, tea.Cmd, bo
 		return m, nil, true
 	}
 	return m, nil, false
+}
+
+// humanBlockSessionOpen reports whether the requesting session is still running,
+// whether or not it still shows the browser request.
+func (m Model) humanBlockSessionOpen(b model.HumanBlock) bool {
+	s, ok := m.codexSnapshots[b.Project]
+	return ok && s.Started && !s.Closed && b.SessionID != "" && s.ThreadID == b.SessionID && string(embeddedProvider(s)) == b.Provider
 }
 
 func (m Model) humanBlockSessionLive(b model.HumanBlock) bool {

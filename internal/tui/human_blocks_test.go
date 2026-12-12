@@ -138,3 +138,63 @@ func TestPersistedHandoffAfterWorkerCloseFromAnotherProject(t *testing.T) {
 		t.Fatal("resolved block still visible")
 	}
 }
+
+// A sign-in handoff that the operator completed and acknowledged in a later
+// turn must not linger, and while the session is open alt+w must never send
+// the stripped sign-in page to the default browser.
+func TestBrowserHandoffSettlesAfterOperatorReplies(t *testing.T) {
+	ctx := t.Context()
+	svc := newControlTestService(t)
+	worker := t.TempDir()
+	m := New(ctx, svc)
+	m.width = 100
+	m.height = 36
+	m.codexVisibleProject = t.TempDir()
+	requested := time.Now().Add(-time.Minute)
+	snapshot := browserAttentionDialogSnapshot(worker)
+	snapshot.BrowserActivity.LastEventAt = requested
+	snapshot.LatestTurnStartedAt = requested.Add(-time.Minute)
+	m.storeCodexSnapshot(worker, snapshot)
+	poll := func() {
+		t.Helper()
+		loaded := m.pollHumanBlocks()().(humanBlocksLoaded)
+		if loaded.err != nil {
+			t.Fatal(loaded.err)
+		}
+		updated, _ := m.update(loaded)
+		m = updated.(Model)
+	}
+	poll()
+	if len(m.humanBlocks) != 1 {
+		t.Fatalf("blocks = %+v", m.humanBlocks)
+	}
+
+	// The browser no longer reports waiting, but the operator has not replied.
+	snapshot.BrowserActivity.State = browserctl.SessionActivityStateIdle
+	m.storeCodexSnapshot(worker, snapshot)
+	poll()
+	if len(m.humanBlocks) != 1 {
+		t.Fatal("block resolved before the operator replied")
+	}
+	opened := ""
+	original := externalBrowserOpener
+	externalBrowserOpener = func(url string) error { opened = url; return nil }
+	defer func() { externalBrowserOpener = original }()
+	press := func(key tea.KeyMsg) tea.Cmd { updated, cmd := m.update(key); m = updated.(Model); return cmd }
+	press(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}, Alt: true})
+	if view := ansi.Strip(m.View()); !strings.Contains(view, "show managed browser") || strings.Contains(view, "Enter open saved page") {
+		t.Fatal(view)
+	}
+	press(tea.KeyMsg{Type: tea.KeyEnter})
+	if opened != "" {
+		t.Fatalf("open session sent %q to the default browser", opened)
+	}
+
+	// The operator replies ("I'm in"), starting a later turn.
+	snapshot.LatestTurnStartedAt = time.Now()
+	m.storeCodexSnapshot(worker, snapshot)
+	poll()
+	if len(m.humanBlocks) != 0 || strings.Contains(ansi.Strip(m.View()), "Needs Davide") {
+		t.Fatalf("stale sign-in handoff still pending: %+v", m.humanBlocks)
+	}
+}
