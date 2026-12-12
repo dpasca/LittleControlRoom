@@ -34,6 +34,8 @@ import (
 
 type Model struct {
 	reviewHumanBlock    int64
+	chatSearch          *chatSearchDialogState
+	chatSearchJump      chatSearchJumpRequest
 	resolvingHumanBlock int64
 	humanBlocks         []model.HumanBlock
 	ctx                 context.Context
@@ -1541,6 +1543,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if next, cmd, handled := m.updateHumanBlockAttention(key); handled {
 			return next, cmd
 		}
+	}
+	if next, cmd, handled := m.updateChatSearch(msg); handled {
+		return next, cmd
 	}
 	switch v := msg.(type) {
 	case humanBlocksPoll:

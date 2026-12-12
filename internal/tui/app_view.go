@@ -66,7 +66,7 @@ func (m Model) renderDetailViewport(width, height int) string {
 }
 
 func (m Model) View() string {
-	return m.renderHumanBlockAttention(m.viewWithOverlays())
+	return m.renderHumanBlockAttention(m.renderChatSearch(m.viewWithOverlays()))
 }
 
 func (m Model) viewWithOverlays() string {

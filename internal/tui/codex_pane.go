@@ -1369,6 +1369,7 @@ func (m *Model) applyCodexTranscriptRenderedContent(msg codexTranscriptRenderedM
 			}
 			m.codexPendingTurnJump = codexTurnJumpRequest{}
 		}
+		m.applyChatSearchJump(msg.key.projectPath, msg.rendered)
 	}
 }
 

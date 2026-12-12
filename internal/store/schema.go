@@ -581,6 +581,7 @@ func (s *Store) initSchema(ctx context.Context) error {
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_agent_task_resources_task_id ON agent_task_resources(task_id, id);`,
 	}
+	stmts = append(stmts, chatSearchSchemaStatements()...)
 
 	for _, stmt := range stmts {
 		if _, err := s.db.ExecContext(ctx, stmt); err != nil {

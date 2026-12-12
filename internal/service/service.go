@@ -68,6 +68,7 @@ type sessionClassifierRetryer interface {
 type Service struct {
 	agentTaskCleanupErrors sync.Map // task ID -> last cleanup failure; refreshed by retention.
 	ownerBoardRefreshMu    sync.Mutex
+	chatSearchMu           sync.Mutex // serializes chat search index passes
 
 	repositoryMu        sync.Mutex
 	repositoryEngineers func() []codexapp.Snapshot

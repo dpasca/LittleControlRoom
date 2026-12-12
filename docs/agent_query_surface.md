@@ -36,6 +36,7 @@ the query the agent intends to run.
 | `knowledge.list` | `project` | Index of built-in LCR operating guidance topics. |
 | `knowledge.get` | `project` | One versioned documentation topic by exact id, with Markdown content and source reference. |
 | `portfolio.overview` | `portfolio` | Portfolio counts and highest-attention visible projects. |
+| `portfolio.chat_search` | `portfolio` | Words in user and assistant messages across every indexed session, newest message first, with project path, provider, session id, time, role and a bounded snippet. Defaults to sessions active in the last 14 days (`days: 0` for all). This is the one explicit transcript-content capability; see [chat_search.md](chat_search.md). |
 | `project.list` | `project` | Visible project summaries, ordered by attention by default or newest activity with `order_by: "last_activity"`. Optional `since`/`until` bound last activity. Project scope returns only the originating project. |
 | `project.search` | `portfolio` | Project metadata and persisted-summary search, never transcript search. |
 | `project.detail` | `project` | One structured project snapshot with bounded TODO, session, and assessment state. |

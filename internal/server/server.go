@@ -207,6 +207,7 @@ func (s *Server) Handler(ctx context.Context) http.Handler {
 	mux.Handle("/projects/detail", s.protectMobile(http.HandlerFunc(s.handleProjectDetail)))
 	mux.Handle("/api/mobile/human-blocks", s.protectMobile(http.HandlerFunc(s.handleHumanBlocks)))
 	mux.Handle("/api/mobile/dashboard", s.protectMobile(http.HandlerFunc(s.handleMobileDashboard)))
+	mux.Handle("/api/mobile/search", s.protectMobile(http.HandlerFunc(s.handleChatSearch)))
 	mux.Handle("/api/mobile/projects/detail", s.protectMobile(http.HandlerFunc(s.handleMobileProjectDetail)))
 	mux.Handle("/api/mobile/projects/sessions", s.protectMobile(http.HandlerFunc(s.handleMobileProjectSessions)))
 	mux.Handle("/api/mobile/projects/sidebar", s.protectMobile(http.HandlerFunc(s.handleMobileProjectSidebar)))

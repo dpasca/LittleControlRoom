@@ -559,6 +559,8 @@ func (m Model) dispatchCommand(inv commands.Invocation) (tea.Model, tea.Cmd) {
 		return m, m.openWakeups("")
 	case commands.KindHumanBlocks:
 		return m.humanBlockCommand(inv.Message)
+	case commands.KindSearch:
+		return m, m.openChatSearch(inv.Filter)
 	case commands.KindDeliveries:
 		return m, m.openEngineerDeliveries()
 	case commands.KindSettings:

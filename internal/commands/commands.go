@@ -15,6 +15,7 @@ const (
 	KindCollab          Kind = "collab"
 	KindWakeups         Kind = "wakeups"
 	KindHumanBlocks     Kind = "blocks"
+	KindSearch          Kind = "search"
 	KindDeliveries      Kind = "deliveries"
 	KindChat            Kind = "chat"
 	KindAIStats         Kind = "ai-stats"
@@ -185,6 +186,7 @@ var specs = []Spec{
 	{Name: "repair-terminal", Usage: "/repair-terminal", Summary: "Reinitialize terminal display and paste handling"},
 	{Name: "update", Usage: "/update", Summary: "Check for and install a newer GitHub release"},
 	{Name: "sort", Usage: "/sort attention|recent", Summary: "Set list ordering"},
+	{Name: "search", Usage: "/search [words]", Summary: "Search words in every session's chat, newest first (alt+/ from anywhere)"},
 	{Name: "non-ai-folders", Usage: "/non-ai-folders on|off", Summary: "Show or hide folders without AI activity"},
 	{Name: "tab", Usage: "/tab [main|archived|toggle|category]", Summary: "Switch the Main, custom category, or Archived project-list tab"},
 	{Name: "collab", Usage: "/collab", Summary: "View or revoke LCR permissions and message collaboration"},
@@ -570,6 +572,8 @@ func Parse(input string) (Invocation, error) {
 		return Invocation{Kind: KindWakeups, Canonical: "/wakeups"}, nil
 	case "blocks":
 		return Invocation{Kind: KindHumanBlocks, Message: rawArgs, Canonical: "/blocks"}, nil
+	case "search":
+		return Invocation{Kind: KindSearch, Filter: strings.TrimSpace(rawArgs), Canonical: slashcmd.CanonicalCommand("search", rawArgs)}, nil
 	case "deliveries":
 		if strings.TrimSpace(rawArgs) != "" {
 			return Invocation{}, fmt.Errorf("usage: /deliveries")

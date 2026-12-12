@@ -84,6 +84,7 @@ const (
 	QueryIntegrationsList         Name = "integrations.list"
 	QueryIntegrationsCatalog      Name = "integrations.catalog"
 	QueryPortfolioOverview        Name = "portfolio.overview"
+	QueryPortfolioChatSearch      Name = "portfolio.chat_search"
 	QueryProjectList              Name = "project.list"
 	QueryProjectSearch            Name = "project.search"
 	QueryProjectDetail            Name = "project.detail"
@@ -134,7 +135,7 @@ func DomainSummaries() []DomainSummary {
 		{Domain: DomainKnowledge, Description: "Built-in LCR operating guidance, including submodule worktrees and shared Git configuration."},
 		{Domain: DomainEngineer, Description: "Exact engineer model IDs and supported reasoning efforts."},
 		{Domain: DomainIntegrations, Description: "Agent skills, MCP connections, native plugins, and installation sources."},
-		{Domain: DomainPortfolio, Description: "Cross-project inventory, attention, and activity summaries."},
+		{Domain: DomainPortfolio, Description: "Cross-project inventory, attention, activity summaries, and chat message search across sessions."},
 		{Domain: DomainProject, Description: "Bounded project, TODO, and session state."},
 		{Domain: DomainAssessment, Description: "Persisted session assessment state and summaries."},
 		{Domain: DomainWork, Description: "Delegated agent tasks and durable goal runs."},
@@ -170,6 +171,19 @@ func Capabilities() []Capability {
 				"include_historical": booleanProperty("Include archived and out-of-scope projects. Defaults to false."),
 				"attention_limit":    integerProperty("Maximum high-attention projects to return.", 1, 20),
 			}, nil),
+		),
+		collectionCapability(
+			QueryPortfolioChatSearch,
+			DomainPortfolio,
+			ScopePortfolio,
+			"Search the words of user and assistant messages across every session LCR knows (projects, worktrees, agent tasks; Codex, Claude Code, OpenCode, LCAgent), newest message first. Use it to find which session, if any, is dealing with a topic. Words are case-insensitive prefix matches and all must appear; \"quoted words\" match a phrase. Hits return project path, provider, session id, message time, role and a short snippet, at most per_session_limit per session, plus index coverage. The index is a persisted snapshot that the LCR host refreshes about every 30 seconds.",
+			SensitivityContent,
+			objectSchema(map[string]any{
+				"query":             stringProperty("Words to find in chat messages.", 1),
+				"days":              integerProperty("Only sessions active in the last N days. Defaults to 14; 0 searches every indexed session.", 0, 3650),
+				"limit":             integerProperty("Maximum hits to return. Defaults to 20.", 1, 50),
+				"per_session_limit": integerProperty("Maximum hits from one session. Defaults to 3.", 1, 20),
+			}, []string{"query"}),
 		),
 		collectionCapability(
 			QueryProjectList,

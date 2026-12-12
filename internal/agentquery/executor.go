@@ -167,6 +167,8 @@ func (e Executor) Execute(ctx context.Context, name Name, arguments json.RawMess
 		result, err = e.integrationCatalog(ctx, arguments)
 	case QueryPortfolioOverview:
 		result, err = e.portfolioOverview(ctx, arguments)
+	case QueryPortfolioChatSearch:
+		result, err = e.chatSearch(ctx, arguments)
 	case QueryProjectList:
 		result, err = e.projectList(ctx, arguments)
 	case QueryProjectSearch:

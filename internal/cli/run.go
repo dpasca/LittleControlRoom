@@ -1109,6 +1109,7 @@ func runTUI(ctx context.Context, svc *service.Service, mobileListenAddress strin
 	go svc.StartTodoCaptureRelay(runCtx)
 	go svc.StartControlOperationRelay(runCtx)
 	go svc.StartCommitTodoChecker(runCtx)
+	go svc.StartChatSearchIndexer(runCtx)
 	svc.StartBackgroundDiscovery(runCtx)
 
 	m := tui.NewWithManagers(runCtx, svc, codexManager, runtimeManager)
@@ -1397,6 +1398,7 @@ func runServe(ctx context.Context, svc *service.Service, addr string) int {
 	go svc.StartTodoWorktreeSuggester(ctx)
 	go svc.StartTodoCaptureRelay(ctx)
 	go svc.StartCommitTodoChecker(ctx)
+	go svc.StartChatSearchIndexer(ctx)
 	svc.StartBackgroundDiscovery(ctx)
 
 	s := server.New(svc)
