@@ -4434,7 +4434,7 @@ func TestEnsureFreshThreadRejectsRetainedHistory(t *testing.T) {
 		},
 	}
 
-	err := s.ensureFreshThread(context.Background(), "thread_456")
+	err := s.ensureFreshThread(context.Background(), "thread_456", false)
 	if err == nil {
 		t.Fatalf("ensureFreshThread() error = nil, want ForceNewSessionReusedError")
 	}
@@ -4465,7 +4465,7 @@ func TestEnsureFreshThreadAcceptsEmptyThread(t *testing.T) {
 		},
 	}
 
-	if err := s.ensureFreshThread(context.Background(), "thread_456"); err != nil {
+	if err := s.ensureFreshThread(context.Background(), "thread_456", false); err != nil {
 		t.Fatalf("ensureFreshThread() error = %v", err)
 	}
 	if callCount != 1 {
@@ -4503,7 +4503,7 @@ func TestEnsureFreshThreadAcceptsUnmaterializedLegacyThread(t *testing.T) {
 		},
 	}
 
-	if err := s.ensureFreshThread(context.Background(), "thread_456"); err != nil {
+	if err := s.ensureFreshThread(context.Background(), "thread_456", false); err != nil {
 		t.Fatalf("ensureFreshThread() error = %v", err)
 	}
 	if callCount != 2 {
@@ -4535,11 +4535,67 @@ func TestEnsureFreshThreadAcceptsPaginatedHistoryUnavailableError(t *testing.T) 
 		},
 	}
 
-	if err := s.ensureFreshThread(context.Background(), "thread_456"); err != nil {
+	if err := s.ensureFreshThread(context.Background(), "thread_456", false); err != nil {
 		t.Fatalf("ensureFreshThread() error = %v", err)
 	}
 	if callCount != 2 {
 		t.Fatalf("rpc call count = %d, want paginated probe plus compatibility fallback", callCount)
+	}
+}
+
+func TestEnsureFreshEphemeralThreadUsesFreshThreadStartProvenance(t *testing.T) {
+	s := &appServerSession{
+		ephemeral:   true,
+		projectPath: "/tmp/demo",
+		entryIndex:  make(map[string]int),
+		notify:      func() {},
+		rpcCallHook: func(_ context.Context, method string, _ any) (json.RawMessage, error) {
+			t.Fatalf("unexpected history RPC %q for a just-started ephemeral thread", method)
+			return nil, nil
+		},
+	}
+
+	if err := s.ensureFreshThread(context.Background(), "thread_from_start", true); err != nil {
+		t.Fatalf("ensureFreshThread() error = %v, want fresh thread/start provenance to verify the ephemeral thread", err)
+	}
+}
+
+func TestEnsureFreshEphemeralThreadDoesNotSkipVerificationWithoutStartProvenance(t *testing.T) {
+	callCount := 0
+	s := &appServerSession{
+		ephemeral:   true,
+		projectPath: "/tmp/demo",
+		entryIndex:  make(map[string]int),
+		notify:      func() {},
+		rpcCallHook: func(_ context.Context, method string, _ any) (json.RawMessage, error) {
+			callCount++
+			switch callCount {
+			case 1:
+				if method != "thread/turns/list" {
+					t.Fatalf("first method = %q, want thread/turns/list", method)
+				}
+				return nil, errors.New("ephemeral threads do not support thread/turns/list")
+			case 2:
+				if method != "thread/read" {
+					t.Fatalf("fallback method = %q, want thread/read", method)
+				}
+				return nil, errors.New("ephemeral threads do not support includeTurns")
+			default:
+				t.Fatalf("unexpected RPC call %d to %q", callCount, method)
+				return nil, nil
+			}
+		},
+	}
+
+	err := s.ensureFreshThread(context.Background(), "arbitrary_ephemeral_thread", false)
+	if err == nil {
+		t.Fatal("ensureFreshThread() error = nil, want unsupported history checks to remain a verification failure without thread/start provenance")
+	}
+	if !strings.Contains(err.Error(), "ephemeral threads do not support thread/turns/list") || !strings.Contains(err.Error(), "ephemeral threads do not support includeTurns") {
+		t.Fatalf("ensureFreshThread() error = %v, want both unsupported history API errors", err)
+	}
+	if callCount != 2 {
+		t.Fatalf("rpc call count = %d, want list probe and read fallback", callCount)
 	}
 }
 
