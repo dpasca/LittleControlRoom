@@ -2040,10 +2040,13 @@ func compactAgentTaskTitle(task AgentTaskBrief) string {
 	return title
 }
 
+// The narrow desk layout has six columns for the status.
+const bossActionLabel = "action"
+
 func bossAgentTaskStatusCell(task AgentTaskBrief) (string, lipgloss.Style) {
 	switch model.NormalizeAgentTaskStatus(task.Status) {
 	case model.AgentTaskStatusNeedsOwner:
-		return "needs Davide", bossAssessmentWaitingStyle
+		return bossActionLabel, bossAssessmentWaitingStyle
 	case model.AgentTaskStatusWaiting:
 		return "review", bossAssessmentWaitingStyle
 	case model.AgentTaskStatusCompleted:

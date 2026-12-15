@@ -371,7 +371,7 @@ func agentTaskLastActivity(task model.AgentTask) time.Time {
 
 func agentTaskListStatus(task model.AgentTask) string {
 	if task.Status == model.AgentTaskStatusNeedsOwner {
-		return "needs Davide"
+		return model.HumanBlockLabel
 	}
 	if task.Status == model.AgentTaskStatusArchived && task.CleanupError != "" {
 		return "cleanup"

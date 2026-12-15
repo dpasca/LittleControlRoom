@@ -231,8 +231,8 @@ func TestFormatGoalResultLimitsLongLCAgentActualChecks(t *testing.T) {
 		Verified:                  true,
 		LCAgentVerificationStatus: "verified",
 		LCAgentActualChecks: []string{
-			command + " in /Users/davide/LittleControlRoom/tasks/2026-06-20-new-task-13-05-06 failed",
-			command + " in /Users/davide/LittleControlRoom/tasks/2026-06-20-new-task-13-05-06 passed",
+			command + " in /Users/sample/LittleControlRoom/tasks/2026-06-20-new-task-13-05-06 failed",
+			command + " in /Users/sample/LittleControlRoom/tasks/2026-06-20-new-task-13-05-06 passed",
 		},
 	})
 	if strings.Contains(got, command) {

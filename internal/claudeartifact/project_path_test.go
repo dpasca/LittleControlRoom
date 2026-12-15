@@ -10,16 +10,16 @@ func TestProjectDirectoryName(t *testing.T) {
 		want  string
 	}{
 		{
-			input: "/Users/davide/dev/repos/Foo",
-			want:  "-Users-davide-dev-repos-Foo",
+			input: "/Users/sample/dev/repos/Foo",
+			want:  "-Users-sample-dev-repos-Foo",
 		},
 		{
-			input: "/Users/davide/dev/repos/demo_tviking--improve-techno-viking-model",
-			want:  "-Users-davide-dev-repos-demo-tviking--improve-techno-viking-model",
+			input: "/Users/sample/dev/repos/demo_tviking--improve-techno-viking-model",
+			want:  "-Users-sample-dev-repos-demo-tviking--improve-techno-viking-model",
 		},
 		{
-			input: "/Users/davide/Library/CloudStorage/Dropbox/Family Room/jun_it_citizenship",
-			want:  "-Users-davide-Library-CloudStorage-Dropbox-Family-Room-jun-it-citizenship",
+			input: "/Users/sample/Library/CloudStorage/Dropbox/Family Room/jun_it_citizenship",
+			want:  "-Users-sample-Library-CloudStorage-Dropbox-Family-Room-jun-it-citizenship",
 		},
 		{
 			input: "/tmp/.hidden@project",

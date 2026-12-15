@@ -87,7 +87,7 @@ func TestPersistedHandoffAfterWorkerCloseFromAnotherProject(t *testing.T) {
 	m.dropCodexSnapshot(worker)
 	m.humanBlocks = nil // require a fresh database read after loss of the live cache
 	poll()
-	if len(m.humanBlocks) != 1 || !strings.Contains(ansi.Strip(m.View()), "alt+w · Needs Davide (1)") {
+	if len(m.humanBlocks) != 1 || !strings.Contains(ansi.Strip(m.View()), "alt+w · Needs action (1)") {
 		t.Fatalf("missing persistent attention after close: %s", m.View())
 	}
 	press := func(key tea.KeyMsg) tea.Cmd { updated, cmd := m.update(key); m = updated.(Model); return cmd }
@@ -134,7 +134,7 @@ func TestPersistedHandoffAfterWorkerCloseFromAnotherProject(t *testing.T) {
 	updated, _ := m.update(resolve())
 	m = updated.(Model)
 	poll()
-	if strings.Contains(m.View(), "Needs Davide") || len(m.humanBlocks) != 0 || strings.Contains(read(), session) {
+	if strings.Contains(m.View(), "Needs action") || len(m.humanBlocks) != 0 || strings.Contains(read(), session) {
 		t.Fatal("resolved block still visible")
 	}
 }
@@ -194,7 +194,7 @@ func TestBrowserHandoffSettlesAfterOperatorReplies(t *testing.T) {
 	snapshot.LatestTurnStartedAt = time.Now()
 	m.storeCodexSnapshot(worker, snapshot)
 	poll()
-	if len(m.humanBlocks) != 0 || strings.Contains(ansi.Strip(m.View()), "Needs Davide") {
+	if len(m.humanBlocks) != 0 || strings.Contains(ansi.Strip(m.View()), "Needs action") {
 		t.Fatalf("stale sign-in handoff still pending: %+v", m.humanBlocks)
 	}
 }

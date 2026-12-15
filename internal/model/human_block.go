@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+const HumanBlockLabel = "needs action"
+const HumanBlockMarker = "BLOCKED: " + HumanBlockLabel
+
 type HumanBlock struct {
 	ID         int64     `json:"id"`
 	Project    string    `json:"project"`
@@ -26,7 +29,7 @@ func (b HumanBlock) Notice() string {
 	if where == "" {
 		where = b.Project
 	}
-	return fmt.Sprintf("BLOCKED: needs Davide — %s at %s, since %s", b.Message, where, b.Since.Local().Format(time.RFC3339))
+	return fmt.Sprintf(HumanBlockMarker+" — %s at %s, since %s", b.Message, where, b.Since.Local().Format(time.RFC3339))
 }
 
 // HandoffURL keeps the page location while discarding login tokens and credentials.

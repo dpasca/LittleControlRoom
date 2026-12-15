@@ -696,7 +696,7 @@ func AttentionTextWithLimit(snapshot StateSnapshot, now time.Time, limit int) st
 func compactAttentionAgentTaskKind(task AgentTaskBrief) string {
 	switch model.NormalizeAgentTaskStatus(task.Status) {
 	case model.AgentTaskStatusNeedsOwner:
-		return "needs Davide"
+		return model.HumanBlockLabel
 	case model.AgentTaskStatusWaiting:
 		return "review"
 	default:
@@ -826,7 +826,7 @@ func operationalAgentTaskLine(task AgentTaskBrief, now time.Time) string {
 func agentTaskBriefStatusLabel(status model.AgentTaskStatus) string {
 	switch model.NormalizeAgentTaskStatus(status) {
 	case model.AgentTaskStatusNeedsOwner:
-		return "needs Davide"
+		return model.HumanBlockLabel
 	case model.AgentTaskStatusWaiting:
 		return "review"
 	case model.AgentTaskStatusCompleted:

@@ -806,7 +806,7 @@ func (s *Server) requestBrowserAttention(ctx context.Context, req requestBrowser
 	}
 	page, parseErr := url.Parse(strings.TrimSpace(req.URL))
 	if parseErr != nil || model.HandoffURL(req.URL) == "" || page.User != nil {
-		return map[string]any{"success": false, "error": "Supply a reopenable http(s) page URL without credentials or secret parameters so Davide can return after the session closes."}, true
+		return map[string]any{"success": false, "error": "Supply a reopenable http(s) page URL without credentials or secret parameters so the user can return after the session closes."}, true
 	}
 	sid, err := s.stateStore.ResolveEngineerSession(ctx, s.projectPath, model.SessionSource(s.provider), s.sessionKey)
 	if err == nil {
@@ -818,7 +818,7 @@ func (s *Server) requestBrowserAttention(ctx context.Context, req requestBrowser
 
 	return map[string]any{
 		"success":          true,
-		"message":          "Little Control Room recorded the managed-browser handoff. State in your final message that the requested step is NOT done and is BLOCKED: needs Davide. Stop this turn now and do not call Playwright again until the user sends a new message.",
+		"message":          "Little Control Room recorded the managed-browser handoff. State in your final message that the requested step is NOT done and end with “" + model.HumanBlockMarker + "”. Stop this turn now and do not call Playwright again until the user sends a new message.",
 		"requested_action": attentionMessage,
 		"project_path":     s.projectPath,
 		"provider":         s.provider,

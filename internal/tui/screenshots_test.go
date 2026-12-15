@@ -208,7 +208,7 @@ func TestScreenshotSetupRendersGettingStartedGuide(t *testing.T) {
 	m := Model{
 		width:         112,
 		height:        31,
-		homeDir:       "/Users/davide",
+		homeDir:       "/Users/sample",
 		setupChecked:  true,
 		setupSnapshot: screenshotSetupSnapshot(),
 		projects: []model.ProjectSummary{
@@ -268,7 +268,7 @@ func TestScreenshotSettingsRendersLocalBackendFields(t *testing.T) {
 	m := Model{
 		width:        112,
 		height:       31,
-		homeDir:      "/Users/davide",
+		homeDir:      "/Users/sample",
 		settingsMode: true,
 		status:       "Editing settings. ctrl+s to save, Esc to cancel",
 		projects: []model.ProjectSummary{
@@ -315,7 +315,7 @@ func TestSanitizeScreenshotProjectSummaryHidesQueuedAssessmentState(t *testing.T
 
 	summary := sanitizeScreenshotProjectSummary(model.ProjectSummary{
 		Name:                             "LittleControlRoom",
-		Path:                             "/Users/davide/dev/repos/LittleControlRoom",
+		Path:                             "/Users/sample/dev/repos/LittleControlRoom",
 		LatestSessionFormat:              "modern",
 		LatestSessionClassification:      model.ClassificationPending,
 		LatestSessionClassificationStage: model.ClassificationStageQueued,
@@ -570,34 +570,34 @@ func TestSanitizeScreenshotProjectDetailRewritesLocalPaths(t *testing.T) {
 
 	detail := model.ProjectDetail{
 		Summary: model.ProjectSummary{
-			Path:                             "/Users/davide/dev/repos/LittleControlRoom",
-			MovedFromPath:                    "/Users/davide/dev/repos/BatonDeck",
-			LatestSessionDetectedProjectPath: "/Users/davide/dev/repos/LittleControlRoom",
-			LatestSessionSummary:             "Path check: /Users/davide/dev/repos/LittleControlRoom",
-			LatestCompletedSessionSummary:    "Completed: /Users/davide/dev/repos/LittleControlRoom looks healthy",
+			Path:                             "/Users/sample/dev/repos/LittleControlRoom",
+			MovedFromPath:                    "/Users/sample/dev/repos/BatonDeck",
+			LatestSessionDetectedProjectPath: "/Users/sample/dev/repos/LittleControlRoom",
+			LatestSessionSummary:             "Path check: /Users/sample/dev/repos/LittleControlRoom",
+			LatestCompletedSessionSummary:    "Completed: /Users/sample/dev/repos/LittleControlRoom looks healthy",
 		},
 		Reasons: []model.AttentionReason{
-			{Text: "Recent activity in /Users/davide/dev/poncle_repos/quickgame_03"},
+			{Text: "Recent activity in /Users/sample/dev/studio_repos/quickgame_03"},
 		},
 		Sessions: []model.SessionEvidence{{
-			ProjectPath:         "/Users/davide/dev/repos/LittleControlRoom",
-			DetectedProjectPath: "/Users/davide/dev/repos/LittleControlRoom",
-			SessionFile:         "/Users/davide/.codex/sessions/demo.jsonl",
+			ProjectPath:         "/Users/sample/dev/repos/LittleControlRoom",
+			DetectedProjectPath: "/Users/sample/dev/repos/LittleControlRoom",
+			SessionFile:         "/Users/sample/.codex/sessions/demo.jsonl",
 		}},
 		Artifacts: []model.ArtifactEvidence{{
-			Path: "/Users/davide/.local/share/opencode/opencode.db",
-			Note: "artifact under /Users/davide/.local/share/opencode/opencode.db",
+			Path: "/Users/sample/.local/share/opencode/opencode.db",
+			Note: "artifact under /Users/sample/.local/share/opencode/opencode.db",
 		}},
 		RecentEvents: []model.StoredEvent{{
-			ProjectPath: "/Users/davide/dev/repos/LittleControlRoom",
-			Payload:     "payload /Users/davide/dev/repos/LittleControlRoom",
+			ProjectPath: "/Users/sample/dev/repos/LittleControlRoom",
+			Payload:     "payload /Users/sample/dev/repos/LittleControlRoom",
 		}},
 		LatestSessionClassification: &model.SessionClassification{
 			Status:      model.ClassificationCompleted,
-			ProjectPath: "/Users/davide/dev/repos/LittleControlRoom",
-			SessionFile: "/Users/davide/.codex/sessions/demo.jsonl",
-			Summary:     "classification /Users/davide/dev/repos/LittleControlRoom",
-			LastError:   "error /Users/davide/.little-control-room/config.toml",
+			ProjectPath: "/Users/sample/dev/repos/LittleControlRoom",
+			SessionFile: "/Users/sample/.codex/sessions/demo.jsonl",
+			Summary:     "classification /Users/sample/dev/repos/LittleControlRoom",
+			LastError:   "error /Users/sample/.little-control-room/config.toml",
 		},
 	}
 
@@ -621,17 +621,27 @@ func TestSanitizeScreenshotProjectDetailRewritesLocalPaths(t *testing.T) {
 		got.LatestSessionClassification.Summary,
 		got.LatestSessionClassification.LastError,
 	} {
-		if strings.Contains(candidate, "/Users/davide") {
+		if strings.Contains(candidate, "/Users/sample") {
 			t.Fatalf("sanitizeScreenshotProjectDetail() left a local path behind: %q", candidate)
 		}
 	}
 	if got.Summary.Path != "/workspaces/repos/LittleControlRoom" {
 		t.Fatalf("summary path = %q", got.Summary.Path)
 	}
-	if got.Reasons[0].Text != "Recent activity in /workspaces/poncle_repos/quickgame_03" {
+	if got.Reasons[0].Text != "Recent activity in /workspaces/studio_repos/quickgame_03" {
 		t.Fatalf("reason text = %q", got.Reasons[0].Text)
 	}
 	if got.Sessions[0].SessionFile != "/workspaces/.codex/sessions/demo.jsonl" {
 		t.Fatalf("session file = %q", got.Sessions[0].SessionFile)
+	}
+}
+
+func TestSanitizeScreenshotTextLegacyAndOtherHomes(t *testing.T) {
+	for _, home := range []string{"/Users/sample", "/Users/test.user-2", "/home/test.user-2", "/home/élise"} {
+		input := home + "/dev/repos/demo " + home + "/dev/studio_repos " + home + "/.codex/log " + home + "/projects_control_center " + home
+		const want = "/workspaces/repos/demo /workspaces/studio_repos /workspaces/.codex/log /workspaces/projects_control_center /workspaces"
+		if got := sanitizeScreenshotText(input); got != want {
+			t.Fatalf("sanitized text = %q, want %q", got, want)
+		}
 	}
 }

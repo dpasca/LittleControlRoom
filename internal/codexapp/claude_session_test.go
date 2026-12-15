@@ -920,13 +920,13 @@ func TestClaudeSessionFilePathUsesClaudeProjectDirectorySanitization(t *testing.
 
 	got := claudeSessionFilePath(
 		"/tmp/claude-home",
-		"/Users/davide/dev/repos/demo_tviking--improve-techno-viking-model",
+		"/Users/sample/dev/repos/demo_tviking--improve-techno-viking-model",
 		"session-123",
 	)
 	want := filepath.Join(
 		"/tmp/claude-home",
 		"projects",
-		"-Users-davide-dev-repos-demo-tviking--improve-techno-viking-model",
+		"-Users-sample-dev-repos-demo-tviking--improve-techno-viking-model",
 		"session-123.jsonl",
 	)
 	if got != want {

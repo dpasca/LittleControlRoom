@@ -31,16 +31,16 @@ func TestParseLsofCWDOutput(t *testing.T) {
 	cwds := parseLsofCWDOutput(`
 p101
 cnode
-n/Users/davide/dev/repos/ChatNext3/server
+n/Users/sample/dev/repos/ChatNext3/server
 p202
 czsh
-n/Users/davide/dev/repos/LittleControlRoom
+n/Users/sample/dev/repos/LittleControlRoom
 `)
 
-	if got := cwds[101]; got != "/Users/davide/dev/repos/ChatNext3/server" {
+	if got := cwds[101]; got != "/Users/sample/dev/repos/ChatNext3/server" {
 		t.Fatalf("cwd[101] = %q", got)
 	}
-	if got := cwds[202]; got != "/Users/davide/dev/repos/LittleControlRoom" {
+	if got := cwds[202]; got != "/Users/sample/dev/repos/LittleControlRoom" {
 		t.Fatalf("cwd[202] = %q", got)
 	}
 }
@@ -51,11 +51,11 @@ func TestClassifyProcessFindsOrphanedHighCPUProjectProcess(t *testing.T) {
 		PPID:    1,
 		PGID:    101,
 		CPU:     98.5,
-		CWD:     "/Users/davide/dev/repos/ChatNext3/server",
+		CWD:     "/Users/sample/dev/repos/ChatNext3/server",
 		Command: "node -r ts-node-dev src/index.ts",
 	}
 
-	finding := classifyProcess(process, "/Users/davide/dev/repos/ChatNext3", map[int]int{101: 1}, 999, nil, nil, 50, 1)
+	finding := classifyProcess(process, "/Users/sample/dev/repos/ChatNext3", map[int]int{101: 1}, 999, nil, nil, 50, 1)
 
 	if len(finding.Reasons) != 2 {
 		t.Fatalf("reasons = %#v, want orphaned and high CPU", finding.Reasons)
@@ -74,10 +74,10 @@ func TestClassifyProcessIgnoresManagedRuntime(t *testing.T) {
 		PPID: 1,
 		PGID: 101,
 		CPU:  98.5,
-		CWD:  "/Users/davide/dev/repos/ChatNext3/server",
+		CWD:  "/Users/sample/dev/repos/ChatNext3/server",
 	}
 
-	finding := classifyProcess(process, "/Users/davide/dev/repos/ChatNext3", map[int]int{101: 1}, 999, nil, map[int]struct{}{101: {}}, 50, 1)
+	finding := classifyProcess(process, "/Users/sample/dev/repos/ChatNext3", map[int]int{101: 1}, 999, nil, map[int]struct{}{101: {}}, 50, 1)
 
 	if !finding.ManagedRuntime {
 		t.Fatalf("managed runtime = false, want true")
@@ -93,10 +93,10 @@ func TestClassifyProcessIgnoresQuietOrphanWithoutPorts(t *testing.T) {
 		PPID: 1,
 		PGID: 101,
 		CPU:  0.0,
-		CWD:  "/Users/davide/dev/repos/ChatNext3/server",
+		CWD:  "/Users/sample/dev/repos/ChatNext3/server",
 	}
 
-	finding := classifyProcess(process, "/Users/davide/dev/repos/ChatNext3", map[int]int{101: 1}, 999, nil, nil, 50, 1)
+	finding := classifyProcess(process, "/Users/sample/dev/repos/ChatNext3", map[int]int{101: 1}, 999, nil, nil, 50, 1)
 
 	if len(finding.Reasons) != 0 {
 		t.Fatalf("reasons = %#v, want none for quiet orphan without ports", finding.Reasons)
@@ -108,17 +108,17 @@ func TestProjectInstanceFromProcessDetectsProjectLocalListener(t *testing.T) {
 		PID:     4017,
 		PPID:    700,
 		PGID:    700,
-		CWD:     "/Users/davide/dev/repos/portfolio",
+		CWD:     "/Users/sample/dev/repos/portfolio",
 		Command: "vite --host 127.0.0.1",
 		Ports:   []int{4017},
 	}
 
-	instance, ok := projectInstanceFromProcess(process, "/Users/davide/dev/repos/portfolio", map[int]int{4017: 700, 700: 42}, 42, nil, nil)
+	instance, ok := projectInstanceFromProcess(process, "/Users/sample/dev/repos/portfolio", map[int]int{4017: 700, 700: 42}, 42, nil, nil)
 
 	if !ok {
 		t.Fatalf("projectInstanceFromProcess() ok = false, want true")
 	}
-	if instance.ProjectPath != "/Users/davide/dev/repos/portfolio" {
+	if instance.ProjectPath != "/Users/sample/dev/repos/portfolio" {
 		t.Fatalf("ProjectPath = %q, want portfolio path", instance.ProjectPath)
 	}
 	if !instance.OwnedByCurrentApp {
@@ -134,17 +134,17 @@ func TestProjectInstanceFromProcessSkipsManagedRuntime(t *testing.T) {
 		PID:   4017,
 		PPID:  700,
 		PGID:  700,
-		CWD:   "/Users/davide/dev/repos/portfolio",
+		CWD:   "/Users/sample/dev/repos/portfolio",
 		Ports: []int{4017},
 	}
 
-	if _, ok := projectInstanceFromProcess(process, "/Users/davide/dev/repos/portfolio", map[int]int{4017: 700}, 999, nil, map[int]struct{}{700: {}}); ok {
+	if _, ok := projectInstanceFromProcess(process, "/Users/sample/dev/repos/portfolio", map[int]int{4017: 700}, 999, nil, map[int]struct{}{700: {}}); ok {
 		t.Fatalf("projectInstanceFromProcess() ok = true, want false for managed process group")
 	}
 }
 
 func TestProjectInstanceFromProcessExcludesLCRBrowserHelpers(t *testing.T) {
-	const pinned = "/Users/davide/.little-control-room/embedded-helpers/lcroom-ee13b238e3cf1644b052b6ab927e40d289c86b388d6d97ed8cac0220e08d490e"
+	const pinned = "/Users/sample/.little-control-room/embedded-helpers/lcroom-ee13b238e3cf1644b052b6ab927e40d289c86b388d6d97ed8cac0220e08d490e"
 	tests := []struct {
 		name    string
 		command string
@@ -203,8 +203,8 @@ func TestBrowserHelperStillReportsProcessProblems(t *testing.T) {
 }
 
 func TestAppendExpectedPortFindingsFlagsExternalOwner(t *testing.T) {
-	target := "/Users/davide/dev/repos/FraactalMech"
-	owner := "/Users/davide/dev/repos/OtherApp"
+	target := "/Users/sample/dev/repos/FraactalMech"
+	owner := "/Users/sample/dev/repos/OtherApp"
 	reports := map[string]*ProjectReport{
 		target: {ProjectPath: target},
 		owner:  {ProjectPath: owner},
@@ -244,7 +244,7 @@ func TestAppendExpectedPortFindingsFlagsExternalOwner(t *testing.T) {
 }
 
 func TestAppendExpectedPortFindingsIgnoresSameManagedProject(t *testing.T) {
-	target := "/Users/davide/dev/repos/FraactalMech"
+	target := "/Users/sample/dev/repos/FraactalMech"
 	reports := map[string]*ProjectReport{
 		target: {ProjectPath: target},
 	}
@@ -291,9 +291,9 @@ func TestBuildCPUSnapshotSortsAndAnnotatesTopProcesses(t *testing.T) {
 		Mem:     0.4,
 		Command: "worker",
 	}}, map[int]string{
-		200: "/Users/davide/dev/repos/ChatNext3/server",
+		200: "/Users/sample/dev/repos/ChatNext3/server",
 	}, CPUScanOptions{
-		ProjectPaths: []string{"/Users/davide/dev/repos/ChatNext3"},
+		ProjectPaths: []string{"/Users/sample/dev/repos/ChatNext3"},
 		ManagedPGIDs: map[int]struct{}{200: {}},
 		OwnPID:       999,
 		Limit:        2,
@@ -307,7 +307,7 @@ func TestBuildCPUSnapshotSortsAndAnnotatesTopProcesses(t *testing.T) {
 		t.Fatalf("total CPU = %.1f, want 134.7", snapshot.TotalCPU)
 	}
 	top := snapshot.Processes[0]
-	if top.PID != 200 || top.ProjectPath != "/Users/davide/dev/repos/ChatNext3" {
+	if top.PID != 200 || top.ProjectPath != "/Users/sample/dev/repos/ChatNext3" {
 		t.Fatalf("top process = PID %d project %q, want PID 200 project path", top.PID, top.ProjectPath)
 	}
 	if !top.ManagedRuntime || !top.OwnedByCurrentApp {
@@ -326,15 +326,15 @@ func TestBuildCPUSnapshotSortsAndAnnotatesTopProcesses(t *testing.T) {
 
 func TestDeepestProjectForPath(t *testing.T) {
 	projects := cleanProjectPaths([]string{
-		"/Users/davide/dev/repos",
-		"/Users/davide/dev/repos/ChatNext3",
+		"/Users/sample/dev/repos",
+		"/Users/sample/dev/repos/ChatNext3",
 	})
 
-	got, ok := deepestProjectForPath("/Users/davide/dev/repos/ChatNext3/server", projects)
+	got, ok := deepestProjectForPath("/Users/sample/dev/repos/ChatNext3/server", projects)
 	if !ok {
 		t.Fatalf("deepestProjectForPath did not match")
 	}
-	if got != "/Users/davide/dev/repos/ChatNext3" {
+	if got != "/Users/sample/dev/repos/ChatNext3" {
 		t.Fatalf("project = %q, want ChatNext3", got)
 	}
 }

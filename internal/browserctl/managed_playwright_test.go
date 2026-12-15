@@ -77,14 +77,14 @@ func TestManagedBrowserCandidateUsesFullExecutableFromArgsWhenCommandIsTruncated
 	process := osProcessSnapshot{
 		PID:     123,
 		PPID:    45,
-		Command: "/Users/davide/Li",
-		Args:    "/Users/davide/Library/Caches/ms-playwright/chromium-1194/chrome-mac/Chromium.app/Contents/MacOS/Chromium --remote-debugging-port=52942 about:blank",
+		Command: "/Users/sample/Li",
+		Args:    "/Users/sample/Library/Caches/ms-playwright/chromium-1194/chrome-mac/Chromium.app/Contents/MacOS/Chromium --remote-debugging-port=52942 about:blank",
 	}
 	candidate, ok := managedBrowserCandidate(process)
 	if !ok {
 		t.Fatalf("managedBrowserCandidate() = not ok, want ok")
 	}
-	want := "/Users/davide/Library/Caches/ms-playwright/chromium-1194/chrome-mac/Chromium.app/Contents/MacOS/Chromium"
+	want := "/Users/sample/Library/Caches/ms-playwright/chromium-1194/chrome-mac/Chromium.app/Contents/MacOS/Chromium"
 	if candidate.ExecutablePath != want {
 		t.Fatalf("candidate ExecutablePath = %q, want %q", candidate.ExecutablePath, want)
 	}

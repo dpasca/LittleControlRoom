@@ -3,6 +3,7 @@ package store
 import (
 	"lcroom/internal/model"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -106,9 +107,21 @@ func TestHumanBlockOverridesTaskResult(t *testing.T) {
 	if err != nil || task.ReviewState() != "needs_owner" || task.Workflow.Phase != "needs_owner" || task.Summary != b.Notice() {
 		t.Fatal(task, err)
 	}
+	if !strings.HasPrefix(task.Summary, "BLOCKED: needs action — sign in at /worker, since ") {
+		t.Fatalf("unexpected owner notice: %q", task.Summary)
+	}
 	result, err := st.GetAgentTaskResult(ctx, task.ID, task.Workflow.RunID)
 	if err != nil || result["outcome"] != "needs_owner" || result["summary"] != b.Notice() {
 		t.Fatal(result, err)
 	}
 
+	// Old summaries are opaque records. Their wording must not determine the outcome.
+	const legacy = "BLOCKED: needs Davide — sign in at /worker, since 2026-01-01T00:00:00Z"
+	if _, err := st.db.ExecContext(ctx, "UPDATE agent_task_owner_blocks SET summary=? WHERE task_id=? AND revision=?", legacy, task.ID, task.Workflow.RunID); err != nil {
+		t.Fatal(err)
+	}
+	result, err = st.GetAgentTaskResult(ctx, task.ID, task.Workflow.RunID)
+	if err != nil || result["outcome"] != "needs_owner" || result["summary"] != legacy {
+		t.Fatal(result, err)
+	}
 }

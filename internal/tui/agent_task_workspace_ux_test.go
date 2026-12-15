@@ -13,6 +13,12 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+func TestHumanBlockTaskListStatus(t *testing.T) {
+	if got := agentTaskListStatus(model.AgentTask{Status: model.AgentTaskStatusNeedsOwner}); got != "needs action" {
+		t.Fatalf("human block status = %q", got)
+	}
+}
+
 func TestWorkspaceWarningsUseObservedStateAndKeepCompletion(t *testing.T) {
 	for state, want := range map[model.AgentTaskWorkspaceState]string{
 		model.AgentTaskWorkspaceMissing:          "Workspace folder missing",

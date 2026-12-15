@@ -175,7 +175,7 @@ var specs = []Spec{
 	{Name: "chat", Usage: "/chat", Summary: "Open Chat"},
 	{Name: "help", Usage: "/help", Summary: "Alias for /chat", Hidden: true},
 	{Name: "ai", Usage: "/ai", Summary: "Open the internal AI stats dialog"},
-	{Name: "blocks", Usage: "/blocks [resolve ID]", Summary: "Review or resolve requests for Davide"},
+	{Name: "blocks", Usage: "/blocks [resolve ID]", Summary: "Review or resolve requests for user action"},
 	{Name: "perf", Usage: "/perf", Summary: "Open the internal responsiveness and wait tracker"},
 	{Name: "record", Usage: "/record [start [path]|stop|status]", Summary: "Start or stop a demo recording without restarting LCR"},
 	{Name: "errors", Usage: "/errors", Summary: "Open the recent error log"},

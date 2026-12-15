@@ -1057,7 +1057,7 @@ func TestLCAgentVerificationCheckTextIncludesCWD(t *testing.T) {
 
 func TestLCAgentTraceSummariesLimitLongVerificationChecks(t *testing.T) {
 	command := longLCAgentCompileCommandForTest()
-	cwd := "/Users/davide/LittleControlRoom/tasks/2026-06-20-new-task-13-05-06"
+	cwd := "/Users/sample/LittleControlRoom/tasks/2026-06-20-new-task-13-05-06"
 	checks := []LCAgentVerificationCheck{
 		{Command: command, CWD: cwd, Status: "failed", ExitCode: 1},
 		{Command: command, CWD: cwd, Status: "passed", Success: true},
@@ -1092,8 +1092,8 @@ func TestLCAgentTraceSummariesLimitLongVerificationChecks(t *testing.T) {
 func TestLCAgentTurnCompleteTraceTextLimitsLongVerificationChecks(t *testing.T) {
 	command := longLCAgentCompileCommandForTest()
 	checks := []LCAgentVerificationCheck{
-		{Command: command, CWD: "/Users/davide/LittleControlRoom/tasks/2026-06-20-new-task-13-05-06", Status: "failed", ExitCode: 1},
-		{Command: command, CWD: "/Users/davide/LittleControlRoom/tasks/2026-06-20-new-task-13-05-06", Status: "passed", Success: true},
+		{Command: command, CWD: "/Users/sample/LittleControlRoom/tasks/2026-06-20-new-task-13-05-06", Status: "failed", ExitCode: 1},
+		{Command: command, CWD: "/Users/sample/LittleControlRoom/tasks/2026-06-20-new-task-13-05-06", Status: "passed", Success: true},
 	}
 	got := lcagentTurnCompleteTraceText(map[string]json.RawMessage{
 		"verification_status": json.RawMessage(`"verified"`),

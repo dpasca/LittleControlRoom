@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -432,30 +433,12 @@ func sanitizeScreenshotPath(path string) string {
 	return sanitizeScreenshotText(path)
 }
 
+// Match standard home paths from macOS and Linux, including archived captures.
+// Preserve the shorter aliases for repository folders beneath dev.
+var screenshotHomePath = regexp.MustCompile(`/(?:Users|home)/[\pL\pM\pN_.-]+(?:/dev(/(?:[\pL\pM\pN_.-]+_repos|repos)))?`)
+
 func sanitizeScreenshotText(text string) string {
-	replacements := []struct {
-		from string
-		to   string
-	}{
-		{from: "/Users/davide/dev/repos/", to: "/workspaces/repos/"},
-		{from: "/Users/davide/dev/repos", to: "/workspaces/repos"},
-		{from: "/Users/davide/dev/poncle_repos/", to: "/workspaces/poncle_repos/"},
-		{from: "/Users/davide/dev/poncle_repos", to: "/workspaces/poncle_repos"},
-		{from: "/Users/davide/projects_control_center/", to: "/workspaces/projects_control_center/"},
-		{from: "/Users/davide/projects_control_center", to: "/workspaces/projects_control_center"},
-		{from: "/Users/davide/.codex/", to: "/workspaces/.codex/"},
-		{from: "/Users/davide/.codex", to: "/workspaces/.codex"},
-		{from: "/Users/davide/.local/share/opencode/", to: "/workspaces/.local/share/opencode/"},
-		{from: "/Users/davide/.local/share/opencode", to: "/workspaces/.local/share/opencode"},
-		{from: "/Users/davide/.little-control-room/", to: "/workspaces/.little-control-room/"},
-		{from: "/Users/davide/.little-control-room", to: "/workspaces/.little-control-room"},
-		{from: "/Users/davide/", to: "/workspaces/"},
-		{from: "/Users/davide", to: "/workspaces"},
-	}
-	for _, replacement := range replacements {
-		text = strings.ReplaceAll(text, replacement.from, replacement.to)
-	}
-	return text
+	return screenshotHomePath.ReplaceAllString(text, "/workspaces$1")
 }
 
 func filterScreenshotProjects(projects []model.ProjectSummary, filters []string) ([]model.ProjectSummary, []string) {

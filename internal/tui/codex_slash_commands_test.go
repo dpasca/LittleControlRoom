@@ -2796,7 +2796,7 @@ func TestRenderCodexPickerRowUsesCompactSavedBadgeAndTitleInResumeMode(t *testin
 		Provider:     codexapp.ProviderCodex,
 		SessionID:    "thread-old",
 		LastActivity: time.Date(2026, 3, 13, 19, 56, 0, 0, time.UTC),
-		Title:        "# AGENTS.md instructions for /Users/davide/dev/repos/FractalMech",
+		Title:        "# AGENTS.md instructions for /Users/sample/dev/repos/FractalMech",
 		Summary:      "Feature added: wheel plays a blip on character change, build passes; tuning offers optional next steps.",
 	}, false, 96))
 

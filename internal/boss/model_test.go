@@ -28,6 +28,19 @@ import (
 	"github.com/muesli/termenv"
 )
 
+func TestHumanBlockTaskLabels(t *testing.T) {
+	task := AgentTaskBrief{Status: model.AgentTaskStatusNeedsOwner}
+	cell, _ := bossAgentTaskStatusCell(task)
+	if cell != "action" {
+		t.Errorf("compact human block status = %q", cell)
+	}
+	for _, label := range []string{compactAttentionAgentTaskKind(task), agentTaskBriefStatusLabel(task.Status)} {
+		if label != "needs action" {
+			t.Errorf("human block status = %q", label)
+		}
+	}
+}
+
 func TestModelViewRendersBossPanels(t *testing.T) {
 	t.Parallel()
 
@@ -3350,7 +3363,7 @@ func TestModelTranscriptTabSwitchAnnouncesAndUsesProjectTabStyle(t *testing.T) {
 func TestModelTranscriptRendersMarkdownLinksCompactly(t *testing.T) {
 	t.Parallel()
 
-	path := "/Users/davide/dev/repos/FractalMech/captures/promo-comparisons/promo-old-vs-new-autoplay-20260505.mp4"
+	path := "/Users/sample/dev/repos/FractalMech/captures/promo-comparisons/promo-old-vs-new-autoplay-20260505.mp4"
 	m := New(context.Background(), nil)
 	m.messages = []ChatMessage{{
 		Role:    "assistant",

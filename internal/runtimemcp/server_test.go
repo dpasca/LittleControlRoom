@@ -570,6 +570,10 @@ func TestRuntimeMCPRequestBrowserAttentionValidatesAttachedBrowser(t *testing.T)
 			if payload["success"] != true || payload["browser_pid"] != float64(4200) {
 				t.Fatalf("browser attention payload = %#v, want attached browser success", payload)
 			}
+			message, _ := payload["message"].(string)
+			if !strings.Contains(message, "BLOCKED: needs action") || strings.Contains(message, "Davide") {
+				t.Fatalf("unexpected browser handoff instruction: %q", message)
+			}
 			if got, want := payload["session_key"], managedBrowserSessionKey; got != want {
 				t.Fatalf("browser session key = %#v, want %q", got, want)
 			}

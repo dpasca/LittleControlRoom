@@ -452,7 +452,7 @@ func TestLatestEngineerTranscriptOutputDropsCodeBlocks(t *testing.T) {
 	snapshot := codexapp.Snapshot{
 		Entries: []codexapp.TranscriptEntry{{
 			Kind: codexapp.TranscriptAgent,
-			Text: "No stale roguellm dev server is running now. Checked:\n```text\n/Users/davide/dev/repos/roguellm cwd processes: none\nport 8127: no listener\n```\nTerminated: nothing this pass. The server is fully stopped.",
+			Text: "No stale roguellm dev server is running now. Checked:\n```text\n/Users/sample/dev/repos/roguellm cwd processes: none\nport 8127: no listener\n```\nTerminated: nothing this pass. The server is fully stopped.",
 		}},
 	}
 
@@ -460,7 +460,7 @@ func TestLatestEngineerTranscriptOutputDropsCodeBlocks(t *testing.T) {
 	if got != "No stale roguellm dev server is running now." {
 		t.Fatalf("latestEngineerTranscriptOutput() = %q", got)
 	}
-	for _, unwanted := range []string{"`", "```", "``text", "/Users/davide", "port 8127", "Terminated:"} {
+	for _, unwanted := range []string{"`", "```", "``text", "/Users/sample", "port 8127", "Terminated:"} {
 		if strings.Contains(got, unwanted) {
 			t.Fatalf("summary leaked %q: %q", unwanted, got)
 		}
@@ -508,7 +508,7 @@ func TestLatestEngineerTranscriptOutputDropsMalformedInlineFence(t *testing.T) {
 	snapshot := codexapp.Snapshot{
 		Entries: []codexapp.TranscriptEntry{{
 			Kind: codexapp.TranscriptAgent,
-			Text: "No stale roguellm dev server is running now. Checked:\n``text /Users/davide/dev/repos/roguellm cwd processes: none port 8127: no listener ``\nThe server is fully stopped.",
+			Text: "No stale roguellm dev server is running now. Checked:\n``text /Users/sample/dev/repos/roguellm cwd processes: none port 8127: no listener ``\nThe server is fully stopped.",
 		}},
 	}
 
@@ -516,7 +516,7 @@ func TestLatestEngineerTranscriptOutputDropsMalformedInlineFence(t *testing.T) {
 	if got != "No stale roguellm dev server is running now." {
 		t.Fatalf("latestEngineerTranscriptOutput() = %q", got)
 	}
-	if strings.Contains(got, "``") || strings.Contains(got, "/Users/davide") {
+	if strings.Contains(got, "``") || strings.Contains(got, "/Users/sample") {
 		t.Fatalf("summary leaked malformed fence content: %q", got)
 	}
 }
@@ -540,7 +540,7 @@ func TestLatestEngineerTranscriptOutputCleansDanglingColon(t *testing.T) {
 func TestLatestEngineerTranscriptOutputDoesNotTruncateMarkdownLinkTargets(t *testing.T) {
 	t.Parallel()
 
-	path := "/Users/davide/dev/repos/LittleControlRoom--worktree-name-generation/internal/service.go:263"
+	path := "/Users/sample/dev/repos/LittleControlRoom--worktree-name-generation/internal/service.go:263"
 	snapshot := codexapp.Snapshot{
 		Entries: []codexapp.TranscriptEntry{{
 			Kind: codexapp.TranscriptAgent,
@@ -582,9 +582,9 @@ func TestLatestEngineerTranscriptOutputKeepsLongUsefulExplanation(t *testing.T) 
 func TestLatestEngineerTranscriptOutputPrefersArtifactsOverSourceLinks(t *testing.T) {
 	t.Parallel()
 
-	codePath := "/Users/davide/dev/repos/LittleControlRoom/internal/tui/boss_mode.go:802"
-	imagePath := "/Users/davide/dev/repos/LittleControlRoom/captures/boss-desk-todos.png"
-	reportPath := "/Users/davide/dev/repos/LittleControlRoom/reports/boss-desk-todo-report.md"
+	codePath := "/Users/sample/dev/repos/LittleControlRoom/internal/tui/boss_mode.go:802"
+	imagePath := "/Users/sample/dev/repos/LittleControlRoom/captures/boss-desk-todos.png"
+	reportPath := "/Users/sample/dev/repos/LittleControlRoom/reports/boss-desk-todo-report.md"
 	snapshot := codexapp.Snapshot{
 		Entries: []codexapp.TranscriptEntry{{
 			Kind: codexapp.TranscriptAgent,
@@ -613,7 +613,7 @@ func TestLatestEngineerTranscriptOutputOmitsSourceOnlyOutputs(t *testing.T) {
 	snapshot := codexapp.Snapshot{
 		Entries: []codexapp.TranscriptEntry{{
 			Kind: codexapp.TranscriptAgent,
-			Text: "Patched the parser and verified the focused tests.\n\nOutputs:\n[parser.go](/Users/davide/dev/repos/demo/internal/parser.go)",
+			Text: "Patched the parser and verified the focused tests.\n\nOutputs:\n[parser.go](/Users/sample/dev/repos/demo/internal/parser.go)",
 		}},
 	}
 
@@ -626,7 +626,7 @@ func TestLatestEngineerTranscriptOutputOmitsSourceOnlyOutputs(t *testing.T) {
 func TestLatestEngineerTranscriptOutputSkipsThinStatusWhenOutcomeFollows(t *testing.T) {
 	t.Parallel()
 
-	path := "/Users/davide/dev/repos/Leaf/docs/game-design-document.md"
+	path := "/Users/sample/dev/repos/Leaf/docs/game-design-document.md"
 	snapshot := codexapp.Snapshot{
 		Entries: []codexapp.TranscriptEntry{{
 			Kind: codexapp.TranscriptAgent,
@@ -862,7 +862,7 @@ func TestLatestEngineerTranscriptOutputSkipsLowInformationIntroAndKeepsArtifactL
 	snapshot := codexapp.Snapshot{
 		Entries: []codexapp.TranscriptEntry{{
 			Kind: codexapp.TranscriptAgent,
-			Text: "Done. I kept the existing promo untouched and built the new autoplay version under `captures/promo-new-autoplay`.\n\nBest comparison artifact:\n[side-by-side video](/Users/davide/dev/repos/FractalMech/captures/promo-comparisons/promo-old-vs-new-autoplay-20260505.mp4)\n\nQuick scan:\n[contact sheet](/Users/davide/dev/repos/FractalMech/captures/promo-comparisons/promo-old-vs-new-autoplay-20260505-contact-sheet.jpg)",
+			Text: "Done. I kept the existing promo untouched and built the new autoplay version under `captures/promo-new-autoplay`.\n\nBest comparison artifact:\n[side-by-side video](/Users/sample/dev/repos/FractalMech/captures/promo-comparisons/promo-old-vs-new-autoplay-20260505.mp4)\n\nQuick scan:\n[contact sheet](/Users/sample/dev/repos/FractalMech/captures/promo-comparisons/promo-old-vs-new-autoplay-20260505-contact-sheet.jpg)",
 		}},
 	}
 
@@ -870,8 +870,8 @@ func TestLatestEngineerTranscriptOutputSkipsLowInformationIntroAndKeepsArtifactL
 	for _, want := range []string{
 		"I kept the existing promo untouched",
 		"Outputs:",
-		"- [side-by-side video](/Users/davide/dev/repos/FractalMech/captures/promo-comparisons/promo-old-vs-new-autoplay-20260505.mp4)",
-		"- [contact sheet](/Users/davide/dev/repos/FractalMech/captures/promo-comparisons/promo-old-vs-new-autoplay-20260505-contact-sheet.jpg)",
+		"- [side-by-side video](/Users/sample/dev/repos/FractalMech/captures/promo-comparisons/promo-old-vs-new-autoplay-20260505.mp4)",
+		"- [contact sheet](/Users/sample/dev/repos/FractalMech/captures/promo-comparisons/promo-old-vs-new-autoplay-20260505-contact-sheet.jpg)",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("latestEngineerTranscriptOutput() missing %q:\n%s", want, got)

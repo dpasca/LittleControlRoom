@@ -148,6 +148,11 @@ func TestPrepareCodexHomeOverlayShadowsPlaywrightSkillAndSymlinksRest(t *testing
 	if !strings.Contains(runtimeText, "lcr_runtime") || !strings.Contains(runtimeText, "start_process") || !strings.Contains(runtimeText, "request_browser_attention") {
 		t.Fatalf("overlay runtime skill = %q, want runtime MCP guidance", runtimeText)
 	}
+	for name, guidance := range map[string]string{"turn": managedBrowserTurnContextText, "playwright": text, "runtime": runtimeText} {
+		if !strings.Contains(guidance, "BLOCKED: needs action") || !strings.Contains(guidance, "what the user must do") || strings.Contains(guidance, "Davide") {
+			t.Errorf("%s guidance lacks a neutral handoff: %q", name, guidance)
+		}
+	}
 	for _, want := range []string{"list_control_capabilities", "describe_control_capability", "propose_control_operation", "get_control_operation"} {
 		if !strings.Contains(runtimeText, want) {
 			t.Fatalf("overlay runtime skill = %q, want progressive control guidance for %s", runtimeText, want)

@@ -198,7 +198,7 @@ func (m Model) renderHumanBlockAttention(body string) string {
 	if len(blocks) == 0 || m.width <= 0 || m.height <= 0 {
 		return body
 	}
-	banner := renderFooterAlert(truncateText(fmt.Sprintf("alt+w · Needs Davide (%d) · %s · %s", len(blocks), filepath.Base(blocks[0].Project), singleLineStatusText(blocks[0].Message)), m.width))
+	banner := renderFooterAlert(truncateText(fmt.Sprintf("alt+w · Needs action (%d) · %s · %s", len(blocks), filepath.Base(blocks[0].Project), singleLineStatusText(blocks[0].Message)), m.width))
 	body = overlayBlock(body, lipgloss.NewStyle().Width(m.width).Render(banner), m.width, m.height, 0, 0)
 	for i, b := range blocks {
 		if b.ID != m.reviewHumanBlock {
@@ -206,7 +206,7 @@ func (m Model) renderHumanBlockAttention(body string) string {
 		}
 		width := min(m.width, 84)
 		inner := max(1, width-6)
-		lines := []string{detailSectionStyle.Render(fmt.Sprintf("Needs Davide · %d of %d", i+1, len(blocks))), detailField("Project", singleLineStatusText(b.Project)), detailField("Requested", formatBrowserAttentionRequestedAt(m.currentTime(), b.Since))}
+		lines := []string{detailSectionStyle.Render(fmt.Sprintf("Needs action · %d of %d", i+1, len(blocks))), detailField("Project", singleLineStatusText(b.Project)), detailField("Requested", formatBrowserAttentionRequestedAt(m.currentTime(), b.Since))}
 		lines = append(lines, renderWrappedDialogTextLines(detailValueStyle, inner, b.Message)...)
 		if b.URL != "" {
 			lines = append(lines, detailField("Page", truncateText(b.URL, inner)))

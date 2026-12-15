@@ -623,7 +623,7 @@ func TestEmbeddedSidebarLiveSummaryDoesNotUseCommandOutput(t *testing.T) {
 	snapshot.Entries = []codexapp.TranscriptEntry{{
 		Kind: codexapp.TranscriptCommand,
 		Text: "$ /bin/zsh -lc \"sed -n '560,900p' src/FractalSpaceScene.cpp\"\n" +
-			"# cwd: /Users/davide/dev/repos/romaexe_intros--bjung-alternative-scenes\n" +
+			"# cwd: /Users/sample/dev/repos/romaexe_intros--bjung-alternative-scenes\n" +
 			strings.Repeat("Vec2 pa {}; | Vec2 pb {}; | const auto drawRadius = radius * depthMul;\n", 40),
 	}}
 	m.codexSnapshots[projectPath] = snapshot

@@ -2225,7 +2225,7 @@ func TestCodexInlineCodePathScanIgnoresUnexpandedTemplates(t *testing.T) {
 }
 
 func TestCodexInlineCodePathScanIgnoresOpenCommandPrefix(t *testing.T) {
-	projectPath := filepath.Join("/Users", "davide", "dev", "repos", "cuda-learning")
+	projectPath := filepath.Join("/Users", "sample", "dev", "repos", "cuda-learning")
 	text := "Open the explainer with `open notes/matmul-explainer.html`."
 
 	targets := codexArtifactOpenTargetsFromMarkdownInProject(text, projectPath)
@@ -2378,7 +2378,7 @@ func TestCodexProgressiveLinkScanResolvesImplicitProjectRelativeVideoFromToolOut
 		Entries: []codexapp.TranscriptEntry{
 			{
 				Kind: codexapp.TranscriptCommand,
-				Text: "$ find \"/Users/davide/Library/CloudStorage/Dropbox/Dropbox (NEWTYPE)/OYK/PublishKit/FractalMech/videos\" -maxdepth 1 -type f -print\n" + absolutePath,
+				Text: "$ find \"/Users/sample/Library/CloudStorage/Dropbox/Dropbox (NEWTYPE)/OYK/PublishKit/FractalMech/videos\" -maxdepth 1 -type f -print\n" + absolutePath,
 			},
 			{
 				Kind: codexapp.TranscriptAgent,
