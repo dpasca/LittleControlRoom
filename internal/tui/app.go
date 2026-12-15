@@ -228,6 +228,7 @@ type Model struct {
 	settingsDrilldown                   settingsDrilldownID
 	settingsBaseline                    *config.EditableSettings
 	settingsConfigPath                  string
+	settingsOpeningInstructions         bool
 	appDataDirPath                      string
 	appDBPath                           string
 	codexHomePath                       string
@@ -3241,6 +3242,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			refresh = invalidateProjectScan(msg.selectPath, false)
 		}
 		return m, m.requestProjectInvalidationCmd(refresh)
+	case instructionsEditedMsg:
+		m.settingsOpeningInstructions = false
+		m.status = "Opened agent instructions. Changes apply to new conversations."
+		if msg.err != nil {
+			m.status = msg.err.Error()
+		}
+		return m, nil
 	case settingsSavedMsg:
 		m.settingsSaving = false
 		m.err = nil

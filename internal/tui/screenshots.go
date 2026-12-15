@@ -229,12 +229,19 @@ func loadScreenshotData(ctx context.Context, svc *service.Service, cfg config.Sc
 		return screenshotDataSet{}, fmt.Errorf("list projects: %w", err)
 	}
 
+	redact, err := screenshotGuidanceRedactorForConfig(svc.Config())
+	if err != nil {
+		return screenshotDataSet{}, err
+	}
 	sanitizedProjects := make([]model.ProjectSummary, 0, len(projects))
 	details := make(map[string]model.ProjectDetail, len(projects))
 	for _, project := range projects {
 		detail, err := svc.Store().GetProjectDetail(ctx, project.Path, 20)
 		if err != nil {
 			return screenshotDataSet{}, fmt.Errorf("load screenshot detail %s: %w", project.Path, err)
+		}
+		if redact != nil {
+			redactScreenshotGuidance(&detail, redact)
 		}
 		sanitizedDetail := sanitizeScreenshotProjectDetail(detail)
 		sanitizedProjects = append(sanitizedProjects, sanitizedDetail.Summary)

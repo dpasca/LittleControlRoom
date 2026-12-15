@@ -3,12 +3,15 @@ package tui
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"lcroom/internal/agentinstructions"
 	"lcroom/internal/brand"
 	"lcroom/internal/browserctl"
 	"lcroom/internal/claudecli"
@@ -84,6 +87,7 @@ const (
 	settingsFieldMobileAccessMode
 	settingsFieldMobilePort
 	settingsFieldMobileListenAddress
+	settingsFieldAgentInstructions
 	settingsFieldEngineerTodoCaptureMode
 	settingsFieldAIBackend
 	settingsFieldConflictResolverProvider
@@ -317,6 +321,7 @@ func settingsSections() []settingsSection {
 			summary: "Engineer permissions and timing",
 			hint:    "Control what AI engineers may save to project TODOs, plus refresh timing and other low-level tuning.",
 			fieldOrder: []int{
+				settingsFieldAgentInstructions,
 				settingsFieldEngineerTodoCaptureMode,
 				settingsFieldActiveThreshold,
 				settingsFieldStuckThreshold,
@@ -625,6 +630,15 @@ func (m *Model) closeSettingsMode(status string) {
 	}
 }
 
+type instructionsEditedMsg struct{ err error }
+
+var openInstructionsEditor = func(path string) error {
+	if runtime.GOOS == "darwin" {
+		return exec.Command("open", "-t", path).Run()
+	}
+	return externalPathOpener(path)
+}
+
 func (m Model) updateSettingsMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.settingsSaving {
 		return m, nil
@@ -647,6 +661,23 @@ func (m Model) updateSettingsMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.moveSettingsSelection(-1)
 	case "ctrl+s":
 		return m.saveSettingsFromFields()
+	case "e":
+		if m.settingsSelected == settingsFieldAgentInstructions {
+			if m.settingsOpeningInstructions {
+				return m, nil
+			}
+			m.settingsOpeningInstructions = true
+			path := m.settingsConfigPath
+			return m, func() tea.Msg {
+				if err := agentinstructions.Ensure(path); err != nil {
+					return instructionsEditedMsg{err}
+				}
+				if err := openInstructionsEditor(agentinstructions.Path(path)); err != nil {
+					return instructionsEditedMsg{fmt.Errorf("Could not open agent-instructions.md in the host editor")}
+				}
+				return instructionsEditedMsg{}
+			}
+		}
 	case "v":
 		if settingsFieldCanCheckLCAgentVision(m.settingsSelected) {
 			return m.checkSettingsLCAgentVision()
@@ -910,6 +941,7 @@ func (m Model) saveSettingsFromFields() (tea.Model, tea.Cmd) {
 		m.status = err.Error()
 		return m, nil
 	}
+	settings.AgentInstructionsEnabled = m.settingsFieldValue(settingsFieldAgentInstructions) == "true"
 	settings.EngineerTodoCaptureMode, err = todocapture.ParseCaptureMode(m.settingsFieldValue(settingsFieldEngineerTodoCaptureMode))
 	if err != nil {
 		m.err = nil
@@ -2055,6 +2087,7 @@ func (m Model) settingsDraftForInferenceStatus() config.EditableSettings {
 	settings.LCAgentWebSearchEngineID = m.settingsFieldValue(settingsFieldLCAgentWebSearchEngineID)
 	settings.LCAgentWebSearchURL = m.settingsFieldValue(settingsFieldLCAgentWebSearchURL)
 	settings.MobileEnabled = strings.EqualFold(settingsChoiceOptionValueForField(settingsFieldMobileEnabled, m.settingsFieldValue(settingsFieldMobileEnabled)), "true")
+	settings.AgentInstructionsEnabled = m.settingsFieldValue(settingsFieldAgentInstructions) == "true"
 	settings.MobileInputEnabled = strings.EqualFold(settingsChoiceOptionValueForField(settingsFieldMobileInputEnabled, m.settingsFieldValue(settingsFieldMobileInputEnabled)), "true")
 	settings.MobileListenAddress = m.settingsMobileListenAddressFromFields()
 	if settings.MobileListenAddress == "" {
@@ -4291,6 +4324,9 @@ func newSettingsFields(settings config.EditableSettings) []settingsField {
 			settingsSectionMobile,
 		),
 		newSettingsField(
+			"Agent instructions", "", strconv.FormatBool(settings.AgentInstructionsEnabled), 8, settingsSectionAdvanced,
+		),
+		newSettingsField(
 			"Engineer TODO capture",
 			"Press Enter to choose whether embedded Codex, OpenCode, Claude Code, and LCAgent sessions may add repository-scoped LCR TODOs. Restrictions apply immediately; reconnect an existing session to expose newly enabled tools.",
 			string(settings.EngineerTodoCaptureMode),
@@ -4509,6 +4545,8 @@ func (m Model) settingsFieldHint(index int) string {
 			return "This custom address is still local only. Choose Phones on this LAN for automatic LAN access."
 		}
 		return "Phones that can reach " + address + " may connect after pairing. Restart Little Control Room to apply it."
+	case settingsFieldAgentInstructions:
+		return "e edit · New engineer conversations and workers send guidance to selected models.\n" + m.displayPathWithHomeTilde(agentinstructions.Path(m.settingsConfigPath))
 	case settingsFieldEngineerTodoCaptureMode:
 		switch settingsChoiceOptionValueForField(index, field.input.Value()) {
 		case string(todocapture.ModeOff):

@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"lcroom/internal/agentinstructions"
 	"lcroom/internal/browserctl"
 	"lcroom/internal/claudeapproval"
 	"lcroom/internal/claudeartifact"
@@ -462,6 +463,12 @@ func newClaudeCodeSession(req LaunchRequest, notify func()) (Session, error) {
 	}
 	s.updateStatusLocked()
 	s.mu.Unlock()
+	if !s.started && s.sessionID == "" {
+		if err := s.mcpOptions.stageGuidance(req.InstructionsConfigPath); err != nil {
+			_ = approvalServer.Close()
+			return nil, err
+		}
+	}
 	s.scheduleClaudePlanUsageRefresh(true)
 	if approvalServer != nil {
 		go s.consumeClaudeApprovalRequests()
@@ -469,6 +476,7 @@ func newClaudeCodeSession(req LaunchRequest, notify func()) (Session, error) {
 
 	if initialInput := launchRequestInitialInput(req); !initialInput.Empty() {
 		if err := submitLaunchRequestInput(s, req, initialInput); err != nil {
+			agentinstructions.Remove(s.mcpOptions.AppendFile)
 			_ = approvalServer.Close()
 			return nil, err
 		}
@@ -3063,6 +3071,7 @@ func (s *claudeCodeSession) notifyAsync() {
 
 func (s *claudeCodeSession) closeClosedCh() {
 	s.closedOnce.Do(func() {
+		agentinstructions.Remove(s.mcpOptions.AppendFile)
 		close(s.closedCh)
 	})
 }

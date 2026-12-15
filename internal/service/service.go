@@ -704,6 +704,7 @@ func (s *Service) ApplyEditableSettings(settings config.EditableSettings) error 
 	s.cfg.ClaudePermissionMode = settings.ClaudePermissionMode
 	s.cfg.CodexLaunchPreset = settings.CodexLaunchPreset
 	s.cfg.ConflictResolverProvider = config.NormalizeConflictResolverProvider(settings.ConflictResolverProvider)
+	s.cfg.AgentInstructionsEnabled = settings.AgentInstructionsEnabled
 	s.cfg.PlaywrightPolicy = settings.PlaywrightPolicy.Normalize()
 	if todoPolicyErr == nil {
 		s.cfg.EngineerTodoCaptureMode = settings.EngineerTodoCaptureMode

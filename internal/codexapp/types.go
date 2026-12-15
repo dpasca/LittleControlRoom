@@ -839,6 +839,8 @@ type LaunchRequest struct {
 	TodoCaptureHandler         todocapture.Handler
 	TodoCaptureSessionKey      string
 	ReportContract             bool
+	InstructionsConfigPath     string `json:"-"`
+	instructionFile            string
 	OpenCodeDataHome           string
 	CodexHome                  string
 	LCAgentPath                string

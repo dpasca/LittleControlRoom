@@ -33,6 +33,7 @@ func settingsFieldUsesChoicePicker(fieldIndex int) bool {
 		settingsFieldLCAgentAuto,
 		settingsFieldLCAgentAdminWrite,
 		settingsFieldMobileEnabled,
+		settingsFieldAgentInstructions,
 		settingsFieldMobileInputEnabled,
 		settingsFieldMobileAccessMode,
 		settingsFieldBossChatOllamaThinking,
@@ -190,6 +191,11 @@ func settingsChoiceOptionsForField(fieldIndex int) []settingsChoiceOption {
 		return []settingsChoiceOption{
 			{Value: "true", Label: "Enabled", Summary: "Start the bundled mobile client with the TUI.", Description: "The saved access choice and port are used on the next Little Control Room launch."},
 			{Value: "false", Label: "Disabled", Summary: "Do not start a mobile listener with the TUI.", Description: "The explicit lcroom serve command remains available when you need it."},
+		}
+	case settingsFieldAgentInstructions:
+		return []settingsChoiceOption{
+			{Value: "false", Label: "Disabled", Summary: "Skip local guidance for new conversations.", Description: "Live conversations keep their snapshot. Disabling cannot retract old instructions from provider history."},
+			{Value: "true", Label: "Enabled", Summary: "Send guidance to selected models in new managed conversations, including workers.", Description: "Resumes skip injection. Private UTF-8 file, 16 KiB maximum. Guidance grants no permissions or approvals."},
 		}
 	case settingsFieldMobileInputEnabled:
 		return []settingsChoiceOption{
@@ -473,7 +479,7 @@ func settingsChoiceOptionValueForField(fieldIndex int, raw string) string {
 			return "true"
 		}
 		return "false"
-	case settingsFieldMobileInputEnabled:
+	case settingsFieldAgentInstructions, settingsFieldMobileInputEnabled:
 		if normalized == "true" || normalized == "yes" || normalized == "on" || normalized == "1" {
 			return "true"
 		}
@@ -545,6 +551,8 @@ func settingsChoiceTitle(fieldIndex int) string {
 		return "LCAgent Admin Write"
 	case settingsFieldMobileEnabled:
 		return "Mobile Interface"
+	case settingsFieldAgentInstructions:
+		return "Agent instructions"
 	case settingsFieldMobileInputEnabled:
 		return "Mobile Session Messages"
 	case settingsFieldMobileAccessMode:

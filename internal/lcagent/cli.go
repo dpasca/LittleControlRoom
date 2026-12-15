@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"lcroom/internal/agentcontrol"
+	"lcroom/internal/agentinstructions"
 	"lcroom/internal/agentquery"
 	"lcroom/internal/browserctl"
 	"lcroom/internal/buildinfo"
@@ -441,6 +442,7 @@ func runExecWithOptions(args []string, stdout io.Writer, opts execRunOptions) er
 	fs.StringVar(&provider, "provider", "scripted", "provider: scripted, openrouter, openai, deepseek, moonshot, xiaomi, zai, ollama, or mlx")
 	fs.StringVar(&model, "model", "", "model name")
 	fs.StringVar(&finalModel, "final-model", "", "optional model for no-tools final synthesis")
+	guidanceFile := fs.String("lcr-guidance-file", "", "private guidance snapshot for a managed conversation")
 	fs.StringVar(&approvalModeRaw, "approval-mode", approvalModeDeny, "interactive host mode for approvals and user-command requests: deny or ask")
 	fs.StringVar(&todoCaptureModeRaw, "lcr-todo-capture-mode", string(todocapture.ModeOff), "Little Control Room host TODO capture mode")
 	fs.StringVar(&lcrDBPath, "lcr-db-path", "", "Little Control Room state database used by the read-only query catalog")
@@ -628,6 +630,16 @@ func runExecWithOptions(args []string, stdout io.Writer, opts execRunOptions) er
 	if err != nil {
 		return err
 	}
+	var localGuidance string
+	if *guidanceFile != "" {
+		if approvalMode != approvalModeAsk {
+			return fmt.Errorf("private guidance requires a managed host")
+		}
+		localGuidance, err = agentinstructions.ReadStaged(*guidanceFile)
+		if err != nil {
+			return err
+		}
+	}
 	todoCaptureMode, err := todocapture.ParseCaptureMode(todoCaptureModeRaw)
 	if err != nil {
 		return err
@@ -740,6 +752,7 @@ func runExecWithOptions(args []string, stdout io.Writer, opts execRunOptions) er
 		return err
 	}
 	threadStore := newThreadStateStore(dataDir, threadID, workspace.Root, sessionID, started)
+	threadStore.localGuidance = localGuidance
 	if routePresetSet {
 		if err := writer.Write(session.Event{
 			"type":              "route_preset",
@@ -1338,7 +1351,7 @@ func runChatLoop(ctx context.Context, writer *session.Writer, runner script.Runn
 			}
 		}
 		completion, err = completeProviderWithRetriesValidated(ctx, writer, runner.SessionID, providerLabel, requestPhase, turn+1, requestClient.Model(), validateVisibleCompletion(providerLabel), func() (modeladapter.Completion, error) {
-			return requestClient.CompleteWithOptions(ctx, requestMessages, requestTools, requestOptions)
+			return requestClient.CompleteWithOptions(ctx, threadStore.providerMessages(requestMessages), requestTools, requestOptions)
 		})
 		if err != nil {
 			return abortOpenRouterRun(writer, threadStore, runner.SessionID, messages, contextCompacted, err)
@@ -1919,7 +1932,7 @@ func finalizeChatLoopAfterMaxTurns(ctx context.Context, writer *session.Writer, 
 		}
 	}
 	completion, err := completeProviderWithRetriesValidated(ctx, writer, runner.SessionID, providerLabel, "final_handoff", maxTurns+1, finalClient.Model(), validateVisibleCompletion(providerLabel), func() (modeladapter.Completion, error) {
-		return finalClient.CompleteWithOptions(ctx, compactedMessages, nil, openRouterFinalCompletionOptions(cfg))
+		return finalClient.CompleteWithOptions(ctx, threadStore.providerMessages(compactedMessages), nil, openRouterFinalCompletionOptions(cfg))
 	})
 	if err != nil {
 		return finalizeMaxTurnsFallback(writer, runner, threadStore, compactedMessages, maxTurns, filesChanged, verification, fmt.Sprintf("%s final handoff failed: %v", providerLabel, err))

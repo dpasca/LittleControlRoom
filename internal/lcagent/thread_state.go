@@ -26,6 +26,7 @@ type threadState = agentcontext.State[modeladapter.Message, modeladapter.ToolCal
 type ThreadStateInfo = agentcontext.Info
 
 type threadStateStore struct {
+	localGuidance   string
 	DataDir         string
 	ThreadID        string
 	ProjectPath     string
@@ -186,4 +187,18 @@ func relabelLCAgentContextError(err error) error {
 		text = strings.Replace(text, "context state", "LCAgent thread state", 1)
 	}
 	return fmt.Errorf("%s", text)
+}
+
+// Add guidance only on the model request copy, after compaction. Checkpoints,
+// transcripts, utility models and helper calls keep the original messages.
+func (s *threadStateStore) providerMessages(messages []modeladapter.Message) []modeladapter.Message {
+	if s == nil || s.localGuidance == "" {
+		return messages
+	}
+	if len(messages) == 0 || messages[0].Role != "system" {
+		return append([]modeladapter.Message{{Role: "system", Content: s.localGuidance}}, messages...)
+	}
+	out := append([]modeladapter.Message(nil), messages...)
+	out[0].Content += "\n\n" + s.localGuidance
+	return out
 }

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"lcroom/internal/agentinstructions"
 	"lcroom/internal/browserctl"
 	"lcroom/internal/codexcli"
 )
@@ -111,6 +112,13 @@ func (s *appServerSession) start(req LaunchRequest) error {
 		return fmt.Errorf("%w: expected resumed Codex session %s, got %s", ErrSessionChanged, resumeID, threadID)
 	}
 	if threadID == "" {
+		if !req.ephemeral {
+			guidance, err := agentinstructions.Snapshot(req.InstructionsConfigPath)
+			if err != nil {
+				return err
+			}
+			s.localGuidance = guidance
+		}
 		s.mu.Lock()
 		s.resetTurnLifecycleLocked()
 		s.mu.Unlock()
