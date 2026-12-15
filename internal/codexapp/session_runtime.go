@@ -119,7 +119,7 @@ func (s *appServerSession) start(req LaunchRequest) error {
 			return err
 		}
 		if req.ForceNew {
-			if err := s.ensureFreshThread(ctx, threadID); err != nil {
+			if err := s.ensureFreshThread(ctx, threadID, true); err != nil {
 				return err
 			}
 		}
@@ -164,9 +164,16 @@ func (s *appServerSession) appendCodexHomeCleanupWarning(codexHome string, err e
 	s.appendSystemNotice(codexHomeCleanupWarning)
 }
 
-func (s *appServerSession) ensureFreshThread(ctx context.Context, threadID string) error {
+func (s *appServerSession) ensureFreshThread(ctx context.Context, threadID string, createdByThreadStart bool) error {
 	threadID = strings.TrimSpace(threadID)
 	if threadID == "" {
+		return nil
+	}
+	if s.ephemeral && createdByThreadStart {
+		// The current Codex app-server rejects both history APIs for ephemeral
+		// threads. This exemption is limited to the ID returned by the
+		// thread/start call made immediately before this verification; arbitrary
+		// ephemeral thread IDs still go through the normal history checks below.
 		return nil
 	}
 	// Paginated Codex threads may not support full-history thread/read calls.
