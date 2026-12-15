@@ -194,6 +194,24 @@ other busy recipients until their exact session is idle.
 See [Progressive Agent Query Surface](docs/agent_query_surface.md) and
 [Progressive Agent Control Surface](docs/agent_control_surface.md).
 
+### Local agent instructions
+
+Open **Settings → Advanced → Agent instructions** to enable optional local
+guidance. The setting shows the path to `agent-instructions.md` beside your
+active `config.toml`. Press `e` on that row to open the file in your editor.
+Use a private file (`chmod 600`) with up to 16 KiB of UTF-8 Markdown. The
+switch defaults to off, and an absent or blank file adds no guidance.
+
+Little Control Room sends the text to the selected models for new managed
+Codex, Claude Code, OpenCode, and LCAgent engineer conversations and delegated
+workers. A conversation uses the snapshot from its launch. Start a new
+conversation to pick up edits or a changed setting. Reopening an old
+conversation adds no fresh guidance, and previous model history may still
+contain context already sent to the provider.
+
+The file is local to the host. Its text provides guidance only and cannot
+approve actions, grant tool permissions, or bypass confirmations.
+
 ## Ports and stray processes
 
 A normal problem when several repos are alive at once: two dev servers fighting

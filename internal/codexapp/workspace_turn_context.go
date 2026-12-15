@@ -34,6 +34,12 @@ func (s *appServerSession) SetWorkspaceContract(contract WorkspaceContract, hand
 
 func (s *appServerSession) managedTurnContext() map[string]additionalContextEntry {
 	contextEntries := s.managedBrowserTurnContext()
+	if s.localGuidance != "" {
+		if contextEntries == nil {
+			contextEntries = make(map[string]additionalContextEntry)
+		}
+		contextEntries["little-control-room/agent-instructions"] = additionalContextEntry{Kind: applicationContextKind, Value: s.localGuidance}
+	}
 	if s.reportContract {
 		if contextEntries == nil {
 			contextEntries = make(map[string]additionalContextEntry)

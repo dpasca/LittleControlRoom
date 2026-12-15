@@ -845,7 +845,7 @@ func (m Model) launchParallelMergeConflictResolverWithOptions(ownerProjectPath s
 	}
 
 	m.ensureCodexRuntime()
-	req = m.enrichEmbeddedLaunchRequest(req)
+	req = m.enrichParallelConflictResolverLaunch(req)
 	manager := m.codexManager
 	m.err = nil
 	m.markMergeConflictResolverStarting(ownerProjectPath, project.Path, provider)
@@ -936,6 +936,14 @@ func (m Model) launchParallelMergeConflictResolverWithOptions(ownerProjectPath s
 		}
 	}
 	return m, m.deferClaudeLaunchForAPIKeyWarning(provider, project.Path, launchCmd, cancelCmd)
+}
+
+func (m Model) enrichParallelConflictResolverLaunch(req codexapp.LaunchRequest) codexapp.LaunchRequest {
+	req = m.enrichEmbeddedLaunchRequest(req)
+	// A background resolver can share a provider and checkout with an
+	// engineer without inheriting the engineer's local guidance.
+	req.InstructionsConfigPath = ""
+	return req
 }
 
 func (m Model) applyMergeConflictResolverOpenedMsg(msg mergeConflictResolverOpenedMsg) (tea.Model, tea.Cmd) {

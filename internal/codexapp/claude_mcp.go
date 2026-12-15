@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"lcroom/internal/agentinstructions"
 	"lcroom/internal/agentquery"
 	"lcroom/internal/claudeapproval"
 	"lcroom/internal/projectbrief"
@@ -37,8 +38,9 @@ type claudeMCPServer struct {
 }
 
 type claudeMCPOptions struct {
-	Config string
-	Prompt string
+	AppendFile string
+	Config     string
+	Prompt     string
 	// ReportContract rides the system prompt even when no MCP servers are
 	// configured, because Prompt is only meaningful alongside Config.
 	ReportContract       string
@@ -124,6 +126,23 @@ func buildClaudeMCPOptions(req LaunchRequest) (claudeMCPOptions, error) {
 	}, nil
 }
 
+func (m claudeMCPOptions) appendPrompt() string {
+	var parts []string
+	if strings.TrimSpace(m.Config) != "" {
+		parts = append(parts, m.Prompt)
+	}
+	return joinNonEmptyStrings(append(parts, m.ReportContract), "\n\n")
+}
+
+func (m *claudeMCPOptions) stageGuidance(configPath string) error {
+	guidance, err := agentinstructions.Snapshot(configPath)
+	if err != nil || guidance == "" {
+		return err
+	}
+	m.AppendFile, err = agentinstructions.Stage(joinNonEmptyStrings([]string{m.appendPrompt(), guidance}, "\n\n"))
+	return err
+}
+
 func claudeTurnArgsWithMCP(resumeID, model, reasoning, permissionMode string, mcp claudeMCPOptions, safetySettings string) []string {
 	args := claudeTurnArgs(resumeID, model, reasoning, permissionMode)
 	safetySettings = strings.TrimSpace(safetySettings)
@@ -131,21 +150,16 @@ func claudeTurnArgsWithMCP(resumeID, model, reasoning, permissionMode string, mc
 		args = append(args, "--settings", safetySettings)
 	}
 	mcp.Config = strings.TrimSpace(mcp.Config)
-	promptParts := make([]string, 0, 2)
 	if mcp.Config != "" {
-		promptParts = append(promptParts, strings.TrimSpace(mcp.Prompt))
+		args = append(args, "--mcp-config", mcp.Config)
 	}
-	promptParts = append(promptParts, strings.TrimSpace(mcp.ReportContract))
-	systemPrompt := joinNonEmptyStrings(promptParts, "\n\n")
+	if mcp.AppendFile != "" {
+		args = append(args, "--append-system-prompt-file", mcp.AppendFile)
+	} else if prompt := mcp.appendPrompt(); prompt != "" {
+		args = append(args, "--append-system-prompt", prompt)
+	}
 	if mcp.Config == "" {
-		if systemPrompt != "" {
-			args = append(args, "--append-system-prompt", systemPrompt)
-		}
 		return args
-	}
-	args = append(args, "--mcp-config", mcp.Config)
-	if systemPrompt != "" {
-		args = append(args, "--append-system-prompt", systemPrompt)
 	}
 	mcp.PermissionPromptTool = strings.TrimSpace(mcp.PermissionPromptTool)
 	if mcp.PermissionPromptTool != "" {

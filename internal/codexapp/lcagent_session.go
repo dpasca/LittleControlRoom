@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"lcroom/internal/agentinstructions"
 	"lcroom/internal/appfs"
 	"lcroom/internal/browserctl"
 	"lcroom/internal/config"
@@ -47,6 +48,7 @@ type lcagentRunOptions struct {
 }
 
 type lcagentSession struct {
+	localGuidance       string
 	controlInput        ControlInputState
 	controlSessionKey   string
 	turnAdmission       func() (func(), error)
@@ -298,6 +300,12 @@ func newLCAgentSession(req LaunchRequest, notify func()) (Session, error) {
 		session.mu.Unlock()
 		if req.RequireResumeID && !exactMatch {
 			return nil, fmt.Errorf("%w: expected resumed LCAgent session %s", ErrSessionChanged, resumeID)
+		}
+	}
+	if !session.started {
+		session.localGuidance, err = agentinstructions.Snapshot(req.InstructionsConfigPath)
+		if err != nil {
+			return nil, err
 		}
 	}
 	if initialInput := launchRequestInitialInput(req); !initialInput.Empty() {
@@ -2124,6 +2132,21 @@ func (s *lcagentSession) launchPreparedRun(prepared lcagentPreparedRun) error {
 	if prepared.resumeID != "" {
 		args = append(args, "--continue-from", prepared.resumeID)
 	}
+	guidanceFile, err := agentinstructions.Stage(s.localGuidance)
+	if err != nil {
+		cancel()
+		s.finishRun("", false, err)
+		return err
+	}
+	started := false
+	defer func() {
+		if !started {
+			agentinstructions.Remove(guidanceFile)
+		}
+	}()
+	if guidanceFile != "" {
+		args = append(args, "--lcr-guidance-file", guidanceFile)
+	}
 	args = append(args, prepared.prompt)
 	cmd := exec.CommandContext(ctx, spec.Command, args...)
 	configureAppServerCommand(cmd)
@@ -2182,6 +2205,7 @@ func (s *lcagentSession) launchPreparedRun(prepared lcagentPreparedRun) error {
 	}
 	s.mu.Lock()
 	s.cmd = cmd
+	started = true
 	s.stdin = stdin
 	s.cancel = cancel
 	s.status = firstNonEmpty(prepared.runningStatus, "LCAgent running")
@@ -2202,6 +2226,7 @@ func (s *lcagentSession) launchPreparedRun(prepared lcagentPreparedRun) error {
 		stdoutErr := <-stdoutDone
 		stderrErr := <-stderrDone
 		err := cmd.Wait()
+		agentinstructions.Remove(guidanceFile)
 		reapManagedBrowserAfterProviderExit(s.dataDir, s.managedBrowserSessionKey, cmd)
 		cancel()
 		if stdoutErr != nil && !lcagentIgnorableStreamError(stdoutErr) {

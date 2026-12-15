@@ -98,6 +98,7 @@ type AppConfig struct {
 	ConflictResolverProvider  ConflictResolverProvider
 	PlaywrightPolicy          browserctl.Policy
 	PlaywrightCleanupPolicy   browserctl.ManagedPlaywrightCleanupPolicy
+	AgentInstructionsEnabled  bool
 	EngineerTodoCaptureMode   todocapture.CaptureMode
 	DataDir                   string
 	DBPath                    string
@@ -295,6 +296,7 @@ type fileConfig struct {
 	PlaywrightStateRetention  string                   `toml:"playwright_state_retention"`
 	PlaywrightCleanupInterval string                   `toml:"playwright_state_cleanup_interval"`
 	PlaywrightDiskCeiling     *int64                   `toml:"playwright_state_disk_ceiling_bytes"`
+	AgentInstructionsEnabled  bool                     `toml:"agent_instructions_enabled"`
 	EngineerTodoCaptureMode   *string                  `toml:"engineer_todo_capture_mode"`
 	ScanInterval              string                   `toml:"interval"`
 	ActiveThreshold           string                   `toml:"active-threshold"`
@@ -925,6 +927,7 @@ func applyConfigFile(cfg *AppConfig) error {
 	if fc.PlaywrightDiskCeiling != nil {
 		cfg.PlaywrightCleanupPolicy.DiskUsageCeilingBytes = *fc.PlaywrightDiskCeiling
 	}
+	cfg.AgentInstructionsEnabled = fc.AgentInstructionsEnabled
 	if fc.EngineerTodoCaptureMode != nil {
 		value, err := todocapture.ParseCaptureMode(*fc.EngineerTodoCaptureMode)
 		if err != nil {

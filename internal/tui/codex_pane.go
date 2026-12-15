@@ -1433,6 +1433,11 @@ func (m Model) enrichEmbeddedLaunchRequestBase(req codexapp.LaunchRequest) codex
 	if strings.TrimSpace(req.AppDBPath) == "" {
 		req.AppDBPath = m.embeddedLaunchDBPath()
 	}
+	// Only the saved host preference can opt a managed conversation in.
+	req.InstructionsConfigPath = ""
+	if m.settingsBaseline != nil && m.settingsBaseline.AgentInstructionsEnabled {
+		req.InstructionsConfigPath = m.settingsConfigPath
+	}
 	if req.AppConfigPath == "" {
 		req.AppConfigPath = m.settingsConfigPath
 	}

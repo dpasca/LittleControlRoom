@@ -95,6 +95,7 @@ type EditableSettings struct {
 	ConflictResolverProvider  ConflictResolverProvider
 	PlaywrightPolicy          browserctl.Policy
 	PlaywrightCleanupPolicy   browserctl.ManagedPlaywrightCleanupPolicy
+	AgentInstructionsEnabled  bool
 	EngineerTodoCaptureMode   todocapture.CaptureMode
 	ScanInterval              time.Duration
 	ActiveThreshold           time.Duration
@@ -180,6 +181,7 @@ func EditableSettingsFromAppConfig(cfg AppConfig) EditableSettings {
 		ConflictResolverProvider:  NormalizeConflictResolverProvider(cfg.ConflictResolverProvider),
 		PlaywrightPolicy:          cfg.PlaywrightPolicy.Normalize(),
 		PlaywrightCleanupPolicy:   cfg.PlaywrightCleanupPolicy,
+		AgentInstructionsEnabled:  cfg.AgentInstructionsEnabled,
 		EngineerTodoCaptureMode:   todocapture.NormalizeCaptureMode(cfg.EngineerTodoCaptureMode),
 		ScanInterval:              cfg.ScanInterval,
 		ActiveThreshold:           cfg.ActiveThreshold,
@@ -768,6 +770,7 @@ func validateEditableSettings(settings EditableSettings) error {
 	}
 	cfg.PlaywrightPolicy = settings.PlaywrightPolicy.Normalize()
 	cfg.ConflictResolverProvider = NormalizeConflictResolverProvider(settings.ConflictResolverProvider)
+	cfg.AgentInstructionsEnabled = settings.AgentInstructionsEnabled
 	cfg.EngineerTodoCaptureMode = todocapture.NormalizeCaptureMode(settings.EngineerTodoCaptureMode)
 	return validate(cfg)
 }
@@ -1131,6 +1134,7 @@ func renderEditableSettings(settings EditableSettings) string {
 	lines = append(lines, fmt.Sprintf("playwright_state_cleanup_interval = %s", strconv.Quote(formatConfigDuration(settings.PlaywrightCleanupPolicy.CleanupInterval))))
 	lines = append(lines, fmt.Sprintf("playwright_state_disk_ceiling_bytes = %d", settings.PlaywrightCleanupPolicy.DiskUsageCeilingBytes))
 	lines = append(lines, "")
+	lines = append(lines, fmt.Sprintf("agent_instructions_enabled = %t", settings.AgentInstructionsEnabled))
 	lines = append(lines, fmt.Sprintf("engineer_todo_capture_mode = %s", strconv.Quote(string(todocapture.NormalizeCaptureMode(settings.EngineerTodoCaptureMode)))))
 	lines = append(lines, "")
 	lines = append(lines, fmt.Sprintf("hide_reasoning_sections = %t", settings.HideReasoningSections))

@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"lcroom/internal/agentinstructions"
 	"lcroom/internal/browserctl"
 	"lcroom/internal/codexcli"
 	"lcroom/internal/projectrun"
@@ -51,6 +52,7 @@ type openCodeSession struct {
 	browserHandoffResolved   map[string]struct{}
 	browserAttentionMessage  string
 	currentBrowserPageURL    string
+	instructionFile          string
 	openCodeConfigOverlay    string
 	runtimeManager           *projectrun.Manager
 
@@ -817,6 +819,21 @@ func (s *openCodeSession) ReconcileBusyState() error {
 	return s.refreshSessionState(context.Background(), false)
 }
 
+// OpenCode 1.19.6 unions instructions from config documents, including
+// OPENCODE_CONFIG_CONTENT. Never replace the provider's system prompt.
+func (s *openCodeSession) stageGuidance(req *LaunchRequest) error {
+	if !req.ForceNew && strings.TrimSpace(req.ResumeID) != "" {
+		return nil
+	}
+	guidance, err := agentinstructions.Snapshot(req.InstructionsConfigPath)
+	if err != nil {
+		return err
+	}
+	s.instructionFile, err = agentinstructions.Stage(guidance)
+	req.instructionFile = s.instructionFile
+	return err
+}
+
 func (s *openCodeSession) start(parent context.Context, req LaunchRequest) error {
 	xdgConfigHome := ""
 	if shouldPrepareEmbeddedSkillOverlay(req) {
@@ -833,6 +850,9 @@ func (s *openCodeSession) start(parent context.Context, req LaunchRequest) error
 		xdgConfigHome = overlay
 	}
 
+	if err := s.stageGuidance(&req); err != nil {
+		return err
+	}
 	baseURL, cmd, exited, err := startOpenCodeServer(req, xdgConfigHome)
 	if err != nil {
 		return err
@@ -1769,6 +1789,7 @@ func (s *openCodeSession) waitForExit(exited <-chan error) {
 
 func (s *openCodeSession) closeExitCh() {
 	s.exitOnce.Do(func() {
+		agentinstructions.Remove(s.instructionFile)
 		if strings.TrimSpace(s.openCodeConfigOverlay) != "" {
 			_ = os.RemoveAll(s.openCodeConfigOverlay)
 		}
@@ -2035,8 +2056,9 @@ type openCodePermissionOverride struct {
 }
 
 type openCodeConfigOverride struct {
-	Permission openCodePermissionOverride `json:"permission,omitempty"`
-	MCP        map[string]json.RawMessage `json:"mcp,omitempty"`
+	Instructions []string                   `json:"instructions,omitempty"`
+	Permission   openCodePermissionOverride `json:"permission,omitempty"`
+	MCP          map[string]json.RawMessage `json:"mcp,omitempty"`
 }
 
 func openCodePermissionOverrideForPreset(preset codexcli.Preset) openCodePermissionOverride {
@@ -2085,6 +2107,19 @@ func openCodeConfigContentForPreset(preset codexcli.Preset) (string, error) {
 func openCodeConfigContentForLaunch(req LaunchRequest) (string, error) {
 	override := openCodeConfigOverride{
 		Permission: openCodePermissionOverrideForPreset(req.Preset),
+	}
+	if req.instructionFile != "" {
+		// Retain native file entries from an inherited inline config as well
+		// as those loaded by OpenCode from project and global configuration.
+		var inherited struct {
+			Instructions []string `json:"instructions"`
+		}
+		if raw := os.Getenv("OPENCODE_CONFIG_CONTENT"); raw != "" {
+			if err := json.Unmarshal([]byte(raw), &inherited); err != nil {
+				return "", fmt.Errorf("cannot preserve instructions from OPENCODE_CONFIG_CONTENT: expected JSON")
+			}
+		}
+		override.Instructions = append(inherited.Instructions, req.instructionFile)
 	}
 	if raw, ok, err := openCodePlaywrightMCPOverride(req); err != nil {
 		return "", err

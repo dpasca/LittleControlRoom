@@ -72,6 +72,7 @@ type appServerSession struct {
 	playwrightMCPExpected     bool
 	runtimeMCPExpected        bool
 	reportContract            bool
+	localGuidance             string
 	imageReviewEnabled        bool
 	controlSessionKey         string
 	managedBrowserSessionKey  string
