@@ -51,6 +51,18 @@ func TestBuildLiveEngineerSessionDetailUsesSemanticSnapshotState(t *testing.T) {
 	}
 }
 
+func TestLiveEngineerActivityKeepsFullInspectionText(t *testing.T) {
+	activity := model.EngineerActivity{Sender: "Verification worker", Status: model.EngineerActivityReadyForReview}
+	entries, truncated := liveEngineerTranscriptEntries([]codexapp.TranscriptEntry{
+		{Kind: codexapp.TranscriptUser, ItemID: "callback", Text: "Complete callback", Activity: activity},
+		{Kind: codexapp.TranscriptUser, ItemID: "human", Text: "Complete callback"},
+	})
+	if truncated || len(entries) != 2 || entries[0].ActivityLabel != activity.Label() ||
+		entries[0].Text != "Complete callback" || entries[1].ActivityLabel != "" || entries[1].Text != entries[0].Text {
+		t.Fatalf("mobile activity projection: %+v, truncated %v", entries, truncated)
+	}
+}
+
 func TestBuildLiveEngineerSessionShowsIdleExternalOwnershipWithoutWork(t *testing.T) {
 	t.Parallel()
 

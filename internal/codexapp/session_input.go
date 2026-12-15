@@ -288,6 +288,14 @@ func (s *appServerSession) readMCPServerReady(ctx context.Context, name string) 
 }
 
 func (s *appServerSession) startTurnWithInput(ctx context.Context, threadID string, input Submission, pendingModel, pendingReasoning, currentModel, currentReasoning string) error {
+	var activityTurnID string
+	if input.RecordActivity != nil {
+		defer func() {
+			if activityTurnID != "" {
+				s.recordStartedTurnActivity(threadID, activityTurnID, input.RecordActivity)
+			}
+		}()
+	}
 	s.fastModeMu.Lock()
 	defer s.fastModeMu.Unlock()
 	if err := s.syncFastModeLocked(ctx); err != nil {
@@ -348,6 +356,7 @@ func (s *appServerSession) startTurnWithInput(ctx context.Context, threadID stri
 	s.mu.Unlock()
 	requestManagedBrowserHideAfterSubmission(s.dataDir, s.managedBrowserSessionKey, s.playwrightPolicy)
 	s.notify()
+	activityTurnID = response.Turn.ID
 	return nil
 }
 

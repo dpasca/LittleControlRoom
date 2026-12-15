@@ -14,6 +14,7 @@ import (
 	"lcroom/internal/claudestyle"
 	"lcroom/internal/codexcli"
 	"lcroom/internal/keyedmutex"
+	"lcroom/internal/model"
 	"lcroom/internal/projectrun"
 	"lcroom/internal/todocapture"
 )
@@ -124,6 +125,7 @@ type TranscriptEntry struct {
 	CommandText    string // optional command input, kept separate from its rendered result
 	Failed         bool   // optional; the provider reported this command as failed
 	GeneratedImage *GeneratedImageArtifact
+	Activity       model.EngineerActivity
 }
 
 type GeneratedImageArtifact struct {
@@ -185,10 +187,11 @@ func attachmentDisplayLabel(path string) string {
 type Submission struct {
 	// TurnAdmission is a host-only override for a direct operator message.
 	// Automated submissions use the session's ordinary repository admission.
-	TurnAdmission        func() (func(), error) `json:"-"`
-	ExpectedControlInput *ControlInputState     `json:"-"`
-	RequireIdle          bool                   `json:"-"`
-	BeforeStart          func() error           `json:"-"`
+	TurnAdmission        func() (func(), error)                                                `json:"-"`
+	ExpectedControlInput *ControlInputState                                                    `json:"-"`
+	RequireIdle          bool                                                                  `json:"-"`
+	BeforeStart          func() error                                                          `json:"-"`
+	RecordActivity       func(context.Context, string, string) (model.EngineerActivity, error) `json:"-"`
 	Text                 string
 	DisplayText          string // optional; if set, used for transcript display instead of Text
 	Attachments          []Attachment
@@ -820,6 +823,7 @@ type LaunchRequest struct {
 	ephemeral            bool // Disposable internal Codex helpers.
 	Prompt               string
 	InitialInput         Submission
+	LoadActivity         func(context.Context, string) (map[string]model.EngineerActivity, error) `json:"-"`
 	Preset               codexcli.Preset
 	ClaudePermissionMode claudecli.PermissionMode
 	PendingModel         string

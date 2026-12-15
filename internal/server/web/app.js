@@ -1781,7 +1781,7 @@
       const occurrence = occurrences.get(baseKey) || 0;
       occurrences.set(baseKey, occurrence + 1);
       const key = `${baseKey}:${occurrence}`;
-      const signature = JSON.stringify([entry.kind, entry.label, entry.tone, entry.text]);
+      const signature = JSON.stringify([entry.kind, entry.label, entry.tone, entry.text, entry.activity_label]);
       let node = existing.get(key);
       if (!node || node.dataset.entrySignature !== signature) {
         node = createTranscriptEntry(entry);
@@ -1948,9 +1948,9 @@
   }
 
   function createTranscriptEntry(entry) {
-    if (entry.kind === "reasoning") {
+    if (entry.kind === "reasoning" || entry.activity_label) {
       const details = createElement("details", "transcript-entry transcript-reasoning");
-      const summary = createElement("summary", "transcript-entry-label", entry.label);
+      const summary = createElement("summary", "transcript-entry-label", entry.activity_label || entry.label);
       details.append(summary, createMarkdownBody(entry.text));
       return details;
     }

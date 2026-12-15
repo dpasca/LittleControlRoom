@@ -25,7 +25,7 @@ func normalizeSubmission(input Submission) Submission {
 func launchRequestInitialInput(req LaunchRequest) Submission {
 	input := normalizeSubmission(req.InitialInput)
 	if input.Empty() {
-		input = Submission{Text: strings.TrimSpace(req.Prompt)}
+		input = Submission{Text: strings.TrimSpace(req.Prompt), RecordActivity: input.RecordActivity}
 	}
 	input.RequireIdle = req.RequireLiveIdle
 	input.BeforeStart = req.SubmissionCheck

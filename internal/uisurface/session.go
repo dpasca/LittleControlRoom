@@ -42,11 +42,12 @@ type EngineerSessionListSurface struct {
 }
 
 type EngineerTranscriptEntry struct {
-	ItemID string `json:"item_id,omitempty"`
-	Kind   string `json:"kind"`
-	Label  string `json:"label"`
-	Text   string `json:"text"`
-	Tone   Tone   `json:"tone"`
+	ActivityLabel string `json:"activity_label,omitempty"`
+	ItemID        string `json:"item_id,omitempty"`
+	Kind          string `json:"kind"`
+	Label         string `json:"label"`
+	Text          string `json:"text"`
+	Tone          Tone   `json:"tone"`
 }
 
 type EngineerSessionDetailSurface struct {
@@ -406,15 +407,20 @@ func liveEngineerTranscriptEntries(entries []codexapp.TranscriptEntry) ([]Engine
 			continue
 		}
 		kind, label, tone := engineerTranscriptPresentation(entry.Kind)
+		activityLabel := ""
+		if entry.Kind == codexapp.TranscriptUser {
+			activityLabel = entry.Activity.Label()
+		}
 		candidates = append(candidates, engineerTranscriptCandidate{
 			index:        index,
 			conversation: engineerTranscriptConversationKind(entry.Kind),
 			entry: EngineerTranscriptEntry{
-				ItemID: strings.TrimSpace(entry.ItemID),
-				Kind:   kind,
-				Label:  label,
-				Text:   text,
-				Tone:   tone,
+				ActivityLabel: activityLabel,
+				ItemID:        strings.TrimSpace(entry.ItemID),
+				Kind:          kind,
+				Label:         label,
+				Text:          text,
+				Tone:          tone,
 			},
 		})
 	}

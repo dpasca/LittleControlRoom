@@ -186,6 +186,11 @@ func (s *appServerSession) invalidateTranscriptCacheLocked() {
 func (s *appServerSession) exportedTranscriptLocked() ([]TranscriptEntry, string) {
 	if !s.transcriptCache.ready || s.transcriptCache.revision != s.transcriptRevision {
 		entries := exportTranscriptEntries(s.entries)
+		for i := range entries {
+			if entries[i].Kind == TranscriptUser {
+				entries[i].Activity = s.engineerActivity[entries[i].ItemID]
+			}
+		}
 		s.transcriptCache.entries = entries
 		s.transcriptCache.transcript = buildTranscriptText(ProviderCodex, entries, "\n\n", false)
 		s.transcriptCache.revision = s.transcriptRevision

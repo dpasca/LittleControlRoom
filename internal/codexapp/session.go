@@ -7,6 +7,7 @@ import (
 	"io"
 	"lcroom/internal/browserctl"
 	"lcroom/internal/codexcli"
+	"lcroom/internal/model"
 	"lcroom/internal/projectrun"
 	"os/exec"
 	"strings"
@@ -174,6 +175,7 @@ type appServerSession struct {
 	rolloutResumeState      codexRolloutResumeState
 	workspaceExcursionItems map[string]struct{}
 	workspaceWarningShown   bool
+	engineerActivity        map[string]model.EngineerActivity
 }
 
 type transcriptEntry struct {

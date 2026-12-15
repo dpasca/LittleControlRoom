@@ -452,6 +452,16 @@ func (s *Store) initSchema(ctx context.Context) error {
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_control_operations_client_request
 			ON control_operations(source, session_key, client_request_id)
 			WHERE client_request_id <> '';`,
+		`CREATE TABLE IF NOT EXISTS engineer_transcript_activity (
+			project_path TEXT NOT NULL,
+			thread_id TEXT NOT NULL,
+			item_id TEXT NOT NULL,
+			message_id TEXT NOT NULL,
+			sender TEXT NOT NULL,
+			status TEXT NOT NULL,
+			PRIMARY KEY(project_path, thread_id, item_id)
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_engineer_transcript_activity_message ON engineer_transcript_activity(message_id);`,
 		`CREATE TABLE IF NOT EXISTS engineer_messages (
 			id TEXT PRIMARY KEY,
 			operation_id TEXT NOT NULL DEFAULT '',

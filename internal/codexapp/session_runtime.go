@@ -17,6 +17,7 @@ import (
 	"lcroom/internal/agentinstructions"
 	"lcroom/internal/browserctl"
 	"lcroom/internal/codexcli"
+	"lcroom/internal/model"
 )
 
 // Keep enough complete turns for the recent-turn navigator while bounding
@@ -133,7 +134,17 @@ func (s *appServerSession) start(req LaunchRequest) error {
 		}
 	}
 
+	var activity map[string]model.EngineerActivity
+	if req.LoadActivity != nil && resumeID == threadID {
+		queryCtx, queryCancel := context.WithTimeout(ctx, 2*time.Second)
+		activity, _ = req.LoadActivity(queryCtx, threadID)
+		queryCancel()
+	}
 	s.mu.Lock()
+	s.engineerActivity = activity
+	if len(activity) != 0 {
+		s.invalidateTranscriptCacheLocked()
+	}
 	s.threadID = threadID
 	s.started = true
 	s.pendingModel, s.pendingReasoning = stagedModelOverride(s.model, s.reasoningEffort, req.PendingModel, req.PendingReasoning)

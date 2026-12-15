@@ -487,7 +487,7 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 	if block, blocked := m.embeddedLaunchBlock(project, provider, forceNew); blocked {
 		return m, m.recordEngineerMessageWaitingCmd(message, engineerMessageProviderBlocked(project, block))
 	}
-	updated, cmd := m.launchEmbeddedForProjectWithOptions(project, provider, embeddedLaunchOptions{
+	options := embeddedLaunchOptions{
 		requireLiveIdle:      message.AgentTaskRevision > 0,
 		requireLiveSession:   message.FollowCurrentSession || startIfClosed && !forceNew,
 		requireNoLiveSession: startIfClosed && forceNew,
@@ -506,7 +506,14 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 		reveal:          message.Reveal,
 		resumeID:        message.TargetSessionID,
 		requireResumeID: strings.TrimSpace(message.TargetSessionID) != "",
-	})
+	}
+	if provider == codexapp.ProviderCodex && message.AgentTaskRevision > 0 && m.svc != nil && m.svc.Store() != nil {
+		st := m.svc.Store()
+		options.recordActivity = func(ctx context.Context, threadID, itemID string) (model.EngineerActivity, error) {
+			return st.RecordWorkerTranscriptActivity(ctx, message, threadID, itemID)
+		}
+	}
+	updated, cmd := m.launchEmbeddedForProjectWithOptions(project, provider, options)
 	m = normalizeUpdateModel(updated)
 	if cmd == nil {
 		status := strings.TrimSpace(m.status)
@@ -655,6 +662,15 @@ func (m Model) engineerMessageDeliveryCmd(message control.EngineerMessage, cmd t
 		if recordErr != nil {
 			recorded = message
 		}
+		receiptStatus := status
+		if state == control.EngineerMessageDelivered && recordErr == nil && message.AgentTaskRevision > 0 && svc != nil && svc.Store() != nil {
+			ctx, cancel := context.WithTimeout(parent, engineerMessageStoreTimeout)
+			opened.routineActivity = svc.Store().HasWorkerTranscriptActivity(ctx, message.ID)
+			cancel()
+			if opened.routineActivity {
+				receiptStatus = ""
+			}
+		}
 		return tea.BatchMsg{
 			func() tea.Msg { return opened },
 			func() tea.Msg {
@@ -662,7 +678,7 @@ func (m Model) engineerMessageDeliveryCmd(message control.EngineerMessage, cmd t
 					message:         recorded,
 					desiredState:    state,
 					targetSessionID: targetSessionID,
-					status:          status,
+					status:          receiptStatus,
 					stateErr:        stateErr,
 					recordErr:       recordErr,
 				}

@@ -1441,6 +1441,12 @@ func (m Model) enrichEmbeddedLaunchRequestBase(req codexapp.LaunchRequest) codex
 	if req.AppConfigPath == "" {
 		req.AppConfigPath = m.settingsConfigPath
 	}
+	if m.svc != nil && m.svc.Store() != nil && req.Provider.Normalized() == codexapp.ProviderCodex {
+		st, path := m.svc.Store(), req.ProjectPath
+		req.LoadActivity = func(ctx context.Context, threadID string) (map[string]model.EngineerActivity, error) {
+			return st.WorkerTranscriptActivity(ctx, path, threadID)
+		}
+	}
 	if req.TodoCaptureMode == "" {
 		req.TodoCaptureMode = m.embeddedLaunchTodoCaptureMode()
 	}

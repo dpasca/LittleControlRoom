@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -46,6 +47,7 @@ type codexSessionOpenedMsg struct {
 	restartIntentKey string
 	restartWarmup    bool
 	deliveryDeferred bool
+	routineActivity  bool
 	rememberProvider bool
 	trackingErr      error
 	err              error
@@ -176,7 +178,9 @@ func (m Model) applyCodexSessionOpenedMsg(msg codexSessionOpenedMsg) (tea.Model,
 		return m, nil
 	}
 	m.completeAILatencyOp(msg.perfOpID, msg.perfDuration, msg.err, msg.status)
-	m.err = nil
+	if !msg.routineActivity {
+		m.err = nil
+	}
 	if msg.trackingErr != nil {
 		m.appendErrorLogEntry("TODO tracking update failed", msg.trackingErr, msg.projectPath)
 	}
@@ -288,7 +292,7 @@ func (m Model) applyCodexSessionOpenedMsg(msg codexSessionOpenedMsg) (tea.Model,
 			m.status = "Fresh " + draft.provider.Label() + " session ready with TODO draft. Edit and press Enter to send."
 		}
 	} else {
-		if !superseded {
+		if !superseded && !msg.routineActivity {
 			m.status = status
 		}
 	}
@@ -1110,6 +1114,7 @@ type embeddedLaunchOptions struct {
 	requireNoLiveSession     bool
 	keepExistingProvider     bool
 	submissionCheck          func() error
+	recordActivity           func(context.Context, string, string) (model.EngineerActivity, error)
 	modelSelection           control.EngineerModelSelection
 	forceNew                 bool
 	prompt                   string
@@ -1140,6 +1145,7 @@ func (m Model) embeddedLaunchRequest(p model.ProjectSummary, provider codexapp.P
 		SubmissionCheck:            options.submissionCheck,
 		ForceNew:                   options.forceNew,
 		Prompt:                     options.prompt,
+		InitialInput:               codexapp.Submission{RecordActivity: options.recordActivity},
 		ContinueInterruptedTurn:    options.continueInterruptedTurn,
 		InterruptedTurnID:          options.interruptedTurnID,
 		InterruptedTurnStartedAt:   options.interruptedTurnStartedAt,

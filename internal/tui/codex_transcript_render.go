@@ -166,6 +166,17 @@ func renderCodexTranscriptEntriesWithMetadataConfigured(snapshot codexapp.Snapsh
 	}
 	for index := 0; index < len(entries); {
 		entry := entries[index]
+		if entry.Kind == codexapp.TranscriptUser && !blockMode.full() {
+			if label := entry.Activity.Label(); label != "" {
+				flushReasoning()
+				hint := " · " + entry.Activity.Status + " · alt+l expands"
+				sender := truncateText(sanitizeCodexRenderedText(entry.Activity.Sender), max(1, contentWidth-ansi.StringWidth(hint)))
+				line := lipgloss.NewStyle().Foreground(lipgloss.Color("81")).Render(truncateText(sender+hint, contentWidth))
+				appendBlock(line, codexapp.TranscriptStatus, nil, entries[index:index+1])
+				index++
+				continue
+			}
+		}
 		if narrative {
 			if runEnd := codexNarrativeActivityRunEnd(entries, index, options.hideReasoningSections); runEnd > index {
 				flushReasoning()
@@ -805,7 +816,7 @@ func duplicateTranscriptEntry(left, right codexapp.TranscriptEntry) bool {
 }
 
 func sameRenderedTranscriptEntry(left, right codexapp.TranscriptEntry) bool {
-	if left.Kind != right.Kind {
+	if left.Kind != right.Kind || left.Activity != right.Activity {
 		return false
 	}
 	if left.GeneratedImage != nil || right.GeneratedImage != nil {
