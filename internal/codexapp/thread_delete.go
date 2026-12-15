@@ -232,6 +232,7 @@ type threadAdminClient struct {
 	exited     chan error
 	done       chan struct{}
 	terminated chan struct{}
+	stderrDone chan struct{}
 
 	writeMu   sync.Mutex
 	closeOnce sync.Once
@@ -335,6 +336,7 @@ func startAppServerClient(ctx context.Context, codexHome, cwd string) (*threadAd
 		exited:     make(chan error, 1),
 		done:       make(chan struct{}),
 		terminated: make(chan struct{}),
+		stderrDone: make(chan struct{}),
 	}
 	stdout, stderr, err := startWithOwnedOutputPipes(cmd)
 	if err != nil {
@@ -342,7 +344,10 @@ func startAppServerClient(ctx context.Context, codexHome, cwd string) (*threadAd
 	}
 	var captured sync.WaitGroup
 	captureProcessOutput(&captured, stdout, func(stream *os.File) { client.readMessages(stream) })
-	captureProcessOutput(&captured, stderr, func(stream *os.File) { client.readStderr(stream) })
+	captureProcessOutput(&captured, stderr, func(stream *os.File) {
+		defer close(client.stderrDone)
+		client.readStderr(stream)
+	})
 	go func() {
 		err := cmd.Wait()
 		close(client.terminated)
@@ -365,7 +370,7 @@ func startAppServerClient(ctx context.Context, codexHome, cwd string) (*threadAd
 		client.close()
 		return nil, fmt.Errorf("initialize Codex app-server client: %w", err)
 	}
-	if err := client.send(rpcNotification{Method: "initialized", Params: map[string]any{}}); err != nil {
+	if err := client.send(ctx, rpcNotification{Method: "initialized", Params: map[string]any{}}); err != nil {
 		client.close()
 		return nil, fmt.Errorf("acknowledge Codex app-server initialization: %w", err)
 	}
@@ -381,7 +386,7 @@ func (c *threadAdminClient) call(ctx context.Context, method string, params any)
 	}
 	c.nextID++
 	id := c.nextID
-	if err := c.send(rpcRequest{Method: method, ID: id, Params: params}); err != nil {
+	if err := c.send(ctx, rpcRequest{Method: method, ID: id, Params: params}); err != nil {
 		return nil, err
 	}
 
@@ -396,13 +401,13 @@ func (c *threadAdminClient) call(ctx context.Context, method string, params any)
 			return nil, c.withStderr(fmt.Errorf("Codex app-server exited: %w", err))
 		case envelope, ok := <-c.messages:
 			if !ok {
-				return nil, c.withStderr(io.EOF)
+				return nil, c.withFinalStderr(ctx, io.EOF)
 			}
 			if len(envelope.ID) == 0 {
 				continue
 			}
 			if envelope.Method != "" {
-				_ = c.send(rpcErrorResponse{
+				_ = c.send(ctx, rpcErrorResponse{
 					ID: decodeRequestID(idKey(envelope.ID)),
 					Error: rpcError{
 						Code:    -32601,
@@ -423,7 +428,7 @@ func (c *threadAdminClient) call(ctx context.Context, method string, params any)
 	}
 }
 
-func (c *threadAdminClient) send(value any) error {
+func (c *threadAdminClient) send(ctx context.Context, value any) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 	if c.stdin == nil {
@@ -434,7 +439,7 @@ func (c *threadAdminClient) send(value any) error {
 		return err
 	}
 	if _, err := c.stdin.Write(append(payload, '\n')); err != nil {
-		return c.withStderr(err)
+		return c.withFinalStderr(ctx, err)
 	}
 	return nil
 }
@@ -477,6 +482,18 @@ func (c *threadAdminClient) readStderr(reader io.Reader) {
 		}
 		c.stderrMu.Unlock()
 	}
+}
+
+// A broken pipe or stdout EOF can arrive before the stderr reader runs.
+// Only wait on transport failure, never on a live server's RPC error.
+func (c *threadAdminClient) withFinalStderr(ctx context.Context, err error) error {
+	select {
+	case <-c.stderrDone:
+	case <-ctx.Done():
+	case <-c.done:
+	case <-time.After(appServerOutputDrainTimeout):
+	}
+	return c.withStderr(err)
 }
 
 func (c *threadAdminClient) withStderr(err error) error {

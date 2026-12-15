@@ -609,14 +609,20 @@ func TestCodexHomeOverlayPromptInputShowsShadowPlaywrightSkill(t *testing.T) {
 		t.Fatalf("codex debug prompt-input error = %v\n%s", err, string(output))
 	}
 	text := string(output)
-	if !strings.Contains(text, "Use the embedded Playwright MCP tools already wired through Little Control Room") {
-		t.Fatalf("prompt-input missing overlay playwright skill description: %s", text)
-	}
 	skillRoot, err := filepath.EvalSymlinks(filepath.Join(overlay, "skills"))
 	if err != nil {
 		t.Fatalf("resolve overlay skill root: %v", err)
 	}
 	directSkillPath := filepath.Join(skillRoot, "playwright", "SKILL.md")
+	// Codex 0.177 lists skill paths without descriptions in prompt-input.
+	// Verify the guidance in the file that the prompt points to.
+	skill, err := os.ReadFile(directSkillPath)
+	if err != nil {
+		t.Fatalf("read overlay playwright skill: %v", err)
+	}
+	if !strings.Contains(string(skill), `description: "Use the embedded Playwright MCP tools already wired through Little Control Room`) {
+		t.Fatal("overlay playwright skill missing managed browser description")
+	}
 	aliasedSkillRoot := "`r0` = `" + skillRoot + "`"
 	aliasedSkillPath := "r0/playwright/SKILL.md"
 	if !strings.Contains(text, directSkillPath) &&

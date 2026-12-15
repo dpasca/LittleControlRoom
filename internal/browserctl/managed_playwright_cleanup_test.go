@@ -158,7 +158,7 @@ func TestRunManagedPlaywrightCleanupRunsImmediatelyAndPeriodically(t *testing.T)
 	dataDir := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	reports := make(chan ManagedPlaywrightCleanupResult, 4)
+	reports := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -170,7 +170,11 @@ func TestRunManagedPlaywrightCleanupRunsImmediatelyAndPeriodically(t *testing.T)
 			if err != nil {
 				t.Errorf("periodic cleanup error = %v", err)
 			}
-			reports <- result
+			// Stop waiting for a receiver once the test has seen both runs.
+			select {
+			case reports <- struct{}{}:
+			case <-ctx.Done():
+			}
 		})
 	}()
 

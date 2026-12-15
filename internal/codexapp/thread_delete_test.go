@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -348,6 +349,28 @@ func TestDeleteThreadsWorkerErrorCancelsSiblings(t *testing.T) {
 	if strings.Contains(string(data), "thread/delete:queued") {
 		t.Fatalf("queued request started after failure: %s", data)
 	}
+}
+
+func TestThreadAdminStdoutClosesBeforeStderr(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client := &threadAdminClient{
+			stdin:      &recordingWriteCloser{},
+			messages:   make(chan rpcEnvelope),
+			stderrDone: make(chan struct{}),
+		}
+		close(client.messages)
+		result := make(chan error, 1)
+		go func() {
+			_, err := client.call(context.Background(), "initialize", nil)
+			result <- err
+		}()
+		synctest.Wait()
+		client.readStderr(strings.NewReader("late diagnostic\n"))
+		close(client.stderrDone)
+		if err := <-result; err == nil || !strings.Contains(err.Error(), "late diagnostic") {
+			t.Fatalf("expected stderr after stdout EOF, got %v", err)
+		}
+	})
 }
 
 func TestDeleteThreadsReportsStderrFromImmediateAppServerExit(t *testing.T) {
