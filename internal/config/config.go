@@ -131,6 +131,7 @@ type LCAgentModelSelection struct {
 
 const (
 	DefaultOpenAIProjectModel  = "gpt-5.6-luna"
+	DefaultCodexProjectModel   = "gpt-6-luna"
 	DefaultBossHelmModel       = "gpt-5.6"
 	DefaultBossUtilityModel    = DefaultOpenAIProjectModel
 	DefaultOpenRouterModel     = "deepseek/deepseek-v4-pro"

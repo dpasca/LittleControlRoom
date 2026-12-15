@@ -148,7 +148,7 @@ func NewCodexCommitMessageClientWithUsageTracker(usage *llm.UsageTracker) *OpenA
 func NewCodexCommitMessageClientWithUsageTrackerInDataDir(dataDir string, usage *llm.UsageTracker) *OpenAICommitMessageClient {
 	model := strings.TrimSpace(os.Getenv(brand.CommitModelEnvVar))
 	if model == "" {
-		model = defaultCommitModel
+		model = config.DefaultCodexProjectModel
 	}
 	return &OpenAICommitMessageClient{
 		model:     model,

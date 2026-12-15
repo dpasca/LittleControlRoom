@@ -135,7 +135,7 @@ func NewCodexClientWithUsageTracker(usage *llm.UsageTracker) *OpenAIClient {
 
 func NewCodexClientWithUsageTrackerInDataDir(dataDir string, usage *llm.UsageTracker) *OpenAIClient {
 	return &OpenAIClient{
-		model:     configuredClassifierModel(localRunnerDefaultModel),
+		model:     configuredClassifierModel(config.DefaultCodexProjectModel),
 		responses: llm.NewCodexCapacityFallbackRunner(llm.NewPersistentCodexRunnerInDataDir(dataDir, classifierHTTPTimeout, usage)),
 		localCLI:  true,
 	}

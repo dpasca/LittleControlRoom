@@ -39,8 +39,12 @@ func TestNewCodexClientWithUsageTrackerDefaultsToLocalCompatibleModel(t *testing
 	if client == nil {
 		t.Fatalf("expected codex client")
 	}
-	if got := client.ModelName(); got != localRunnerDefaultModel {
-		t.Fatalf("ModelName() = %q, want %q", got, localRunnerDefaultModel)
+	if got := client.ModelName(); got != "gpt-6-luna" {
+		t.Fatalf("ModelName() = %q, want gpt-6-luna", got)
+	}
+	t.Setenv(brand.SessionClassifierModelEnvVar, "gpt-5.6-luna")
+	if got := NewCodexClientWithUsageTracker(nil).ModelName(); got != "gpt-5.6-luna" {
+		t.Fatalf("ModelName() = %q, want explicit gpt-5.6-luna override", got)
 	}
 }
 

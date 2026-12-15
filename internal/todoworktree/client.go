@@ -115,7 +115,7 @@ func (c *OpenAIClient) WithReasoningEffort(reasoningEffort string) *OpenAIClient
 
 func NewCodexClientWithUsageTrackerInDataDir(dataDir string, usage *llm.UsageTracker) *OpenAIClient {
 	return &OpenAIClient{
-		model:     configuredModel(localRunnerDefaultModel),
+		model:     configuredModel(config.DefaultCodexProjectModel),
 		responses: llm.NewCodexCapacityFallbackRunner(llm.NewPersistentCodexRunnerInDataDir(dataDir, suggestionHTTPTimeout, usage)),
 	}
 }

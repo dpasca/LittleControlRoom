@@ -1124,7 +1124,7 @@ func (s *Service) configureAIClientsLocked() {
 			commitAssistant = gitops.NewCodexCommitMessageClientWithUsageTrackerInDataDir(s.cfg.DataDir, s.llmUsageTracker)
 			client = sessionclassify.NewCodexClientWithUsageTrackerInDataDir(s.cfg.DataDir, s.llmUsageTracker)
 			todoClient = todoworktree.NewCodexClientWithUsageTrackerInDataDir(s.cfg.DataDir, s.llmUsageTracker)
-			titleAssessor = newScratchTaskTitleLLMAssessor(scratchTaskTitleLocalRunnerModel, llm.NewCodexCapacityFallbackRunner(llm.NewPersistentCodexRunnerInDataDir(s.cfg.DataDir, 60*time.Second, s.llmUsageTracker)), "")
+			titleAssessor = newScratchTaskTitleLLMAssessor(config.DefaultCodexProjectModel, llm.NewCodexCapacityFallbackRunner(llm.NewPersistentCodexRunnerInDataDir(s.cfg.DataDir, 60*time.Second, s.llmUsageTracker)), "")
 		}
 	case config.AIBackendOpenCode:
 		if selectedStatus.Ready {

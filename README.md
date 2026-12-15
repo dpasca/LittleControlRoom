@@ -64,6 +64,10 @@ You can point it at Codex, Claude Code, or OpenCode and it will work with zero
 extra setup or billing. But every one of those small jobs then goes through a full
 agent CLI, and the dashboard updates at that pace.
 
+With Codex selected for project reports, LCR defaults to `gpt-6-luna` for
+assessments, task titles, commit suggestions, and TODO worktree suggestions.
+Your interactive Codex sessions keep their own model selection.
+
 **For the best experience, give it a cheap, fast API model instead.** Something
 like DeepSeek `deepseek-v4-flash` or OpenAI `gpt-5.6-luna` costs very little and
 makes the whole dashboard feel immediate. Available direct backends: OpenAI,
