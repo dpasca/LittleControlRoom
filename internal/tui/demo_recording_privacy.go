@@ -14,6 +14,13 @@ func (m Model) DemoRecordingPrivate() bool {
 			}
 		}
 	}
+	if m.relatedChatPickerVisible() && !m.privacyMode {
+		for _, chat := range m.relatedChats.chats {
+			if !m.relatedChatKnownPublic(chat) {
+				return true
+			}
+		}
+	}
 	if m.archiveMode == projectArchiveCategory {
 		if category, ok := m.projectCategoryByID(m.selectedCategoryID); ok && category.Private {
 			return true

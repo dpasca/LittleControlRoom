@@ -608,7 +608,7 @@ func engineerMessageDeliveryPrompt(message control.EngineerMessage) string {
 	if messageID == "" {
 		return prompt
 	}
-	return fmt.Sprintf("LCR engineer message %s (a host-restart retry may repeat this same message id).\n\n%s", messageID, prompt)
+	return fmt.Sprintf(service.EngineerMessagePreamble+"%s (a host-restart retry may repeat this same message id).\n\n%s", messageID, prompt)
 }
 
 func (m Model) engineerMessageDeliveryCmd(message control.EngineerMessage, cmd tea.Cmd) tea.Cmd {

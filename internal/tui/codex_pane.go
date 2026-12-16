@@ -1103,9 +1103,10 @@ func (m *Model) renderAndCacheCodexTranscript(projectPath string, snapshot codex
 	rendered := ""
 	links := []codexTranscriptLinkSpan(nil)
 	anchors := []codexTranscriptTurnAnchor(nil)
+	reports := []codexTranscriptReportSpan(nil)
 	m.measureAISyncLatency("Embedded transcript render", projectPath, embeddedProvider(snapshot).Label(), func() {
 		options := m.codexTranscriptRenderOptionsFor(projectPath)
-		rendered, links, anchors = renderCodexTranscriptContentFromSnapshotWithMetadataForProjectOptions(snapshot, width, options)
+		rendered, links, anchors, reports = renderCodexTranscriptContentFromSnapshotWithMetadataForProjectOptions(snapshot, width, options)
 	})
 	m.codexTranscriptCache = codexTranscriptRenderCache{
 		projectPath:    strings.TrimSpace(projectPath),
@@ -1116,6 +1117,7 @@ func (m *Model) renderAndCacheCodexTranscript(projectPath string, snapshot codex
 		rendered:       rendered,
 		links:          links,
 		turnAnchors:    anchors,
+		reports:        reports,
 	}
 	return rendered
 }
@@ -1278,12 +1280,13 @@ func (m *Model) requestCodexTranscriptRenderCmdMode(projectPath string, snapshot
 	m.codexTranscriptRenderInFlight[key] = struct{}{}
 	options := m.codexTranscriptRenderOptionsFor(projectPath)
 	return func() tea.Msg {
-		rendered, links, anchors := renderCodexTranscriptContentFromSnapshotWithMetadataForProjectOptions(snapshot, width, options)
+		rendered, links, anchors, reports := renderCodexTranscriptContentFromSnapshotWithMetadataForProjectOptions(snapshot, width, options)
 		return codexTranscriptRenderedMsg{
 			key:         key,
 			rendered:    rendered,
 			links:       links,
 			turnAnchors: anchors,
+			reports:     reports,
 		}
 	}
 }
@@ -1336,6 +1339,7 @@ func (m *Model) applyCodexTranscriptRenderedContent(msg codexTranscriptRenderedM
 		rendered:       msg.rendered,
 		links:          msg.links,
 		turnAnchors:    msg.turnAnchors,
+		reports:        msg.reports,
 	}
 	if strings.TrimSpace(m.codexVisibleProject) == msg.key.projectPath {
 		restore, restoreHistory := m.codexHistoryLoads[msg.key.projectPath]
@@ -2594,6 +2598,7 @@ func (m Model) hideCodexSession() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.codexDetailPicker = nil
+	m.relatedChatPicker = nil
 	projectPath := strings.TrimSpace(m.codexVisibleProject)
 	label := "Embedded session"
 	refreshCmd := tea.Cmd(nil)

@@ -372,6 +372,9 @@ func (m Model) renderCodexBanner(snapshot codexapp.Snapshot, width int) string {
 	if codexArtifactPickerAllowed(snapshot) && m.hasCachedCodexOpenTargets(snapshot) {
 		actions = append(actions, footerNavAction("Alt+O", "links"))
 	}
+	if m.hasRelatedChats() {
+		actions = append(actions, footerNavAction(relatedChatsKey, "chats"))
+	}
 	actions = append(actions, footerLowAction("Alt+L", "detail"))
 	if m.embeddedCodexSidebarAvailable() {
 		label := "sidebar"
@@ -1170,11 +1173,11 @@ func (m Model) renderCodexTranscriptContentFromSnapshotWithLinksForProject(proje
 }
 
 func renderCodexTranscriptContentFromSnapshotWithLinksForProjectOptions(snapshot codexapp.Snapshot, width int, options codexTranscriptRenderOptions) (string, []codexTranscriptLinkSpan) {
-	rendered, links, _ := renderCodexTranscriptContentFromSnapshotWithMetadataForProjectOptions(snapshot, width, options)
+	rendered, links, _, _ := renderCodexTranscriptContentFromSnapshotWithMetadataForProjectOptions(snapshot, width, options)
 	return rendered, links
 }
 
-func renderCodexTranscriptContentFromSnapshotWithMetadataForProjectOptions(snapshot codexapp.Snapshot, width int, options codexTranscriptRenderOptions) (string, []codexTranscriptLinkSpan, []codexTranscriptTurnAnchor) {
+func renderCodexTranscriptContentFromSnapshotWithMetadataForProjectOptions(snapshot codexapp.Snapshot, width int, options codexTranscriptRenderOptions) (string, []codexTranscriptLinkSpan, []codexTranscriptTurnAnchor, []codexTranscriptReportSpan) {
 	if strings.TrimSpace(options.projectPath) == "" {
 		options.projectPath = strings.TrimSpace(snapshot.ProjectPath)
 	}
@@ -1182,16 +1185,16 @@ func renderCodexTranscriptContentFromSnapshotWithMetadataForProjectOptions(snaps
 		options.blockMode = codexDenseBlockSummary
 		options.blockModeSet = true
 	}
-	if rendered, links, anchors := renderCodexTranscriptEntriesWithMetadataConfigured(snapshot, width, options); strings.TrimSpace(rendered) != "" {
-		return rendered, links, anchors
+	if rendered, links, anchors, reports := renderCodexTranscriptEntriesWithMetadataConfigured(snapshot, width, options); strings.TrimSpace(rendered) != "" {
+		return rendered, links, anchors, reports
 	}
 	if snapshot.Closed {
-		return embeddedProvider(snapshot).Label() + " session closed.", nil, nil
+		return embeddedProvider(snapshot).Label() + " session closed.", nil, nil, nil
 	}
 	if notice := strings.TrimSpace(snapshot.LastSystemNotice); notice != "" {
-		return "[system] " + sanitizeCodexRenderedText(notice), nil, nil
+		return "[system] " + sanitizeCodexRenderedText(notice), nil, nil, nil
 	}
-	return "Type a prompt and press Enter.", nil, nil
+	return "Type a prompt and press Enter.", nil, nil, nil
 }
 
 func renderCodexTranscriptCacheMissContent(snapshot codexapp.Snapshot) string {

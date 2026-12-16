@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"lcroom/internal/codexapp"
+	"lcroom/internal/service"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -32,6 +33,13 @@ const lcAgentStatusCollapsedText = "Embedded LCAgent status is hidden. Use /show
 
 type codexTranscriptLinkSpan struct {
 	Target    codexArtifactOpenTarget
+	StartLine int
+	EndLine   int
+}
+
+// codexTranscriptReportSpan locates a worker report in the rendered transcript.
+type codexTranscriptReportSpan struct {
+	Source    service.EngineerReportSource
 	StartLine int
 	EndLine   int
 }
@@ -72,17 +80,17 @@ func (m Model) normalizeCodexTranscriptRenderOptions(snapshot codexapp.Snapshot,
 }
 
 func renderCodexTranscriptEntriesWithLinksConfigured(snapshot codexapp.Snapshot, width int, options codexTranscriptRenderOptions) (string, []codexTranscriptLinkSpan) {
-	rendered, links, _ := renderCodexTranscriptEntriesWithMetadataConfigured(snapshot, width, options)
+	rendered, links, _, _ := renderCodexTranscriptEntriesWithMetadataConfigured(snapshot, width, options)
 	return rendered, links
 }
 
-func renderCodexTranscriptEntriesWithMetadataConfigured(snapshot codexapp.Snapshot, width int, options codexTranscriptRenderOptions) (string, []codexTranscriptLinkSpan, []codexTranscriptTurnAnchor) {
+func renderCodexTranscriptEntriesWithMetadataConfigured(snapshot codexapp.Snapshot, width int, options codexTranscriptRenderOptions) (string, []codexTranscriptLinkSpan, []codexTranscriptTurnAnchor, []codexTranscriptReportSpan) {
 	entries := codexTranscriptEntriesFromSnapshot(snapshot)
 	if !options.lcagentStatusVisible {
 		entries = collapseLCAgentStatusEntries(entries)
 	}
 	if len(entries) == 0 {
-		return "", nil, nil
+		return "", nil, nil, nil
 	}
 	blockMode := options.blockMode.normalized()
 	if snapshot.Provider.Normalized() == codexapp.ProviderCodex {
@@ -104,6 +112,7 @@ func renderCodexTranscriptEntriesWithMetadataConfigured(snapshot codexapp.Snapsh
 	blocks := make([]string, 0, len(entries)*2)
 	links := make([]codexTranscriptLinkSpan, 0)
 	turnAnchors := make([]codexTranscriptTurnAnchor, 0)
+	var reports []codexTranscriptReportSpan
 	anchoredTurns := make(map[string]struct{})
 	lineIndex := 0
 	var previousKind codexapp.TranscriptKind
@@ -154,6 +163,11 @@ func renderCodexTranscriptEntriesWithMetadataConfigured(snapshot codexapp.Snapsh
 			}
 		}
 		for _, runEntry := range anchorEntries {
+			if runEntry.Kind == codexapp.TranscriptUser {
+				if source, _, ok := service.ParseEngineerReport(runEntry.Text); ok {
+					reports = append(reports, codexTranscriptReportSpan{Source: source, StartLine: startLine, EndLine: endLine})
+				}
+			}
 			if turnID := strings.TrimSpace(runEntry.TurnID); turnID != "" {
 				if _, exists := anchoredTurns[turnID]; !exists {
 					anchoredTurns[turnID] = struct{}{}
@@ -170,6 +184,13 @@ func renderCodexTranscriptEntriesWithMetadataConfigured(snapshot codexapp.Snapsh
 			if label := entry.Activity.Label(); label != "" {
 				flushReasoning()
 				hint := " · " + entry.Activity.Status + " · alt+l expands"
+				if _, _, ok := service.ParseEngineerReport(entry.Text); ok {
+					hint += " · " + relatedChatsKey + " opens"
+					if contentWidth-ansi.StringWidth(hint) < 24 {
+						// Keep room for the sender's name in narrow panes.
+						hint = " · " + entry.Activity.Status + " · alt+l · " + relatedChatsKey
+					}
+				}
 				sender := truncateText(sanitizeCodexRenderedText(entry.Activity.Sender), max(1, contentWidth-ansi.StringWidth(hint)))
 				line := lipgloss.NewStyle().Foreground(lipgloss.Color("81")).Render(truncateText(sender+hint, contentWidth))
 				appendBlock(line, codexapp.TranscriptStatus, nil, entries[index:index+1])
@@ -210,7 +231,7 @@ func renderCodexTranscriptEntriesWithMetadataConfigured(snapshot codexapp.Snapsh
 	}
 	// Flush trailing reasoning (model still thinking)
 	flushReasoning()
-	return strings.Join(blocks, ""), links, turnAnchors
+	return strings.Join(blocks, ""), links, turnAnchors, reports
 }
 
 func collapseLCAgentStatusEntries(entries []codexapp.TranscriptEntry) []codexapp.TranscriptEntry {
@@ -319,7 +340,12 @@ func renderCodexTranscriptEntryWithOptions(entry codexapp.TranscriptEntry, width
 		divider := lipgloss.NewStyle().
 			Foreground(lipgloss.Color("238")).
 			Render(strings.Repeat("─", max(0, width)))
-		return divider + "\n" + renderCodexUserMessageBlockForProject(text, width, options.projectPath)
+		text, reported := markEngineerReportHint(text)
+		block := renderCodexUserMessageBlockForProject(text, width, options.projectPath)
+		if reported {
+			block = styleEngineerReportHint(block)
+		}
+		return divider + "\n" + block
 	case codexapp.TranscriptAgent:
 		return renderCodexMessageBlockForProject("", text, lipgloss.Color("120"), lipgloss.Color("252"), width, options.projectPath)
 	case codexapp.TranscriptPlan:

@@ -270,7 +270,7 @@ func (m Model) browserAttentionDialogCanTakeFocus() bool {
 }
 
 func (m Model) browserAttentionReviewAvailable() bool {
-	if m.browserAttention == nil || m.codexInputCopyDialog != nil || m.codexDetailPicker != nil || m.embeddedSidebarDetail != nil {
+	if m.browserAttention == nil || m.codexInputCopyDialog != nil || m.codexDetailPicker != nil || m.relatedChatPickerVisible() || m.embeddedSidebarDetail != nil {
 		return false
 	}
 	snapshot, ok := m.currentCachedCodexSnapshot()
