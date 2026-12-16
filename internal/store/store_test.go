@@ -2327,6 +2327,40 @@ func TestSetRunCommandPersistsInProjectSummaryAndDetail(t *testing.T) {
 	}
 }
 
+func TestSetProjectDisplayNameSurvivesRescanAndClears(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st, err := Open(filepath.Join(t.TempDir(), "little-control-room.sqlite"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	path := "/tmp/repo--odd-name"
+	state := model.ProjectState{Path: path, Name: "repo--odd-name", Status: model.StatusIdle, InScope: true, UpdatedAt: time.Now()}
+	if err := st.SetProjectDisplayName(ctx, path, "Marketing"); err == nil {
+		t.Fatal("expected an error for an unknown project")
+	}
+	if err := st.UpsertProjectState(ctx, state); err != nil {
+		t.Fatalf("upsert: %v", err)
+	}
+	for _, want := range []string{"Marketing", ""} {
+		if err := st.SetProjectDisplayName(ctx, path, want); err != nil {
+			t.Fatalf("set display name: %v", err)
+		}
+		if err := st.UpsertProjectState(ctx, state); err != nil {
+			t.Fatalf("rescan upsert: %v", err)
+		}
+		summary, err := st.GetProjectSummary(ctx, path, false)
+		if err != nil {
+			t.Fatalf("get summary: %v", err)
+		}
+		if summary.DisplayName != want || summary.Name != "repo--odd-name" {
+			t.Fatalf("display name = %q, name = %q, want %q and the original name", summary.DisplayName, summary.Name, want)
+		}
+	}
+}
+
 func TestSetProjectPresencePersistsInProjectSummary(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -3908,6 +3942,9 @@ func TestMoveProjectPathPreservesData(t *testing.T) {
 	if err := st.SetRunCommand(ctx, oldPath, "pnpm dev"); err != nil {
 		t.Fatalf("set run command: %v", err)
 	}
+	if err := st.SetProjectDisplayName(ctx, oldPath, "Friendly name"); err != nil {
+		t.Fatalf("set display name: %v", err)
+	}
 	if err := st.AddEvent(ctx, model.StoredEvent{
 		At:          now,
 		ProjectPath: oldPath,
@@ -3971,6 +4008,9 @@ func TestMoveProjectPathPreservesData(t *testing.T) {
 	}
 	if !detail.Summary.Pinned || detail.Summary.RunCommand != "pnpm dev" {
 		t.Fatalf("expected pin/run command to survive move: %#v", detail.Summary)
+	}
+	if detail.Summary.DisplayName != "Friendly name" {
+		t.Fatalf("expected display name to survive move: %#v", detail.Summary)
 	}
 	if len(detail.Reasons) != 1 || detail.Reasons[0].Code != "idle" {
 		t.Fatalf("expected reasons to survive move, got %#v", detail.Reasons)

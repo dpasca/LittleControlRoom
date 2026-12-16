@@ -606,6 +606,7 @@ The TUI command palette opens with `/` and supports autocomplete with `Tab`.
 - `/category create|remove|move|clear [name]`: Create categories, or move the selected item between category tabs. Moving a repository root also moves its linked worktrees; targeting a linked worktree directly moves only that worktree.
 - `/non-ai-folders <on|off>`: Show or hide folders that have no AI activity yet.
 - `/focus <list|detail|runtime>`: Move focus between panes.
+- `/rename [name|clear]`: Change the name shown for the selected project, worktree, or task. Bare `/rename` opens an editor; an empty name or `/rename clear` restores the automatic name. Branches, folders, and Git dialogs are unaffected. For delegated agent tasks this changes the task title, which cannot be cleared.
 - `/pin` (`p`): Toggle pin on the selected project.
 - `/read [all]`: Mark the selected project, or all visible projects, as read.
 - `/unread`: Mark the selected project's latest completed assessment as unread.

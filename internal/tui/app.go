@@ -187,6 +187,7 @@ type Model struct {
 	codexHandoffDialog                  *codexHandoffDialogState
 	mergeConflictResolverProviderDialog *mergeConflictResolverProviderDialogState
 	runCommandDialog                    *runCommandDialogState
+	renameDialog                        *renameDialogState
 	runCommandRequestSeq                int64
 	skillsDialog                        *skillsDialogState
 	preferredSelectPath                 string
@@ -2069,6 +2070,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.mergeConflictResolverProviderDialog != nil {
 			return m.updateMergeConflictResolverProviderDialogMode(msg)
 		}
+		if m.renameDialog != nil {
+			return m.updateRenameDialogMode(msg)
+		}
 		if m.runCommandDialog != nil {
 			return m.updateRunCommandDialogMode(msg)
 		}
@@ -2823,6 +2827,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.applySkillsInventoryMsg(msg)
 	case integrationAppliedMsg:
 		return m.applyIntegrationResult(msg)
+	case projectRenamedMsg:
+		return m.applyProjectRenamed(msg)
 	case runCommandSavedMsg:
 		if m.runCommandDialog != nil && m.runCommandDialog.ProjectPath == msg.projectPath {
 			m.runCommandDialog.Submitting = false

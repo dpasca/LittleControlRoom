@@ -59,7 +59,7 @@ func (m Model) dashboardMouseBlocked() bool {
 		m.cpuRemediationEditor != nil || m.cpuDialog != nil || m.portsDialog != nil || m.browsersDialog != nil ||
 		m.processDialog != nil || m.skillsDialog != nil || m.suspendedTurnDialog != nil ||
 		m.cloneProjectDialog != nil || m.newProjectDialog != nil || m.newTaskDialog != nil ||
-		m.mergeConflictResolverProviderDialog != nil || m.runCommandDialog != nil ||
+		m.mergeConflictResolverProviderDialog != nil || m.runCommandDialog != nil || m.renameDialog != nil ||
 		m.staleWorktreeCleanupVisible() || m.codexCleanupVisible() ||
 		m.worktreeRestore != nil || m.worktreeMergeRecoveryDialog != nil ||
 		m.worktreeMergeConfirm != nil || m.worktreePostMerge != nil ||

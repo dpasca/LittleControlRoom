@@ -1569,6 +1569,7 @@ func projectMatchesFilter(project model.ProjectSummary, projectFilter string) bo
 
 	return fuzzyfilter.Match(projectFilter,
 		project.Name,
+		project.DisplayName,
 		filepath.Base(filepath.Clean(project.Path)),
 		projectWorktreeLabel(project),
 		project.RepoBranch,

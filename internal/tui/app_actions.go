@@ -764,6 +764,8 @@ func (m Model) dispatchCommand(inv commands.Invocation) (tea.Model, tea.Cmd) {
 		m.setPendingGitSummary(rootPath, "Pruning worktrees...")
 		m.status = "Pruning stale git worktrees..."
 		return m, m.pruneWorktreesCmd(rootPath, rootPath)
+	case commands.KindRename:
+		return m.handleRenameCommand(inv)
 	case commands.KindPin:
 		p, ok := m.selectedProject()
 		if !ok {

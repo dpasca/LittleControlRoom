@@ -202,6 +202,23 @@ func (s *Store) SetRunCommand(ctx context.Context, path, command string) error {
 	return err
 }
 
+// SetProjectDisplayName sets the operator's label for a project or worktree.
+// An empty name restores the automatic label.
+func (s *Store) SetProjectDisplayName(ctx context.Context, path, name string) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE projects SET display_name = ?, updated_at = ? WHERE path = ?`, strings.TrimSpace(name), time.Now().Unix(), path)
+	if err != nil {
+		return err
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rowsAffected == 0 {
+		return fmt.Errorf("project not found: %s", path)
+	}
+	return nil
+}
+
 func (s *Store) SetWorktreeParentBranch(ctx context.Context, path, branch string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE projects SET worktree_parent_branch = ?, worktree_merge_status = '', updated_at = ? WHERE path = ?`, strings.TrimSpace(branch), time.Now().Unix(), path)
 	return err

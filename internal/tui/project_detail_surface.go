@@ -82,6 +82,9 @@ func (m Model) buildProjectDetailSurface(p model.ProjectSummary, d model.Project
 			}
 		}
 	}
+	if p.DisplayName != "" {
+		surface.Field("Display name", p.DisplayName, projectDetailToneValue)
+	}
 	if model.NormalizeProjectKind(p.Kind) == model.ProjectKindScratchTask {
 		surface.Field("Kind", "scratch task", projectDetailToneValue)
 		surface.Text("Press d or use /remove to archive or delete this task.", projectDetailToneMuted)
@@ -591,7 +594,7 @@ func worktreeIntegrationStatusDetailTone(project model.ProjectSummary) projectDe
 }
 
 func (m Model) worktreeLaneDetailText(current, member model.ProjectSummary) (string, projectDetailSurfaceTone) {
-	label := projectWorktreeLabel(member)
+	label := projectListName(member, projectWorktreeLabel(member))
 	if projectIsWorktreeRoot(member) {
 		label = "root: " + label
 	}
