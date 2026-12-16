@@ -16,7 +16,7 @@ import (
 const engineerDispatchSelect = `
 	SELECT id, origin_operation_id, todo_id, todo_text, worker_project_path, worker_provider, worker_session_id,
 		caller_project_path, caller_provider, caller_session_key, caller_session_id,
-		reply_state, reply_seq, reply_prompt, reply_message_id, reply_error, created_at, updated_at
+		reply_state, reply_seq, request_message_id, routine_completion, reply_prompt, reply_message_id, reply_error, created_at, updated_at
 	FROM engineer_dispatches
 `
 
@@ -99,7 +99,7 @@ func (s *Store) ListAwaitingEngineerDispatches(ctx context.Context, workerProjec
 // MarkEngineerDispatchReplyReady stores the reply for the exact request
 // sequence. It reports false when a newer request or another completion
 // already claimed the reply.
-func (s *Store) MarkEngineerDispatchReplyReady(ctx context.Context, id, seq int64, workerSessionID, prompt string) (model.EngineerDispatch, bool, error) {
+func (s *Store) MarkEngineerDispatchReplyReady(ctx context.Context, id, seq int64, workerSessionID, prompt, routineMessageID string) (model.EngineerDispatch, bool, error) {
 	if s == nil || s.db == nil {
 		return model.EngineerDispatch{}, false, errors.New("store unavailable")
 	}
@@ -110,10 +110,11 @@ func (s *Store) MarkEngineerDispatchReplyReady(ctx context.Context, id, seq int6
 	result, err := s.db.ExecContext(ctx, `
 		UPDATE engineer_dispatches
 		SET reply_state = ?, reply_prompt = ?, reply_message_id = '', reply_error = '',
+			routine_completion = (? <> '' AND request_message_id = ? AND worker_session_id = ?),
 			worker_session_id = CASE WHEN worker_session_id = '' THEN ? ELSE worker_session_id END,
 			updated_at = ?
 		WHERE id = ? AND reply_seq = ? AND reply_state = ?
-	`, string(model.EngineerDispatchReplyReady), prompt, strings.TrimSpace(workerSessionID), time.Now().Unix(), id, seq, string(model.EngineerDispatchReplyAwaiting))
+	`, string(model.EngineerDispatchReplyReady), prompt, routineMessageID, routineMessageID, workerSessionID, strings.TrimSpace(workerSessionID), time.Now().Unix(), id, seq, string(model.EngineerDispatchReplyAwaiting))
 	if err != nil {
 		return model.EngineerDispatch{}, false, fmt.Errorf("mark engineer dispatch reply ready: %w", err)
 	}
@@ -239,6 +240,7 @@ func armEngineerDispatchForDelivery(ctx context.Context, tx *sql.Tx, message con
 	result, err := tx.ExecContext(ctx, `
 		UPDATE engineer_dispatches
 		SET reply_state = ?, reply_seq = reply_seq + 1, reply_prompt = '', reply_message_id = '', reply_error = '',
+			request_message_id = ?, routine_completion = 0,
 			worker_session_id = CASE WHEN ? <> '' THEN ? ELSE worker_session_id END,
 			updated_at = ?
 		WHERE id = (
@@ -251,7 +253,7 @@ func armEngineerDispatchForDelivery(ctx context.Context, tx *sql.Tx, message con
 			  AND reply_state IN (?, ?)
 			ORDER BY updated_at DESC, id DESC LIMIT 1
 		)
-	`, string(model.EngineerDispatchReplyAwaiting), targetSessionID, targetSessionID, now.Unix(),
+	`, string(model.EngineerDispatchReplyAwaiting), message.ID, targetSessionID, targetSessionID, now.Unix(),
 		workerPath, string(workerProvider), targetSessionID, projectPath, string(callerProvider), key,
 		string(model.EngineerDispatchReplyAwaiting), string(model.EngineerDispatchReplySent))
 	if err != nil {
@@ -268,11 +270,11 @@ func armEngineerDispatchForDelivery(ctx context.Context, tx *sql.Tx, message con
 		INSERT INTO engineer_dispatches(
 			origin_operation_id, todo_id, todo_text, worker_project_path, worker_provider, worker_session_id,
 			caller_project_path, caller_provider, caller_session_key, caller_session_id,
-			reply_state, reply_seq, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+			reply_state, reply_seq, request_message_id, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
 		ON CONFLICT(origin_operation_id) DO NOTHING
 	`, message.OperationID, message.TodoID, message.TodoText, workerPath, string(workerProvider), targetSessionID,
-		projectPath, string(callerProvider), key, callerSessionID, string(model.EngineerDispatchReplyAwaiting), now.Unix(), now.Unix()); err != nil {
+		projectPath, string(callerProvider), key, callerSessionID, string(model.EngineerDispatchReplyAwaiting), message.ID, now.Unix(), now.Unix()); err != nil {
 		return fmt.Errorf("record engineer message return address: %w", err)
 	}
 	return nil
@@ -321,6 +323,8 @@ func scanEngineerDispatch(scanner engineerMessageScanner) (model.EngineerDispatc
 		&dispatch.CallerSessionID,
 		&state,
 		&dispatch.ReplySeq,
+		&dispatch.RequestMessageID,
+		&dispatch.RoutineCompletion,
 		&dispatch.ReplyPrompt,
 		&dispatch.ReplyMessageID,
 		&dispatch.ReplyError,

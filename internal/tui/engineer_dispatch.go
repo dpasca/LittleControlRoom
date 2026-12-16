@@ -67,8 +67,6 @@ func (m Model) routeEngineerDispatchReplyCmd(projectPath string, snapshot codexa
 		if bossEngineerSnapshotActive(snapshot) {
 			return engineerDispatchReplyRoutedMsg{projectPath: projectPath}
 		}
-		ctx, cancel := context.WithTimeout(parent, engineerMessageStoreTimeout)
-		defer cancel()
 		completion := service.EngineerTurnCompletion{
 			ProjectPath:     projectPath,
 			Provider:        modelSessionSourceFromCodexProvider(embeddedProvider(snapshot)),
@@ -81,6 +79,14 @@ func (m Model) routeEngineerDispatchReplyCmd(projectPath string, snapshot codexa
 		if b, ok := snapshotHumanBlock(projectPath, snapshot, time.Now()); ok {
 			completion.OwnerBlock = &b
 		}
+		if source, ok := session.(interface {
+			ConfirmedEngineerCompletion(context.Context, codexapp.Snapshot) string
+		}); ok && completion.OwnerBlock == nil && completion.Problem == "" &&
+			!completion.WaitingForInput && !completion.Interrupted && completion.Summary != "" {
+			completion.ConfirmedRoutineMessageID = source.ConfirmedEngineerCompletion(parent, snapshot)
+		}
+		ctx, cancel := context.WithTimeout(parent, engineerMessageStoreTimeout)
+		defer cancel()
 		dispatches, err := svc.RouteEngineerTurnCompletion(ctx, completion)
 		var replies []tea.Cmd
 		for _, dispatch := range dispatches {
@@ -141,6 +147,8 @@ func (m Model) applyEngineerDispatchReplyRouted(msg engineerDispatchReplyRoutedM
 		m.status = label + " finished; its report is waiting: " + firstNonEmptyTrimmed(msg.dispatch.ReplyError, "the requesting session is not ready")
 		return m, nil
 	}
-	m.status = label + " finished; its report is queued for the requesting session."
+	if !msg.dispatch.RoutineCompletion {
+		m.status = label + " finished; its report is queued for the requesting session."
+	}
 	return m, m.requestEngineerMessagesPollCmd()
 }

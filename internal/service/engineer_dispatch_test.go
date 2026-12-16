@@ -313,3 +313,69 @@ func routeSingleEngineerDispatch(t *testing.T, svc *Service, completion Engineer
 	}
 	return replies[0], true, err
 }
+
+func TestEngineerDispatchCompletionActivityRoundTrip(t *testing.T) {
+	for _, scenario := range []string{"routine", "absent", "stale", "owner block", "approval", "failure", "interrupted"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := t.Context()
+			svc, st := newEngineerDispatchTestService(t)
+			if err := st.BindEngineerSession(ctx, dispatchCallerPath, model.SessionSourceCodex, dispatchCallerKey, "caller-thread"); err != nil {
+				t.Fatal(err)
+			}
+			op := createDispatchTestOperation(t, st, "lcrop_completion_dispatch", dispatchCallerPath, "codex", dispatchCallerKey,
+				control.CapabilityEngineerSendPrompt, map[string]any{"project_path": dispatchWorkerPath, "prompt": "Run the check", "provider": "codex", "target_session_id": "worker-thread"})
+			message := deliverDispatchTestMessage(t, st, op.ID, "Original dispatch")
+			completion := EngineerTurnCompletion{
+				ProjectPath: dispatchWorkerPath, Provider: model.SessionSourceCodex, SessionID: "worker-thread",
+				Summary: "Full report with **review evidence**.", ConfirmedRoutineMessageID: message.ID,
+			}
+			switch scenario {
+			case "absent":
+				completion.ConfirmedRoutineMessageID = ""
+			case "stale":
+				followUp := createDispatchTestOperation(t, st, "lcrop_completion_followup", dispatchCallerPath, "codex", dispatchCallerKey,
+					control.CapabilityEngineerSendPrompt, map[string]any{"project_path": dispatchWorkerPath, "prompt": "Run the check", "provider": "codex", "target_session_id": "worker-thread"})
+				deliverDispatchTestMessage(t, st, followUp.ID, "Re-arm the dispatch")
+			case "owner block":
+				completion.OwnerBlock = &model.HumanBlock{}
+			case "approval":
+				completion.WaitingForInput = true
+			case "failure":
+				completion.Problem = "Lost connection"
+			case "interrupted":
+				completion.Interrupted = true
+			}
+			dispatch, routed, err := routeSingleEngineerDispatch(t, svc, completion)
+			if err != nil || !routed || dispatch.ReplyState != model.EngineerDispatchReplySent {
+				t.Fatalf("route: %+v, %t, %v", dispatch, routed, err)
+			}
+			reply, claimed, err := st.ClaimEngineerMessage(ctx, dispatch.ReplyMessageID, "caller-thread")
+			if err != nil || !claimed || reply.ProjectPath != dispatchCallerPath || reply.TargetSessionID != "caller-thread" {
+				t.Fatalf("exact callback: %+v, %t, %v", reply, claimed, err)
+			}
+			if scenario != "owner block" && (!strings.Contains(reply.Prompt, completion.Summary) ||
+				!strings.Contains(reply.Prompt, "Inspect the worktree's commits and diff") || !strings.Contains(reply.Prompt, "target_session_id worker-thread")) {
+				t.Fatalf("callback lost report or review context: %s", reply.Prompt)
+			}
+			if _, routed, err = routeSingleEngineerDispatch(t, svc, completion); err != nil || routed {
+				t.Fatalf("duplicate completion: routed=%t, %v", routed, err)
+			}
+			if got, err := st.RecordCompletionTranscriptActivity(ctx, reply, "other-caller", "input"); err != nil || got.Label() != "" {
+				t.Fatalf("wrong thread received activity: %+v, %v", got, err)
+			}
+			got, err := st.RecordCompletionTranscriptActivity(ctx, reply, "caller-thread", "input")
+			if err != nil || (got.Label() != "") != (scenario == "routine") {
+				t.Fatalf("activity = %+v, %v", got, err)
+			}
+			reopened, err := store.OpenExisting(svc.cfg.DBPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reopened.Close()
+			restored, err := reopened.WorkerTranscriptActivity(ctx, dispatchCallerPath, "caller-thread")
+			if err != nil || restored["input"] != got || restored["human"].Label() != "" {
+				t.Fatalf("restored activity: %+v, %v", restored, err)
+			}
+		})
+	}
+}

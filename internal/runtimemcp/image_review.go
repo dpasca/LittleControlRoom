@@ -11,6 +11,9 @@ import (
 
 func (s *Server) tools() []mcpTool {
 	tools := runtimeTools(s.todoMode, s.supportsStructuredTools(), s.claudeApprovalSocket != "")
+	if s.engineerCompletionToolAvailable() {
+		tools = append(tools, engineerCompletionTool())
+	}
 	if s.briefToolAvailable() {
 		tools = append(tools, mcpTool{Name: projectbrief.ToolName, Description: projectbrief.ToolDescription, InputSchema: projectbrief.ToolSchema()})
 	}

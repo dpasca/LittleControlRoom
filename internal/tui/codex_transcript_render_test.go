@@ -25,21 +25,22 @@ func TestRoutineWorkerActivityFoldsOnlyTypedCallback(t *testing.T) {
 	activity := model.EngineerActivity{Sender: "Build worker", Status: model.EngineerActivityReadyForReview}
 	snapshot := codexapp.Snapshot{Provider: codexapp.ProviderCodex, Entries: []codexapp.TranscriptEntry{
 		{Kind: codexapp.TranscriptUser, ItemID: "result", Text: "Worker callback body", Activity: activity},
+		{Kind: codexapp.TranscriptUser, ItemID: "director", Text: "Director callback body", Activity: model.EngineerActivity{Sender: "Director", Status: model.EngineerActivityTurnEnded}},
 		{Kind: codexapp.TranscriptUser, ItemID: "human", Text: "LCR engineer message copied by the user"},
 		{Kind: codexapp.TranscriptUser, ItemID: "unknown", Text: "Free-form completion report", Activity: model.EngineerActivity{Sender: "Worker", Status: "unknown"}},
 		{Kind: codexapp.TranscriptError, ItemID: "error", Text: "Delivery failed", Activity: activity},
 	}}
 	compact := ansi.Strip((Model{}).renderCodexTranscriptEntries(snapshot, 120))
-	for _, want := range []string{"Build worker", "Ready for engineer review", "alt+l", "copied by the user", "Free-form completion report", "Delivery failed"} {
+	for _, want := range []string{"Build worker", "Ready for engineer review", "Director", "No owner attention needed", "alt+l", "copied by the user", "Free-form completion report", "Delivery failed"} {
 		if !strings.Contains(compact, want) {
 			t.Fatalf("compact view missing %q: %s", want, compact)
 		}
 	}
-	if strings.Contains(compact, "Worker callback body") {
+	if strings.Contains(compact, "Worker callback body") || strings.Contains(compact, "Director callback body") {
 		t.Fatalf("routine body leaked into compact view: %s", compact)
 	}
 	full := ansi.Strip((Model{codexDenseBlockMode: codexDenseBlockFull}).renderCodexTranscriptEntries(snapshot, 120))
-	if !strings.Contains(full, "Worker callback body") {
+	if !strings.Contains(full, "Worker callback body") || !strings.Contains(full, "Director callback body") {
 		t.Fatalf("expanded body missing: %s", full)
 	}
 }

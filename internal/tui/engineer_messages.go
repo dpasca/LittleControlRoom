@@ -47,10 +47,11 @@ type engineerMessagesLoadedMsg struct {
 }
 
 type engineerMessageClaimedMsg struct {
-	messageID string
-	message   control.EngineerMessage
-	claimed   bool
-	err       error
+	reportableDispatch bool
+	messageID          string
+	message            control.EngineerMessage
+	claimed            bool
+	err                error
 }
 
 type engineerMessageDeliveryRecordedMsg struct {
@@ -455,7 +456,14 @@ func (m Model) claimEngineerMessageCmd(messageID, targetSessionID string) tea.Cm
 		ctx, cancel := context.WithTimeout(parent, engineerMessageStoreTimeout)
 		defer cancel()
 		message, claimed, err := svc.Store().ClaimEngineerMessage(ctx, messageID, targetSessionID)
-		return engineerMessageClaimedMsg{messageID: messageID, message: message, claimed: claimed, err: err}
+		reportable := false
+		if err == nil && claimed && message.Provider == control.ProviderCodex && message.AgentTaskID == "" &&
+			control.IsExternalOperationID(message.OperationID) {
+			op, lookupErr := svc.Store().GetControlOperation(ctx, message.OperationID)
+			reportable = lookupErr == nil && op.Capability == control.CapabilityEngineerSendPrompt &&
+				op.ProjectPath != "" && op.SessionKey != ""
+		}
+		return engineerMessageClaimedMsg{messageID: messageID, message: message, claimed: claimed, err: err, reportableDispatch: reportable}
 	}
 }
 
@@ -507,10 +515,23 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 		resumeID:        message.TargetSessionID,
 		requireResumeID: strings.TrimSpace(message.TargetSessionID) != "",
 	}
-	if provider == codexapp.ProviderCodex && message.AgentTaskRevision > 0 && m.svc != nil && m.svc.Store() != nil {
+	if msg.reportableDispatch {
+		options.dispatchMessageID = message.ID
+		options.prompt += "\n\nJust before giving your final report, you may call lcr_runtime's " +
+			model.EngineerCompletionTool + " with message_id " + message.ID +
+			" and owner_attention set to none only if your final report needs no owner attention. Use required for owner questions, approvals, blockers, errors or urgent risks. Give your full final report as usual."
+	}
+	if provider == codexapp.ProviderCodex && m.svc != nil && m.svc.Store() != nil {
 		st := m.svc.Store()
-		options.recordActivity = func(ctx context.Context, threadID, itemID string) (model.EngineerActivity, error) {
-			return st.RecordWorkerTranscriptActivity(ctx, message, threadID, itemID)
+		switch {
+		case message.AgentTaskRevision > 0:
+			options.recordActivity = func(ctx context.Context, threadID, itemID string) (model.EngineerActivity, error) {
+				return st.RecordWorkerTranscriptActivity(ctx, message, threadID, itemID)
+			}
+		case message.CompletionSender != "":
+			options.recordActivity = func(ctx context.Context, threadID, itemID string) (model.EngineerActivity, error) {
+				return st.RecordCompletionTranscriptActivity(ctx, message, threadID, itemID)
+			}
 		}
 	}
 	updated, cmd := m.launchEmbeddedForProjectWithOptions(project, provider, options)
@@ -663,7 +684,7 @@ func (m Model) engineerMessageDeliveryCmd(message control.EngineerMessage, cmd t
 			recorded = message
 		}
 		receiptStatus := status
-		if state == control.EngineerMessageDelivered && recordErr == nil && message.AgentTaskRevision > 0 && svc != nil && svc.Store() != nil {
+		if state == control.EngineerMessageDelivered && recordErr == nil && (message.AgentTaskRevision > 0 || message.CompletionSender != "") && svc != nil && svc.Store() != nil {
 			ctx, cancel := context.WithTimeout(parent, engineerMessageStoreTimeout)
 			opened.routineActivity = svc.Store().HasWorkerTranscriptActivity(ctx, message.ID)
 			cancel()

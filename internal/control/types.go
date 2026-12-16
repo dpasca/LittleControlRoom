@@ -499,6 +499,8 @@ func (s EngineerMessageState) Terminal() bool {
 }
 
 type EngineerMessage struct {
+	CompletionSender string `json:"-"` // Host-owned presentation metadata for a routine completion callback.
+
 	AgentTaskRevision int64 `json:"agent_task_revision,omitempty"`
 	EngineerModelSelection
 	ID                       string               `json:"id"`

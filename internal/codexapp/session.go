@@ -100,9 +100,13 @@ type appServerSession struct {
 	exitCh    chan struct{}
 	exitOnce  sync.Once
 
-	mu                      sync.Mutex
-	threadID                string
-	activeTurnID            string
+	mu           sync.Mutex
+	threadID     string
+	activeTurnID string
+
+	engineerDispatchTurnID    string
+	engineerDispatchMessageID string
+
 	latestTurnID            string
 	latestTurnStartedAt     time.Time
 	latestTurnStateKnown    bool

@@ -66,12 +66,32 @@ func (s *Store) ensureEngineerMessagesWakeupColumns(ctx context.Context) error {
 		{"deliver_at", "INTEGER NOT NULL DEFAULT 0"},
 		{"expires_at", "INTEGER NOT NULL DEFAULT 0"},
 		{"unattended_json", "TEXT NOT NULL DEFAULT ''"},
+		{"completion_sender", "TEXT NOT NULL DEFAULT ''"},
 	} {
 		if columns[column.name] {
 			continue
 		}
 		if _, err := s.db.ExecContext(ctx, `ALTER TABLE engineer_messages ADD COLUMN `+column.name+` `+column.definition); err != nil {
 			return fmt.Errorf("add engineer_messages.%s column: %w", column.name, err)
+		}
+	}
+	return nil
+}
+
+func (s *Store) ensureEngineerDispatchCompletionColumns(ctx context.Context) error {
+	for _, column := range []struct{ name, definition string }{
+		{"request_message_id", "TEXT NOT NULL DEFAULT ''"},
+		{"routine_completion", "INTEGER NOT NULL DEFAULT 0"},
+	} {
+		var exists bool
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (
+			SELECT 1 FROM pragma_table_info('engineer_dispatches') WHERE name = ?)`, column.name).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			if _, err := s.db.ExecContext(ctx, `ALTER TABLE engineer_dispatches ADD COLUMN `+column.name+` `+column.definition); err != nil {
+				return fmt.Errorf("add engineer_dispatches.%s column: %w", column.name, err)
+			}
 		}
 	}
 	return nil

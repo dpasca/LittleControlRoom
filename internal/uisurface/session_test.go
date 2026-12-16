@@ -52,7 +52,7 @@ func TestBuildLiveEngineerSessionDetailUsesSemanticSnapshotState(t *testing.T) {
 }
 
 func TestLiveEngineerActivityKeepsFullInspectionText(t *testing.T) {
-	activity := model.EngineerActivity{Sender: "Verification worker", Status: model.EngineerActivityReadyForReview}
+	activity := model.EngineerActivity{Sender: "Reporting engineer", Status: model.EngineerActivityTurnEnded}
 	entries, truncated := liveEngineerTranscriptEntries([]codexapp.TranscriptEntry{
 		{Kind: codexapp.TranscriptUser, ItemID: "callback", Text: "Complete callback", Activity: activity},
 		{Kind: codexapp.TranscriptUser, ItemID: "human", Text: "Complete callback"},

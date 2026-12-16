@@ -192,9 +192,11 @@ type Submission struct {
 	RequireIdle          bool                                                                  `json:"-"`
 	BeforeStart          func() error                                                          `json:"-"`
 	RecordActivity       func(context.Context, string, string) (model.EngineerActivity, error) `json:"-"`
-	Text                 string
-	DisplayText          string // optional; if set, used for transcript display instead of Text
-	Attachments          []Attachment
+
+	EngineerDispatchMessageID string `json:"-"`
+	Text                      string
+	DisplayText               string // optional; if set, used for transcript display instead of Text
+	Attachments               []Attachment
 }
 
 // TranscriptDisplayText returns the display-friendly transcript text, using

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"lcroom/internal/control"
@@ -29,6 +30,8 @@ type EngineerDispatchLaunch struct {
 // EngineerTurnCompletion is a settled embedded turn. Summary is the worker's
 // bounded final message; Problem explains a turn that ended without one.
 type EngineerTurnCompletion struct {
+	ConfirmedRoutineMessageID string
+
 	ProjectPath     string
 	Provider        model.SessionSource
 	SessionID       string
@@ -100,12 +103,18 @@ func (s *Service) RouteEngineerTurnCompletion(ctx context.Context, completion En
 	if summary, err := s.store.GetProjectSummary(ctx, completion.ProjectPath, true); err == nil {
 		branch = strings.TrimSpace(summary.RepoBranch)
 	}
+	routineMessageID := ""
+	if len(dispatches) == 1 && completion.Provider == model.SessionSourceCodex && completion.OwnerBlock == nil &&
+		!completion.WaitingForInput && !completion.Interrupted && strings.TrimSpace(completion.Problem) == "" &&
+		strings.TrimSpace(completion.Summary) != "" && dispatches[0].CallerProvider == model.SessionSourceCodex {
+		routineMessageID = completion.ConfirmedRoutineMessageID
+	}
 	var replies []model.EngineerDispatch
 	var routeErr error
 	for _, dispatch := range dispatches {
 		sessionID := firstNonEmpty(completion.SessionID, dispatch.WorkerSessionID)
 		prompt := engineerDispatchReplyPrompt(dispatch, sessionID, branch, completion)
-		dispatch, claimed, err := s.store.MarkEngineerDispatchReplyReady(ctx, dispatch.ID, dispatch.ReplySeq, sessionID, prompt)
+		dispatch, claimed, err := s.store.MarkEngineerDispatchReplyReady(ctx, dispatch.ID, dispatch.ReplySeq, sessionID, prompt, routineMessageID)
 		if err != nil {
 			routeErr = errors.Join(routeErr, err)
 			continue
@@ -137,14 +146,19 @@ func (s *Service) QueueEngineerDispatchReply(ctx context.Context, id int64) (mod
 		}
 		return s.store.RecordEngineerDispatchReplyError(ctx, dispatch.ID, dispatch.ReplySeq, engineerDispatchCallerPending)
 	}
+	sender := ""
+	if dispatch.RoutineCompletion {
+		sender = strings.Join(strings.Fields(filepath.Base(dispatch.WorkerProjectPath)), " ")
+	}
 	created, err := s.store.CreateEngineerMessage(ctx, control.EngineerMessage{
-		OperationID:     fmt.Sprintf("engineer-dispatch-reply:%d:%d", dispatch.ID, dispatch.ReplySeq),
-		ProjectPath:     dispatch.CallerProjectPath,
-		Provider:        agentTaskResultCallbackProvider(dispatch.CallerProvider),
-		SessionMode:     control.SessionModeResumeOrNew,
-		TargetSessionID: dispatch.CallerSessionID,
-		Prompt:          dispatch.ReplyPrompt,
-		State:           control.EngineerMessageQueued,
+		CompletionSender: sender,
+		OperationID:      fmt.Sprintf("engineer-dispatch-reply:%d:%d", dispatch.ID, dispatch.ReplySeq),
+		ProjectPath:      dispatch.CallerProjectPath,
+		Provider:         agentTaskResultCallbackProvider(dispatch.CallerProvider),
+		SessionMode:      control.SessionModeResumeOrNew,
+		TargetSessionID:  dispatch.CallerSessionID,
+		Prompt:           dispatch.ReplyPrompt,
+		State:            control.EngineerMessageQueued,
 	})
 	if err != nil {
 		updated, recordErr := s.store.RecordEngineerDispatchReplyError(ctx, dispatch.ID, dispatch.ReplySeq, err.Error())

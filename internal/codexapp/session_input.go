@@ -350,6 +350,8 @@ func (s *appServerSession) startTurnWithInput(ctx context.Context, threadID stri
 		s.fastModeApplied = params.ServiceTier
 	}
 	s.clearBrowserHandoffLocked()
+	s.engineerDispatchTurnID = response.Turn.ID
+	s.engineerDispatchMessageID = input.EngineerDispatchMessageID
 	s.setBusyLocked(response.Turn.ID, false)
 	s.bindLatestUnassignedUserTurnLocked(response.Turn.ID)
 	s.status = "Codex is working..."
@@ -361,6 +363,11 @@ func (s *appServerSession) startTurnWithInput(ctx context.Context, threadID stri
 }
 
 func (s *appServerSession) steerTurn(ctx context.Context, threadID, expectedTurnID string, input Submission) (string, error) {
+	s.mu.Lock()
+	if expectedTurnID == s.engineerDispatchTurnID {
+		s.engineerDispatchMessageID = ""
+	}
+	s.mu.Unlock()
 	result, err := s.call(ctx, "turn/steer", turnSteerParams{
 		ThreadID:          threadID,
 		ExpectedTurnID:    expectedTurnID,

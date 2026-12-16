@@ -357,7 +357,8 @@ func (s *Server) handle(ctx context.Context, req rpcRequest) (rpcResponse, bool)
 
 func (s *Server) handleToolCall(ctx context.Context, raw json.RawMessage) (toolCallResult, error) {
 	result, err := s.handleToolCallBase(ctx, raw)
-	if err != nil || s.stateStore == nil {
+	_, completionConfirmation := result.StructuredContent.(model.EngineerCompletionConfirmation)
+	if err != nil || s.stateStore == nil || completionConfirmation {
 		return result, err
 	}
 	notices, noticeErr := s.stateStore.TakePendingAgentTaskNotices(ctx, s.projectPath, model.SessionSource(s.provider), s.sessionKey)
@@ -384,6 +385,8 @@ func (s *Server) handleToolCallBase(ctx context.Context, raw json.RawMessage) (t
 		args = json.RawMessage(`{}`)
 	}
 	switch name {
+	case model.EngineerCompletionTool:
+		return s.confirmEngineerCompletion(args)
 	case projectbrief.ToolName:
 		if !s.briefToolAvailable() {
 			return s.jsonToolResult(map[string]any{"success": false, "error": "project briefs require a managed project session"}, true)

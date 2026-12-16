@@ -679,6 +679,9 @@ func (s *Store) initSchema(ctx context.Context) error {
 	if err := s.ensureSessionClassificationIdentityColumns(ctx); err != nil {
 		return err
 	}
+	if err := s.ensureEngineerDispatchCompletionColumns(ctx); err != nil {
+		return err
+	}
 	if err := s.ensureProjectReadPerformanceIndexes(ctx); err != nil {
 		return err
 	}

@@ -1114,6 +1114,7 @@ type embeddedLaunchOptions struct {
 	requireNoLiveSession     bool
 	keepExistingProvider     bool
 	submissionCheck          func() error
+	dispatchMessageID        string
 	recordActivity           func(context.Context, string, string) (model.EngineerActivity, error)
 	modelSelection           control.EngineerModelSelection
 	forceNew                 bool
@@ -1145,7 +1146,7 @@ func (m Model) embeddedLaunchRequest(p model.ProjectSummary, provider codexapp.P
 		SubmissionCheck:            options.submissionCheck,
 		ForceNew:                   options.forceNew,
 		Prompt:                     options.prompt,
-		InitialInput:               codexapp.Submission{RecordActivity: options.recordActivity},
+		InitialInput:               codexapp.Submission{EngineerDispatchMessageID: options.dispatchMessageID, RecordActivity: options.recordActivity},
 		ContinueInterruptedTurn:    options.continueInterruptedTurn,
 		InterruptedTurnID:          options.interruptedTurnID,
 		InterruptedTurnStartedAt:   options.interruptedTurnStartedAt,

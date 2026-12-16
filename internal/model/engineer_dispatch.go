@@ -34,6 +34,8 @@ type EngineerDispatch struct {
 	CallerSessionID   string
 	ReplyState        EngineerDispatchReplyState
 	ReplySeq          int64
+	RequestMessageID  string
+	RoutineCompletion bool
 	ReplyPrompt       string
 	ReplyMessageID    string
 	ReplyError        string

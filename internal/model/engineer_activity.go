@@ -7,10 +7,26 @@ type EngineerActivity struct {
 	Status string
 }
 
-const EngineerActivityReadyForReview = "Ready for engineer review"
+const (
+	EngineerActivityReadyForReview = "Ready for engineer review"
+	EngineerActivityTurnEnded      = "Turn ended · No owner attention needed"
+
+	EngineerCompletionTool    = "confirm_engineer_completion"
+	EngineerAttentionNone     = "none"
+	EngineerAttentionRequired = "required"
+)
+
+type EngineerCompletionConfirmation struct {
+	MessageID      string `json:"message_id"`
+	OwnerAttention string `json:"owner_attention"`
+}
+
+func (c EngineerCompletionConfirmation) Valid() bool {
+	return c.MessageID != "" && (c.OwnerAttention == EngineerAttentionNone || c.OwnerAttention == EngineerAttentionRequired)
+}
 
 func (a EngineerActivity) Label() string {
-	if a.Status != EngineerActivityReadyForReview || a.Sender == "" {
+	if a.Sender == "" || (a.Status != EngineerActivityReadyForReview && a.Status != EngineerActivityTurnEnded) {
 		return ""
 	}
 	return a.Sender + " · " + a.Status
