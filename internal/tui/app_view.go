@@ -183,6 +183,9 @@ func (m Model) view() string {
 		if m.codexDetailPicker != nil {
 			return m.renderCodexDetailPickerOverlay(body, width, height)
 		}
+		if m.relatedChatPickerVisible() {
+			return m.renderRelatedChatPickerOverlay(body, width, height)
+		}
 		if m.embeddedSidebarDetail != nil {
 			return m.renderEmbeddedSidebarDetailOverlay(body, width, height)
 		}

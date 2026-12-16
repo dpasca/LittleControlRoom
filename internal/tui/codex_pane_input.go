@@ -93,6 +93,10 @@ func (m Model) updateCodexMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.updateCodexDetailPickerMode(msg)
 	}
 
+	if m.relatedChatPickerVisible() {
+		return m.updateRelatedChatPicker(msg)
+	}
+
 	if m.codexInputSelectionActive() {
 		return m.updateCodexInputSelectionMode(msg)
 	}
@@ -105,6 +109,9 @@ func (m Model) updateCodexMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	if msg.String() == "esc" && !m.codexToolInputComposerActive(snapshot) {
 		return m.hideCodexSession()
+	}
+	if msg.String() == relatedChatsKey {
+		return m.openRelatedChatPicker()
 	}
 	if msg.String() == "alt+s" {
 		if m.codexPanelFocus == embeddedCodexFocusSidebar {

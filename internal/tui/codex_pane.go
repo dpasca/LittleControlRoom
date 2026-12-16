@@ -2594,6 +2594,7 @@ func (m Model) hideCodexSession() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.codexDetailPicker = nil
+	m.relatedChatPicker = nil
 	projectPath := strings.TrimSpace(m.codexVisibleProject)
 	label := "Embedded session"
 	refreshCmd := tea.Cmd(nil)

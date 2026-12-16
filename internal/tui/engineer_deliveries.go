@@ -55,13 +55,12 @@ func (m Model) displayableEngineerDeliveries(items []store.EngineerDeliveryStatu
 
 func (m Model) engineerDeliveryKnownPublic(item store.EngineerDeliveryStatus) bool {
 	// An unresolved name or unloaded path cannot be checked for privacy.
-	for _, path := range []string{item.Origin, item.Destination} {
-		project, err := m.resolveControlProjectRef(path, "")
-		if err != nil || project.CategoryPrivate || m.demoRecordingProjectPrivate(path) {
-			return false
-		}
-	}
-	return true
+	return m.projectPathKnownPublic(item.Origin) && m.projectPathKnownPublic(item.Destination)
+}
+
+func (m Model) projectPathKnownPublic(path string) bool {
+	project, err := m.resolveControlProjectRef(path, "")
+	return err == nil && !project.CategoryPrivate && !m.demoRecordingProjectPrivate(path)
 }
 
 func (m Model) updateEngineerDeliveries(key tea.KeyMsg) (tea.Model, tea.Cmd) {

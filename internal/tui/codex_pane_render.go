@@ -372,6 +372,9 @@ func (m Model) renderCodexBanner(snapshot codexapp.Snapshot, width int) string {
 	if codexArtifactPickerAllowed(snapshot) && m.hasCachedCodexOpenTargets(snapshot) {
 		actions = append(actions, footerNavAction("Alt+O", "links"))
 	}
+	if m.hasRelatedChats() {
+		actions = append(actions, footerNavAction(relatedChatsKey, "chats"))
+	}
 	actions = append(actions, footerLowAction("Alt+L", "detail"))
 	if m.embeddedCodexSidebarAvailable() {
 		label := "sidebar"

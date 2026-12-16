@@ -344,6 +344,8 @@ type Model struct {
 	questionNotify                *questionNotification
 	codexInputCopyDialog          *inputcomposer.CopyDialogState
 	codexDetailPicker             *codexDetailPickerState
+	relatedChats                  relatedChatsState
+	relatedChatPicker             *relatedChatPickerState
 	codexInputSelection           *codexInputSelectionState
 	codexComposerSelection        textSelection
 	engineerModelCatalogRefresh   map[codexapp.Provider]time.Time
@@ -2815,6 +2817,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.applyManagedBrowsersListedMsg(msg)
 	case managedBrowserClosedMsg:
 		return m.applyManagedBrowserClosedMsg(msg)
+	case relatedChatsLoadedMsg:
+		return m.applyRelatedChatsLoaded(msg)
 	case embeddedSidebarDiffPreviewMsg:
 		return m.applyEmbeddedSidebarDiffPreviewMsg(msg)
 	case cpuSnapshotMsg:
@@ -3599,6 +3603,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			engineerMessagesCmd = batchCmds(m.requestEngineerMessagesPollCmd(), m.requestControlContinuationsCmd())
 		}
 		sidebarDiffCmd := m.requestVisibleBusyEmbeddedSidebarDiffRefreshCmd()
+		relatedChatsCmd := m.requestRelatedChatsCmd(false)
 		browserStateCmd := m.maybeRefreshVisibleManagedBrowserStateCmd()
 		m.terminalHealthCheckTicks++
 		terminalHealthCmd := tea.Cmd(nil)
@@ -3606,7 +3611,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.terminalHealthCheckTicks = 0
 			terminalHealthCmd = m.requestTerminalHealthCheckCmd()
 		}
-		return m, batchCmds(spinnerTickCmd(), refreshCmd, processScanCmd, cpuSnapshotCmd, engineerMessagesCmd, sidebarDiffCmd, browserStateCmd, terminalHealthCmd)
+		return m, batchCmds(spinnerTickCmd(), refreshCmd, processScanCmd, cpuSnapshotCmd, engineerMessagesCmd, sidebarDiffCmd, relatedChatsCmd, browserStateCmd, terminalHealthCmd)
 	case codexUpdateMsg:
 		return m.applyCodexUpdateMsg(msg)
 	case codexUpdateAckMsg:
