@@ -16,12 +16,14 @@ const (
 // another through Little Control Room. It comes from recorded return
 // addresses, never from names mentioned in a transcript.
 type RelatedChat struct {
-	ProjectPath    string
-	Provider       SessionSource
-	SessionID      string
-	Role           RelatedChatRole
-	AgentTaskID    string
-	AgentTaskTitle string
-	TodoText       string
-	LastContactAt  time.Time
+	ProjectPath string
+	Provider    SessionSource
+	SessionID   string
+	// EarlierSessionIDs are conversations this one replaced through /handoff.
+	EarlierSessionIDs []string
+	Role              RelatedChatRole
+	AgentTaskID       string
+	AgentTaskTitle    string
+	TodoText          string
+	LastContactAt     time.Time
 }

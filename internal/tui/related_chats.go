@@ -7,11 +7,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"lcroom/internal/codexapp"
 	"lcroom/internal/model"
+	"lcroom/internal/service"
 	"lcroom/internal/store"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -46,6 +48,10 @@ type relatedChatsState struct {
 type relatedChatPickerState struct {
 	session  store.EngineerSessionRef
 	selected int
+	// report is the worker report that was on screen when the picker opened.
+	// Until the operator moves, its chat is the only one preselected: opening
+	// another one because the reported chat is gone would be a wrong jump.
+	report *service.EngineerReportSource
 }
 
 type relatedChatsLoadedMsg struct {
@@ -133,8 +139,8 @@ func (m Model) applyRelatedChatsLoaded(msg relatedChatsLoadedMsg) (tea.Model, te
 		m.relatedChats.missing = msg.missing
 	}
 	if picker := m.relatedChatPicker; picker != nil {
-		next := relatedChatPickerState{session: picker.session}
-		if hadSelection {
+		next := relatedChatPickerState{session: picker.session, report: picker.report}
+		if picker.report == nil && hadSelection {
 			for i, chat := range m.displayableRelatedChats() {
 				if chat.ProjectPath == selected.ProjectPath && chat.Provider == selected.Provider && chat.SessionID == selected.SessionID {
 					next.selected = i
@@ -188,10 +194,68 @@ func (m Model) relatedChatPickerVisible() bool {
 
 func (m Model) selectedRelatedChat() (model.RelatedChat, bool) {
 	chats := m.displayableRelatedChats()
-	if m.relatedChatPicker == nil || len(chats) == 0 || m.relatedChats.session != m.relatedChatPicker.session {
+	index := m.relatedChatPickerIndex(chats)
+	if index < 0 || m.relatedChats.session != m.relatedChatPicker.session {
 		return model.RelatedChat{}, false
 	}
-	return chats[clampInt(m.relatedChatPicker.selected, 0, len(chats)-1)], true
+	return chats[index], true
+}
+
+// relatedChatPickerIndex is -1 when nothing can be opened with Enter.
+func (m Model) relatedChatPickerIndex(chats []model.RelatedChat) int {
+	if m.relatedChatPicker == nil || len(chats) == 0 {
+		return -1
+	}
+	if report := m.relatedChatPicker.report; report != nil {
+		return slices.IndexFunc(chats, func(chat model.RelatedChat) bool { return relatedChatSentReport(chat, *report) })
+	}
+	return clampInt(m.relatedChatPicker.selected, 0, len(chats)-1)
+}
+
+func relatedChatSentReport(chat model.RelatedChat, report service.EngineerReportSource) bool {
+	if report.AgentTaskID != "" {
+		return chat.AgentTaskID == report.AgentTaskID
+	}
+	if chat.ProjectPath != normalizeProjectPath(report.ProjectPath) {
+		return false
+	}
+	if report.SessionID == "" {
+		return chat.Provider == report.Provider
+	}
+	return (chat.SessionID == report.SessionID && chat.Provider == report.Provider) || slices.Contains(chat.EarlierSessionIDs, report.SessionID)
+}
+
+// visibleEngineerReport returns the lowest worker report on screen.
+func (m Model) visibleEngineerReport() *service.EngineerReportSource {
+	if m.codexTranscriptCache.projectPath != strings.TrimSpace(m.codexVisibleProject) {
+		return nil
+	}
+	top := max(0, m.codexViewport.YOffset)
+	bottom := top + max(1, m.codexViewport.Height)
+	for _, report := range slices.Backward(m.codexTranscriptCache.reports) {
+		if report.StartLine < bottom && report.EndLine > top {
+			source := report.Source
+			return &source
+		}
+	}
+	return nil
+}
+
+// The marker keeps the hint findable after wrapping, whatever the report says.
+const engineerReportHintMarker = "\u2063" + relatedChatsKey
+
+// markEngineerReportHint adds the alt+j hint to the line naming the worker.
+func markEngineerReportHint(text string) (string, bool) {
+	_, line, ok := service.ParseEngineerReport(text)
+	if !ok {
+		return text, false
+	}
+	return strings.Replace(text, line, line+" "+engineerReportHintMarker, 1), true
+}
+
+func styleEngineerReportHint(rendered string) string {
+	hint := lipgloss.NewStyle().Foreground(lipgloss.Color("111")).Background(codexComposerShellColor).Render(relatedChatsKey)
+	return strings.Replace(rendered, engineerReportHintMarker, hint, 1)
 }
 
 func (m Model) openRelatedChatPicker() (tea.Model, tea.Cmd) {
@@ -201,7 +265,7 @@ func (m Model) openRelatedChatPicker() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	cmd := m.requestRelatedChatsCmd(true)
-	m.relatedChatPicker = &relatedChatPickerState{session: session}
+	m.relatedChatPicker = &relatedChatPickerState{session: session, report: m.visibleEngineerReport()}
 	m.status = "Choose a related chat"
 	return m, cmd
 }
@@ -209,7 +273,9 @@ func (m Model) openRelatedChatPicker() (tea.Model, tea.Cmd) {
 func (m Model) updateRelatedChatPicker(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	chats := m.displayableRelatedChats()
 	picker := *m.relatedChatPicker
-	picker.selected = clampInt(picker.selected, 0, max(0, len(chats)-1))
+	index := m.relatedChatPickerIndex(chats)
+	picker.selected = max(0, index)
+	moved := true
 	switch msg.String() {
 	case "esc", "ctrl+c":
 		m.relatedChatPicker = nil
@@ -218,7 +284,8 @@ func (m Model) updateRelatedChatPicker(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "up", "k", "shift+tab":
 		picker.selected = wrapIndex(picker.selected-1, len(chats))
 	case "down", "j", "tab":
-		picker.selected = wrapIndex(picker.selected+1, len(chats))
+		// With nothing preselected, the first press lands on the first row.
+		picker.selected = wrapIndex(index+1, len(chats))
 	case "pgup":
 		picker.selected = max(0, picker.selected-5)
 	case "pgdown":
@@ -234,6 +301,11 @@ func (m Model) updateRelatedChatPicker(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.relatedChatPicker = nil
 		return m.resumeEmbeddedSession(chat.ProjectPath, codexProviderFromSessionSource(chat.Provider), chat.SessionID)
+	default:
+		moved = false
+	}
+	if moved && len(chats) > 0 {
+		picker.report = nil
 	}
 	m.relatedChatPicker = &picker
 	return m, nil
@@ -273,10 +345,13 @@ func (m Model) relatedChatStatus(chat model.RelatedChat) (string, lipgloss.Style
 }
 
 func (m Model) relatedChatLabel(chat model.RelatedChat) string {
+	project := m.pickerProjectSummary(chat.ProjectPath)
+	if renamed := strings.TrimSpace(project.DisplayName); renamed != "" {
+		return renamed
+	}
 	if title := singleLineStatusText(chat.AgentTaskTitle); title != "" {
 		return "task: " + title
 	}
-	project := m.pickerProjectSummary(chat.ProjectPath)
 	name := projectNameForPicker(project, chat.ProjectPath)
 	todo := singleLineStatusText(chat.TodoText)
 	if todo == "" {
@@ -320,7 +395,7 @@ func (m Model) renderRelatedChatPickerContent(width, bodyH int) string {
 		return strings.Join(append(lines, "", closeAction), "\n")
 	}
 
-	selected := clampInt(m.relatedChatPicker.selected, 0, len(chats)-1)
+	selected := m.relatedChatPickerIndex(chats)
 	visible := clampInt(bodyH-18, 3, relatedChatPickerMaxRows)
 	start := max(0, selected-visible+1)
 	end := min(len(chats), start+visible)
@@ -331,8 +406,15 @@ func (m Model) renderRelatedChatPickerContent(width, bodyH int) string {
 		lines = append(lines, detailMutedStyle.Render(fmt.Sprintf("  %d-%d of %d", start+1, end, len(chats))))
 	}
 	lines = append(lines, m.relatedChatsMissingLines(width)...)
-	lines = append(lines, "", detailSectionStyle.Render("About"))
-	lines = append(lines, m.relatedChatAboutLines(chats[selected], width)...)
+	if selected >= 0 {
+		lines = append(lines, "", detailSectionStyle.Render("About"))
+		lines = append(lines, m.relatedChatAboutLines(chats[selected], width)...)
+	} else if m.relatedChats.loading {
+		lines = append(lines, "", detailMutedStyle.Render("Looking for the chat in the report on screen..."))
+	} else {
+		lines = append(lines, "")
+		lines = append(lines, renderWrappedDialogTextLines(detailWarningStyle, width, "The chat in the report on screen cannot be opened from here. Choose another with ↑↓.")...)
+	}
 	lines = append(lines, "", strings.Join([]string{
 		renderDialogAction("Enter/"+relatedChatsKey, "open", commitActionKeyStyle, commitActionTextStyle),
 		renderDialogAction("↑↓", "move", navigateActionKeyStyle, navigateActionTextStyle),

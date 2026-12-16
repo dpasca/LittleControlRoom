@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -47,6 +48,9 @@ func (s *Store) ListRelatedChats(ctx context.Context, ref EngineerSessionRef) ([
 			if self[peer] || peer.Provider == model.SessionSourceUnknown {
 				continue
 			}
+			if chat.SessionID != peer.SessionID {
+				chat.EarlierSessionIDs = []string{chat.SessionID}
+			}
 			chat.ProjectPath, chat.Provider, chat.SessionID = peer.ProjectPath, peer.Provider, peer.SessionID
 			if known, ok := byPeer[peer]; ok {
 				// Keep the latest exchange, and any label only an older one had.
@@ -56,6 +60,11 @@ func (s *Store) ListRelatedChats(ctx context.Context, ref EngineerSessionRef) ([
 				chat.TodoText = firstNonEmptyString(chat.TodoText, known.TodoText)
 				chat.AgentTaskTitle = firstNonEmptyString(chat.AgentTaskTitle, known.AgentTaskTitle)
 				chat.AgentTaskID = firstNonEmptyString(chat.AgentTaskID, known.AgentTaskID)
+				for _, id := range known.EarlierSessionIDs {
+					if !slices.Contains(chat.EarlierSessionIDs, id) {
+						chat.EarlierSessionIDs = append(chat.EarlierSessionIDs, id)
+					}
+				}
 			}
 			byPeer[peer] = chat
 		}

@@ -90,6 +90,10 @@ func TestListRelatedChatsFollowsHandoffs(t *testing.T) {
 	if got := fmt.Sprint(relatedChatIDs(t, st, EngineerSessionRef{"/repos/pa", model.SessionSourceCodex, "organizer-2"})); got != "[worker:director-2]" {
 		t.Fatalf("successor chats = %s", got)
 	}
+	chats, err := st.ListRelatedChats(ctx, EngineerSessionRef{"/repos/pa", model.SessionSourceCodex, "organizer-2"})
+	if err != nil || fmt.Sprint(chats[0].EarlierSessionIDs) != "[director]" {
+		t.Fatalf("replaced session is not traceable: %+v err=%v", chats, err)
+	}
 	if got := fmt.Sprint(relatedChatIDs(t, st, EngineerSessionRef{"/repos/game", model.SessionSourceCodex, "director-2"})); got != "[caller:organizer-2]" {
 		t.Fatalf("director successor chats = %s", got)
 	}

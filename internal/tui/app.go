@@ -431,6 +431,7 @@ type codexTranscriptRenderCache struct {
 	rendered       string
 	links          []codexTranscriptLinkSpan
 	turnAnchors    []codexTranscriptTurnAnchor
+	reports        []codexTranscriptReportSpan
 }
 
 type codexViewportContentState struct {

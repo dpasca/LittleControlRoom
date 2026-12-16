@@ -10,6 +10,7 @@ import (
 
 	"lcroom/internal/codexapp"
 	"lcroom/internal/model"
+	"lcroom/internal/service"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -221,5 +222,105 @@ func TestRelatedChatsHidePrivateProjectsInPrivacyMode(t *testing.T) {
 	}
 	if view := ansi.Strip(m.View()); strings.Contains(view, "store page") {
 		t.Fatalf("picker shows a private project:\n%s", view)
+	}
+}
+
+func engineerReportText(path, provider, sessionID string) string {
+	return service.EngineerMessagePreamble + "lcrmsg_1 (a host-restart retry may repeat this same message id).\n\n" +
+		"An engineer you dispatched through Little Control Room finished the turn you requested.\n" +
+		"Turn state: ended.\n" +
+		"Worktree: " + path + " (branch todo/x)\n" +
+		"Worker: " + provider + " session " + sessionID + "\n\n" +
+		"Worker's final message:\nAll five keys are available. Press alt+j to continue.\n"
+}
+
+func showTranscript(m Model, projectPath string, entries ...codexapp.TranscriptEntry) Model {
+	snapshot := m.codexSnapshots[projectPath]
+	snapshot.Entries = entries
+	m.codexSnapshots[projectPath] = snapshot
+	m.codexTranscriptRev[projectPath]++
+	m.syncCodexViewport(true)
+	return m
+}
+
+func TestRelatedChatHintSitsOnReportLineAndSelectsItsChat(t *testing.T) {
+	m, fixture := newRelatedChatsModel(t)
+	m = loadRelatedChats(t, m, m.requestRelatedChatsCmd(false))
+	// Each report must select its own chat, so one of them is not simply the
+	// first row of the list.
+	for _, worker := range []struct{ path, label, session string }{
+		{fixture.director, "Claude Code", "director-thread"},
+		{fixture.engineer, "Codex", "engineer-thread"},
+	} {
+		shown := showTranscript(m, fixture.organizer,
+			codexapp.TranscriptEntry{Kind: codexapp.TranscriptUser, Text: engineerReportText(worker.path, worker.label, worker.session)},
+			codexapp.TranscriptEntry{Kind: codexapp.TranscriptAgent, Text: "Ask the store director's chat."})
+		view := ansi.Strip(shown.codexTranscriptCache.rendered)
+		if !strings.Contains(view, "Worker: "+worker.label+" session "+worker.session+" alt+j") || strings.Contains(view, "⁣") {
+			t.Fatalf("report line has no hint:\n%s", view)
+		}
+		if strings.Contains(view, "store director's chat. alt+j") || strings.Count(view, "alt+j") != 2 {
+			t.Fatalf("hint leaked into prose:\n%s", view)
+		}
+		shown, _ = pressKey(t, shown, altJ)
+		if chat, ok := shown.selectedRelatedChat(); !ok || chat.SessionID != worker.session {
+			t.Fatalf("preselected %+v, %t; want %s", chat, ok, worker.session)
+		}
+	}
+}
+
+func TestRelatedChatHintOnFoldedReport(t *testing.T) {
+	m, fixture := newRelatedChatsModel(t)
+	m = loadRelatedChats(t, m, m.requestRelatedChatsCmd(false))
+	entry := codexapp.TranscriptEntry{Kind: codexapp.TranscriptUser, Text: engineerReportText(fixture.engineer, "Codex", "engineer-thread"),
+		Activity: model.EngineerActivity{Sender: "tool", Status: model.EngineerActivityTurnEnded}}
+	m = showTranscript(m, fixture.organizer, entry)
+	if view := ansi.Strip(m.codexTranscriptCache.rendered); !strings.Contains(view, "tool · Turn ended") || !strings.Contains(view, "alt+j") {
+		t.Fatalf("folded report has no hint:\n%s", view)
+	}
+	entry.Activity.Sender = "okmain--final-freeway-store"
+	narrow := ansi.Strip((Model{}).renderCodexTranscriptEntries(codexapp.Snapshot{Provider: codexapp.ProviderCodex, Entries: []codexapp.TranscriptEntry{entry}}, 84))
+	if !strings.Contains(narrow, "okmain--final-free") || !strings.Contains(narrow, "alt+j") {
+		t.Fatalf("narrow folded report lost its sender or hint: %q", narrow)
+	}
+	m, _ = pressKey(t, m, altJ)
+	if chat, ok := m.selectedRelatedChat(); !ok || chat.SessionID != "engineer-thread" {
+		t.Fatalf("preselected %+v, %t", chat, ok)
+	}
+}
+
+func TestRelatedChatPickerDoesNotSubstituteMissingReportChat(t *testing.T) {
+	m, fixture := newRelatedChatsModel(t)
+	m = showTranscript(m, fixture.organizer, codexapp.TranscriptEntry{Kind: codexapp.TranscriptUser, Text: engineerReportText("/repos/removed", "Codex", "gone-thread")})
+	m, cmd := pressKey(t, m, altJ)
+	m = loadRelatedChats(t, m, cmd)
+	if view := ansi.Strip(m.View()); !strings.Contains(view, "cannot be opened from here") {
+		t.Fatalf("picker does not explain the missing chat:\n%s", view)
+	}
+	m, _ = pressKey(t, m, altJ)
+	if m.relatedChatPicker == nil || m.codexVisibleProject != fixture.organizer {
+		t.Fatal("a double press jumped to a chat the report does not name")
+	}
+	m, _ = pressKey(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	if chat, ok := m.selectedRelatedChat(); !ok || chat.SessionID != m.relatedChats.chats[0].SessionID {
+		t.Fatalf("down selected %+v, %t", chat, ok)
+	}
+}
+
+func TestRelatedChatReportFollowsHandoffAndTasks(t *testing.T) {
+	chat := model.RelatedChat{ProjectPath: "/repos/game", Provider: model.SessionSourceCodex, SessionID: "new", EarlierSessionIDs: []string{"old"}}
+	for _, test := range []struct {
+		report service.EngineerReportSource
+		want   bool
+	}{
+		{service.EngineerReportSource{ProjectPath: "/repos/game", Provider: model.SessionSourceCodex, SessionID: "new"}, true},
+		{service.EngineerReportSource{ProjectPath: "/repos/game", Provider: model.SessionSourceClaudeCode, SessionID: "old"}, true},
+		{service.EngineerReportSource{ProjectPath: "/repos/game", Provider: model.SessionSourceCodex, SessionID: "other"}, false},
+		{service.EngineerReportSource{ProjectPath: "/repos/other", Provider: model.SessionSourceCodex, SessionID: "new"}, false},
+		{service.EngineerReportSource{AgentTaskID: "agt_1"}, false},
+	} {
+		if got := relatedChatSentReport(chat, test.report); got != test.want {
+			t.Errorf("%+v = %t, want %t", test.report, got, test.want)
+		}
 	}
 }
