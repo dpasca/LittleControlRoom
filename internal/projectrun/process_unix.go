@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"sort"
 	"strconv"
@@ -33,7 +34,14 @@ func terminateManagedCommand(cmd *exec.Cmd) error {
 	}
 	// The process group can exit after Manager snapshots it as running but
 	// before shutdown sends SIGTERM. That race is already a successful stop.
-	if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
+	err := syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+	if errors.Is(err, syscall.EPERM) {
+		// Darwin reports EPERM for a group whose members have all exited while
+		// the leader is still unreaped. The leader itself accepts the signal then,
+		// and still refuses it when permission is genuinely denied.
+		err = cmd.Process.Signal(syscall.SIGTERM)
+	}
+	if err != nil && !errors.Is(err, syscall.ESRCH) && !errors.Is(err, os.ErrProcessDone) {
 		return err
 	}
 	return nil

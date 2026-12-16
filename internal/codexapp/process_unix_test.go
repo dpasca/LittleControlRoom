@@ -62,6 +62,24 @@ func TestTerminateAppServerCommandKillsProcessGroup(t *testing.T) {
 	childPID = 0
 }
 
+func TestTerminateAppServerCommandAcceptsExitedUnreapedProcessGroup(t *testing.T) {
+	cmd := exec.Command("sh", "-c", "sleep 30")
+	configureAppServerCommand(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	t.Cleanup(func() { _ = cmd.Wait() })
+
+	// A graceful quit interrupts a Claude turn by killing its group, then closes
+	// the session. The second kill can land before the leader is reaped.
+	for attempt := 1; attempt <= 2; attempt++ {
+		if err := terminateAppServerCommand(cmd); err != nil {
+			t.Fatalf("terminateAppServerCommand() attempt %d error = %v", attempt, err)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
 func waitForChildPID(t *testing.T, path string) int {
 	t.Helper()
 

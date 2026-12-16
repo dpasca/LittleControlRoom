@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -221,6 +222,80 @@ func TestLoadSuspendedTurnChoicesAcknowledgesPreCaptureCompletedExactSessionForF
 	remaining, err := codexapp.ReadRestartIntents(dataDir)
 	if err != nil || len(remaining) != 0 {
 		t.Fatalf("completed restart journal = %#v, err=%v", remaining, err)
+	}
+}
+
+func TestGracefulQuitKeepsQuietInterruptedTurnForRestart(t *testing.T) {
+	const threadID = "019b0000-0000-7000-8000-000000000002"
+	const projectPath = "/tmp/quiet-worker"
+	startedAt := time.Date(2026, 12, 15, 23, 20, 33, 0, time.UTC)
+	lastActivity := time.Date(2026, 12, 15, 23, 46, 28, 0, time.UTC)
+	capturedAt := time.Date(2026, 12, 15, 23, 48, 3, 10_000_000, time.UTC)
+
+	for _, provider := range []codexapp.Provider{codexapp.ProviderCodex, codexapp.ProviderClaudeCode} {
+		t.Run(string(provider), func(t *testing.T) {
+			ctx := context.Background()
+			dataDir, codexHome := t.TempDir(), t.TempDir()
+			st, err := store.Open(filepath.Join(dataDir, "test.sqlite"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = st.Close() })
+			if err := st.UpsertProjectState(ctx, model.ProjectState{
+				Path: projectPath, Name: "quiet worker", Status: model.StatusActive, InScope: true, PresentOnDisk: true, UpdatedAt: startedAt,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			cfg := config.Default()
+			cfg.DataDir, cfg.CodexHome, cfg.DBPath = dataDir, codexHome, filepath.Join(dataDir, "test.sqlite")
+			m := Model{
+				ctx: ctx, svc: service.New(cfg, st, events.NewBus(), nil),
+				appDataDirPath: dataDir, codexHomePath: codexHome, gracefulQuitInFlight: true,
+			}
+
+			if provider == codexapp.ProviderCodex {
+				dir := filepath.Join(codexHome, "sessions", "2026", "12", "16")
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				rollout := `{"type":"session_meta","payload":{"id":"` + threadID + `","cwd":"` + projectPath + `"}}
+{"timestamp":"2026-12-15T23:20:33.077Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}
+{"timestamp":"2026-12-15T23:48:03.075Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"turn-1","reason":"interrupted"}}
+`
+				if err := os.WriteFile(filepath.Join(dir, "rollout-"+threadID+".jsonl"), []byte(rollout), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			intent := codexapp.RestartIntent{
+				Provider: provider, ProjectPath: projectPath, SessionID: threadID,
+				ActiveTurnID: "turn-1", TurnStartedAt: startedAt, CapturedAt: capturedAt,
+			}
+			if err := codexapp.WriteRestartIntents(dataDir, []codexapp.RestartIntent{intent}); err != nil {
+				t.Fatal(err)
+			}
+			// The quit closes the session, and the TUI records its last live
+			// snapshot, whose activity predates the captured quit.
+			cmd := m.recordEmbeddedSessionSettledCmd(projectPath, codexapp.Snapshot{
+				Provider: provider, ProjectPath: projectPath, ThreadID: threadID, Started: true, Busy: true,
+				ActiveTurnID: "turn-1", BusySince: startedAt, LastBusyActivityAt: lastActivity, LastActivityAt: capturedAt,
+			})
+			if cmd == nil {
+				t.Fatal("closing a live session recorded nothing")
+			}
+			if msg, ok := cmd().(projectStatusRefreshedMsg); !ok || msg.err != nil {
+				t.Fatalf("record closed session = %#v", msg)
+			}
+			evidence, found, err := st.FindProjectSessionEvidence(ctx, projectPath, modelSessionSourceFromCodexProvider(provider), threadID)
+			if err != nil || !found || evidence.LatestTurnCompleted {
+				t.Fatalf("quit recorded the interrupted turn as completed: found=%v evidence=%#v err=%v", found, evidence, err)
+			}
+
+			msg := m.loadSuspendedTurnResumeChoicesCmd()().(suspendedTurnResumeChoicesMsg)
+			if msg.err != nil || len(msg.choices) != 1 || msg.choices[0].SessionID != threadID {
+				t.Fatalf("restart choices = %#v, err=%v; want the interrupted turn", msg.choices, msg.err)
+			}
+		})
 	}
 }
 
