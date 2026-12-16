@@ -291,6 +291,32 @@ func AcknowledgeRestartIntents(dataDir string, keys []string) error {
 	return writeRestartIntentsUnlocked(dataDir, remaining)
 }
 
+// CodexRestartIntentSettled reports whether the Codex rollout proves that the
+// captured turn ended before LCR captured it. LCR's own shutdown interrupt also
+// writes a terminal record, but always after the capture, so it never settles
+// the intent. A missing or inconclusive rollout leaves the intent pending.
+func CodexRestartIntentSettled(codexHome string, intent RestartIntent) (bool, error) {
+	intent = intent.normalized()
+	state, err := loadCodexRolloutResumeState(LaunchRequest{
+		Provider:  ProviderCodex,
+		ResumeID:  intent.SessionID,
+		CodexHome: codexHome,
+	})
+	if err != nil {
+		return false, err
+	}
+	if !state.TurnStateKnown || !state.TurnSettled || state.TurnSettledAt.IsZero() || intent.CapturedAt.IsZero() {
+		return false, nil
+	}
+	if intent.ActiveTurnID != "" && state.TurnID != "" && intent.ActiveTurnID != state.TurnID {
+		return false, nil
+	}
+	if !intent.TurnStartedAt.IsZero() && state.TurnSettledAt.Before(intent.TurnStartedAt.Truncate(time.Second)) {
+		return false, nil
+	}
+	return state.TurnSettledAt.Before(intent.CapturedAt), nil
+}
+
 func normalizeRestartIntents(intents []RestartIntent) []RestartIntent {
 	out := make([]RestartIntent, 0, len(intents))
 	seen := make(map[string]struct{}, len(intents))

@@ -23,7 +23,9 @@ accepts an installed-update restart, LCR:
 
 Marking the turn interrupted settles provider state; it does not add an
 "aborted" message to the conversation. The helper's in-flight computation
-would stop when its process closes either way.
+would stop when its process closes either way. While the quit is in progress,
+LCR also records these sessions as unfinished in its own database, because it
+stopped the turn itself and intends to continue it.
 
 The restart-intent file is written atomically with user-only permissions. It
 contains provider, project path, session ID, active turn ID when available,
@@ -51,7 +53,9 @@ retained evidence for a forgotten or removed worktree. Completed evidence that
 is new enough to cover the captured turn and was already durable before the
 restart intent was captured removes a settled row instead of offering a false
 continuation. Evidence from the capture second or later remains pending because
-LCR's own shutdown interrupt also writes a terminal provider record. The
+LCR's own shutdown interrupt also writes a terminal provider record. For Codex,
+LCR reads the turn's end time from the rollout instead of its stored evidence,
+whose timestamps can predate that interrupt. The
 Codex and Claude recovery paths recheck the exact captured turn after
 confirmation, avoiding a duplicate continuation if the turn actually completed
 in the shutdown race; other providers receive the same cautious continuation

@@ -2,6 +2,7 @@ package codexapp
 
 import (
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -297,5 +298,45 @@ func TestManagerCloseAllForRestartPreservesParallelLane(t *testing.T) {
 		if !session.interrupted || !session.closed {
 			t.Fatalf("managed session %d shutdown state = interrupted %v closed %v", i, session.interrupted, session.closed)
 		}
+	}
+}
+
+func TestCodexRestartIntentSettledUsesRolloutEndTime(t *testing.T) {
+	startedAt := time.Date(2026, 12, 15, 23, 20, 33, 0, time.UTC)
+	capturedAt := time.Date(2026, 12, 15, 23, 48, 3, 10_000_000, time.UTC)
+	const threadID = "019b0000-0000-7000-8000-000000000001"
+	started := `{"timestamp":"2026-12-15T23:20:33.077Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}`
+	tests := []struct {
+		name  string
+		lines []string
+		want  bool
+	}{
+		{name: "interrupted by the quit itself", lines: []string{started, `{"timestamp":"2026-12-15T23:48:03.075Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"turn-1","reason":"interrupted"}}`}},
+		{name: "still open", lines: []string{started}},
+		{name: "completed before the quit", lines: []string{started, `{"timestamp":"2026-12-15T23:46:28.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-1"}}`}, want: true},
+		{name: "only an older turn completed", lines: []string{`{"timestamp":"2026-12-15T23:10:00.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-0"}}`, `{"timestamp":"2026-12-15T23:15:00.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-0"}}`}},
+		{name: "missing rollout"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			codexHome := t.TempDir()
+			if len(tt.lines) > 0 {
+				dir := filepath.Join(codexHome, "sessions", "2026", "12", "16")
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				content := `{"type":"session_meta","payload":{"id":"` + threadID + `","cwd":"/tmp/sound"}}` + "\n" + strings.Join(tt.lines, "\n") + "\n"
+				if err := os.WriteFile(filepath.Join(dir, "rollout-"+threadID+".jsonl"), []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := CodexRestartIntentSettled(codexHome, RestartIntent{
+				Provider: ProviderCodex, ProjectPath: "/tmp/sound", SessionID: threadID,
+				ActiveTurnID: "turn-1", TurnStartedAt: startedAt, CapturedAt: capturedAt,
+			})
+			if err != nil || got != tt.want {
+				t.Fatalf("CodexRestartIntentSettled() = %v, %v; want %v", got, err, tt.want)
+			}
+		})
 	}
 }

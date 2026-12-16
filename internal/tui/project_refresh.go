@@ -319,11 +319,25 @@ func (m *Model) recordEmbeddedSessionTransitionCmd(projectPath string, snapshot 
 	return m.requestEmbeddedSessionActivityRecordCmd(activity, false)
 }
 
+// settledEmbeddedSessionActivity describes a session whose live turn stopped.
+// During a graceful quit LCR stops turns itself so it can continue them after
+// the restart. Recording those as completed would make startup recovery discard
+// the saved continuation, so they stay unfinished until the provider's own
+// artifact says otherwise.
+func (m Model) settledEmbeddedSessionActivity(projectPath string, snapshot codexapp.Snapshot) (service.EmbeddedSessionActivity, bool) {
+	activity, ok := embeddedSessionSettledActivityFromSnapshot(projectPath, snapshot)
+	if ok && m.gracefulQuitInFlight && !snapshot.IsClaudeSubagent() {
+		activity.LatestTurnStateKnown = true
+		activity.LatestTurnCompleted = false
+	}
+	return activity, ok
+}
+
 func (m *Model) recordEmbeddedSessionSettledCmd(projectPath string, snapshot codexapp.Snapshot) tea.Cmd {
 	if m.svc == nil {
 		return nil
 	}
-	activity, ok := embeddedSessionSettledActivityFromSnapshot(projectPath, snapshot)
+	activity, ok := m.settledEmbeddedSessionActivity(projectPath, snapshot)
 	if !ok {
 		return nil
 	}
@@ -427,7 +441,7 @@ func (m *Model) recordEmbeddedSessionSettledAndRefreshCmd(projectPath string, sn
 	if m.isAgentTaskProjectPath(projectPath) {
 		return m.recordEmbeddedSessionSettledCmd(projectPath, snapshot)
 	}
-	activity, ok := embeddedSessionSettledActivityFromSnapshot(projectPath, snapshot)
+	activity, ok := m.settledEmbeddedSessionActivity(projectPath, snapshot)
 	refreshCmd := m.refreshProjectStatusCmd(projectPath)
 	if !ok {
 		return refreshCmd

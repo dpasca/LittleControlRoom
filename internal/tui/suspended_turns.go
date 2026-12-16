@@ -165,6 +165,7 @@ func (m Model) loadSuspendedTurnResumeChoicesCmd() tea.Cmd {
 	ctx := m.ctx
 	svc := m.svc
 	dataDir := m.appDataDir()
+	codexHome := m.codexHome()
 	return func() tea.Msg {
 		intents, intentErr := codexapp.ReadRestartIntents(dataDir)
 		if len(intents) == 0 || svc == nil || svc.Store() == nil {
@@ -175,8 +176,27 @@ func (m Model) loadSuspendedTurnResumeChoicesCmd() tea.Cmd {
 		}
 		projects, projectErr := svc.Store().ListProjects(ctx, true)
 		sessions := make([]model.SessionEvidence, 0, len(intents))
+		storedIntents := make([]codexapp.RestartIntent, 0, len(intents))
+		var codexPending []codexapp.RestartIntent
+		var codexSettledKeys []string
 		var sessionErr error
 		for _, intent := range intents {
+			if intent.Provider.Normalized() == codexapp.ProviderCodex {
+				// Stored evidence mixes live snapshots and thread metadata whose
+				// timestamps can predate the shutdown interrupt. The rollout
+				// records exactly when this turn ended.
+				settled, err := codexapp.CodexRestartIntentSettled(codexHome, intent)
+				if err != nil {
+					sessionErr = errors.Join(sessionErr, fmt.Errorf("verify saved %s session %s: %w", intent.Provider.Label(), shortID(intent.SessionID), err))
+				}
+				if settled {
+					codexSettledKeys = append(codexSettledKeys, intent.Key())
+				} else {
+					codexPending = append(codexPending, intent)
+				}
+				continue
+			}
+			storedIntents = append(storedIntents, intent)
 			session, found, err := svc.Store().FindProjectSessionEvidence(
 				ctx,
 				intent.ProjectPath,
@@ -191,7 +211,9 @@ func (m Model) loadSuspendedTurnResumeChoicesCmd() tea.Cmd {
 				sessions = append(sessions, session)
 			}
 		}
-		pending, settledKeys := partitionSettledRestartIntents(sessions, intents)
+		pending, settledKeys := partitionSettledRestartIntents(sessions, storedIntents)
+		pending = append(pending, codexPending...)
+		settledKeys = append(settledKeys, codexSettledKeys...)
 		acknowledgeErr := codexapp.AcknowledgeRestartIntents(dataDir, settledKeys)
 		return suspendedTurnResumeChoicesMsg{
 			choices: buildRestartIntentResumeChoices(projects, pending),
