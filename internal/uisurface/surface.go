@@ -357,6 +357,9 @@ func dashboardProjectIsWorktreeRoot(project model.ProjectSummary) bool {
 }
 
 func dashboardWorktreeLabel(project model.ProjectSummary) string {
+	if project.DisplayName != "" {
+		return project.DisplayName
+	}
 	if branch := strings.TrimSpace(project.RepoBranch); branch != "" {
 		return branch
 	}
@@ -378,6 +381,7 @@ func BuildProjectItem(project model.ProjectSummary, options BuildOptions) Projec
 	item := ProjectItem{
 		Path:              project.Path,
 		Name:              project.Name,
+		ListName:          project.DisplayName,
 		Kind:              string(model.NormalizeProjectKind(project.Kind)),
 		CategoryID:        strings.TrimSpace(project.CategoryID),
 		CategoryName:      strings.TrimSpace(project.CategoryName),

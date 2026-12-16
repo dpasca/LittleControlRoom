@@ -1037,6 +1037,15 @@ func projectIsWorktreeRoot(project model.ProjectSummary) bool {
 	return path != "" && path == rootPath
 }
 
+// projectListName is the label for list rows. Merge, removal, and other Git
+// dialogs keep using projectWorktreeLabel so they name the real branch.
+func projectListName(project model.ProjectSummary, fallback string) string {
+	if project.DisplayName != "" {
+		return project.DisplayName
+	}
+	return fallback
+}
+
 func projectWorktreeLabel(project model.ProjectSummary) string {
 	if branch := strings.TrimSpace(project.RepoBranch); branch != "" && !projectWorktreeDetached(project) {
 		return branch

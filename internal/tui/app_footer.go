@@ -942,7 +942,7 @@ func (m Model) renderCommandPaletteContent(width int) string {
 	}
 
 	if p, ok := m.selectedProject(); ok {
-		lines = append(lines, commandPaletteHintStyle.Render("Selected project: "+p.Name))
+		lines = append(lines, commandPaletteHintStyle.Render("Selected project: "+projectListName(p, p.Name)))
 	} else {
 		lines = append(lines, commandPaletteHintStyle.Render("Selected project: none"))
 	}

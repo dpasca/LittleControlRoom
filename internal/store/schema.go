@@ -79,6 +79,7 @@ func (s *Store) initSchema(ctx context.Context) error {
 			snoozed_until INTEGER,
 			last_session_seen_at INTEGER,
 			run_command TEXT NOT NULL DEFAULT '',
+			display_name TEXT NOT NULL DEFAULT '',
 			moved_from_path TEXT NOT NULL DEFAULT '',
 			moved_at INTEGER,
 			preferred_session_source TEXT NOT NULL DEFAULT '',
@@ -647,6 +648,9 @@ func (s *Store) initSchema(ctx context.Context) error {
 		return err
 	}
 	if err := s.ensureProjectsRunCommandColumn(ctx); err != nil {
+		return err
+	}
+	if err := s.ensureProjectsDisplayNameColumn(ctx); err != nil {
 		return err
 	}
 	if err := s.ensureProjectsLastSessionSeenColumn(ctx); err != nil {
@@ -1654,6 +1658,20 @@ func (s *Store) ensureProjectsRunCommandColumn(ctx context.Context) error {
 	}
 	if _, err := s.db.ExecContext(ctx, `ALTER TABLE projects ADD COLUMN run_command TEXT NOT NULL DEFAULT ''`); err != nil {
 		return fmt.Errorf("add projects.run_command column: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) ensureProjectsDisplayNameColumn(ctx context.Context) error {
+	columns, err := s.projectTableColumns(ctx)
+	if err != nil {
+		return err
+	}
+	if _, ok := columns["display_name"]; ok {
+		return nil
+	}
+	if _, err := s.db.ExecContext(ctx, `ALTER TABLE projects ADD COLUMN display_name TEXT NOT NULL DEFAULT ''`); err != nil {
+		return fmt.Errorf("add projects.display_name column: %w", err)
 	}
 	return nil
 }

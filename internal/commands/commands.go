@@ -76,6 +76,7 @@ const (
 	KindWorktreeRemove  Kind = "worktree-remove"
 	KindWorktreePrune   Kind = "worktree-prune"
 	KindPin             Kind = "pin"
+	KindRename          Kind = "rename"
 	KindRead            Kind = "read"
 	KindUnread          Kind = "unread"
 	KindSnooze          Kind = "snooze"
@@ -235,6 +236,7 @@ var specs = []Spec{
 	{Name: "new-lcagent", Usage: "/new-lcagent [prompt]", Summary: "Start a fresh experimental LCAgent session in the selected project"},
 	{Name: "todo", Usage: "/todo", Summary: "Open the selected project's TODO list"},
 	{Name: "wt", Usage: "/wt restore|update|merge|remove|prune", Summary: "Manage or restore worktrees in the selected repository family"},
+	{Name: "rename", Usage: "/rename [name|clear]", Summary: "Change the name shown for the selected project, worktree, or task"},
 	{Name: "pin", Usage: "/pin", Summary: "Toggle pin on the selected project"},
 	{Name: "read", Usage: "/read [all]", Summary: "Mark the selected project, or all visible projects, as read"},
 	{Name: "unread", Usage: "/unread", Summary: "Mark the selected project as unread"},
@@ -718,6 +720,11 @@ func Parse(input string) (Invocation, error) {
 		return Invocation{Kind: KindTodo, Canonical: "/todo"}, nil
 	case "wt", "worktree":
 		return parseWorktreeCommand(rawArgs)
+	case "rename":
+		if strings.EqualFold(rawArgs, "clear") {
+			return Invocation{Kind: KindRename, Clear: true, Canonical: "/rename clear"}, nil
+		}
+		return Invocation{Kind: KindRename, Message: rawArgs, Canonical: slashcmd.CanonicalCommand("rename", rawArgs)}, nil
 	case "pin":
 		if rawArgs != "" {
 			return Invocation{}, fmt.Errorf("usage: /pin")

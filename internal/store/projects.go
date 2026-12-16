@@ -20,7 +20,7 @@ func projectSummaryBaseQuery() string {
 			p.last_activity, p.status, p.attention_score, p.present_on_disk, p.worktree_root_path, p.worktree_kind, p.worktree_parent_branch, p.worktree_initial_branch, p.worktree_merge_status, p.worktree_origin_todo_id, p.repo_branch, p.repo_dirty, p.repo_conflict, p.repo_sync_status, p.repo_ahead_count, p.repo_behind_count, p.repo_submodule_dirty_count, p.repo_submodule_unpushed_count, p.forgotten, p.manually_added, p.in_scope, p.archived, p.pinned, p.snoozed_until, p.last_session_seen_at, p.created_at,
 			COALESCE((SELECT COUNT(*) FROM project_todos pt WHERE pt.project_path = p.path AND pt.done = 0), 0),
 			COALESCE((SELECT COUNT(*) FROM project_todos pt WHERE pt.project_path = p.path), 0),
-			p.run_command,
+			p.run_command, p.display_name,
 			p.moved_from_path, p.moved_at,
 			COALESCE(p.preferred_session_source, ''),
 			COALESCE(p.last_opened_session_source, ''),
@@ -354,29 +354,29 @@ func scanSummaryRow(scanner interface {
 	Scan(dest ...any) error
 }) (model.ProjectSummary, error) {
 	var (
-		path, name, kind, categoryID, categoryName, status, runCommand, movedFromPath, repoBranch, worktreeRootPath string
-		worktreeParentBranch, worktreeInitialBranch, worktreeMergeStatus                                            string
-		worktreeKind                                                                                                string
-		worktreeOriginTodoID                                                                                        int64
-		lastActivity, snoozedUntil, lastSessionSeenAt, createdAt, movedAt                                           sql.NullInt64
-		preferredSessionSource, lastOpenedSessionSource, lastOpenedProviderSessionID                                string
-		recordedSessionSources, pendingTargetSessionSources, previousSessionSource                                  string
-		sessionProviderSwitchedAt                                                                                   sql.NullInt64
-		latestSessionLastEventAt, latestTurnStartedAt                                                               sql.NullInt64
-		latestSessionID, latestSessionSource, latestRawSessionID                                                    sql.NullString
-		latestSessionFormat, latestSessionDetectedPath, latestSessionSnapshotHash                                   sql.NullString
-		latestClassificationStatus                                                                                  sql.NullString
-		latestClassificationStage, latestClassificationCategory, latestClassificationSummary                        sql.NullString
-		latestClassificationStageStartedAt, latestClassificationUpdatedAt                                           sql.NullInt64
-		latestCompletedClassificationCategory, latestCompletedClassificationSummary                                 sql.NullString
-		latestCompletedClassificationUpdatedAt                                                                      sql.NullInt64
-		repoSyncStatus                                                                                              string
-		attentionScore, repoAheadCount, repoBehindCount, repoSubmoduleDirtyCount, repoSubmoduleUnpushedCount        int
-		openTODOCount, totalTODOCount                                                                               int
-		latestTurnKnown, latestTurnCompleted                                                                        int
-		categoryPrivate                                                                                             int
-		presentOnDisk, repoDirty, repoConflict, forgotten, manuallyAdded, inScope, archived                         int
-		pinned                                                                                                      int
+		path, name, displayName, kind, categoryID, categoryName, status, runCommand, movedFromPath, repoBranch, worktreeRootPath string
+		worktreeParentBranch, worktreeInitialBranch, worktreeMergeStatus                                                         string
+		worktreeKind                                                                                                             string
+		worktreeOriginTodoID                                                                                                     int64
+		lastActivity, snoozedUntil, lastSessionSeenAt, createdAt, movedAt                                                        sql.NullInt64
+		preferredSessionSource, lastOpenedSessionSource, lastOpenedProviderSessionID                                             string
+		recordedSessionSources, pendingTargetSessionSources, previousSessionSource                                               string
+		sessionProviderSwitchedAt                                                                                                sql.NullInt64
+		latestSessionLastEventAt, latestTurnStartedAt                                                                            sql.NullInt64
+		latestSessionID, latestSessionSource, latestRawSessionID                                                                 sql.NullString
+		latestSessionFormat, latestSessionDetectedPath, latestSessionSnapshotHash                                                sql.NullString
+		latestClassificationStatus                                                                                               sql.NullString
+		latestClassificationStage, latestClassificationCategory, latestClassificationSummary                                     sql.NullString
+		latestClassificationStageStartedAt, latestClassificationUpdatedAt                                                        sql.NullInt64
+		latestCompletedClassificationCategory, latestCompletedClassificationSummary                                              sql.NullString
+		latestCompletedClassificationUpdatedAt                                                                                   sql.NullInt64
+		repoSyncStatus                                                                                                           string
+		attentionScore, repoAheadCount, repoBehindCount, repoSubmoduleDirtyCount, repoSubmoduleUnpushedCount                     int
+		openTODOCount, totalTODOCount                                                                                            int
+		latestTurnKnown, latestTurnCompleted                                                                                     int
+		categoryPrivate                                                                                                          int
+		presentOnDisk, repoDirty, repoConflict, forgotten, manuallyAdded, inScope, archived                                      int
+		pinned                                                                                                                   int
 	)
 	if err := scanner.Scan(
 		&path,
@@ -414,6 +414,7 @@ func scanSummaryRow(scanner interface {
 		&openTODOCount,
 		&totalTODOCount,
 		&runCommand,
+		&displayName,
 		&movedFromPath,
 		&movedAt,
 		&preferredSessionSource,
@@ -454,6 +455,7 @@ func scanSummaryRow(scanner interface {
 	p := model.ProjectSummary{
 		Path:                                     path,
 		Name:                                     name,
+		DisplayName:                              displayName,
 		Kind:                                     model.NormalizeProjectKind(model.ProjectKind(kind)),
 		CategoryID:                               strings.TrimSpace(categoryID),
 		CategoryName:                             strings.TrimSpace(categoryName),
@@ -1188,8 +1190,8 @@ func (s *Store) MoveProjectPath(ctx context.Context, oldPath, newPath string, mo
 	}
 
 	result, err := tx.ExecContext(ctx, `
-		INSERT INTO projects(path, name, kind, last_activity, status, attention_score, present_on_disk, missing_since, worktree_root_path, worktree_kind, worktree_parent_branch, worktree_initial_branch, worktree_merge_status, worktree_origin_todo_id, repo_branch, repo_dirty, repo_conflict, repo_sync_status, repo_ahead_count, repo_behind_count, repo_submodule_dirty_count, repo_submodule_unpushed_count, forgotten, manually_added, in_scope, archived, pinned, snoozed_until, last_session_seen_at, run_command, moved_from_path, moved_at, preferred_session_source, last_opened_session_source, observed_session_source, previous_session_source, session_provider_switched_at, created_at, updated_at)
-		SELECT ?, name, kind, last_activity, status, attention_score, present_on_disk, missing_since, worktree_root_path, worktree_kind, worktree_parent_branch, worktree_initial_branch, worktree_merge_status, worktree_origin_todo_id, repo_branch, repo_dirty, repo_conflict, repo_sync_status, repo_ahead_count, repo_behind_count, repo_submodule_dirty_count, repo_submodule_unpushed_count, forgotten, manually_added, in_scope, archived, pinned, snoozed_until, last_session_seen_at, run_command, ?, ?, preferred_session_source, last_opened_session_source, observed_session_source, previous_session_source, session_provider_switched_at, created_at, ?
+		INSERT INTO projects(path, name, kind, last_activity, status, attention_score, present_on_disk, missing_since, worktree_root_path, worktree_kind, worktree_parent_branch, worktree_initial_branch, worktree_merge_status, worktree_origin_todo_id, repo_branch, repo_dirty, repo_conflict, repo_sync_status, repo_ahead_count, repo_behind_count, repo_submodule_dirty_count, repo_submodule_unpushed_count, forgotten, manually_added, in_scope, archived, pinned, snoozed_until, last_session_seen_at, run_command, display_name, moved_from_path, moved_at, preferred_session_source, last_opened_session_source, observed_session_source, previous_session_source, session_provider_switched_at, created_at, updated_at)
+		SELECT ?, name, kind, last_activity, status, attention_score, present_on_disk, missing_since, worktree_root_path, worktree_kind, worktree_parent_branch, worktree_initial_branch, worktree_merge_status, worktree_origin_todo_id, repo_branch, repo_dirty, repo_conflict, repo_sync_status, repo_ahead_count, repo_behind_count, repo_submodule_dirty_count, repo_submodule_unpushed_count, forgotten, manually_added, in_scope, archived, pinned, snoozed_until, last_session_seen_at, run_command, display_name, ?, ?, preferred_session_source, last_opened_session_source, observed_session_source, previous_session_source, session_provider_switched_at, created_at, ?
 		FROM projects
 		WHERE path = ?
 	`, newPath, oldPath, movedAt.Unix(), movedAt.Unix(), oldPath)
@@ -1262,6 +1264,7 @@ func (s *Store) ConsolidateProjectPath(ctx context.Context, oldPath, newPath str
 		snoozedUntil     sql.NullInt64
 		lastSeenAt       sql.NullInt64
 		runCommand       string
+		displayName      string
 		movedFromPath    string
 		movedAt          sql.NullInt64
 		preferredSource  string
@@ -1272,10 +1275,10 @@ func (s *Store) ConsolidateProjectPath(ctx context.Context, oldPath, newPath str
 		var row projectRow
 		var manuallyAdded, pinned, forgotten, archived int
 		err := tx.QueryRowContext(ctx, `
-			SELECT manually_added, pinned, forgotten, archived, snoozed_until, last_session_seen_at, run_command, moved_from_path, moved_at, preferred_session_source, last_opened_session_source
+			SELECT manually_added, pinned, forgotten, archived, snoozed_until, last_session_seen_at, run_command, display_name, moved_from_path, moved_at, preferred_session_source, last_opened_session_source
 			FROM projects
 			WHERE path = ?
-		`, path).Scan(&manuallyAdded, &pinned, &forgotten, &archived, &row.snoozedUntil, &row.lastSeenAt, &row.runCommand, &row.movedFromPath, &row.movedAt, &row.preferredSource, &row.lastOpenedSource)
+		`, path).Scan(&manuallyAdded, &pinned, &forgotten, &archived, &row.snoozedUntil, &row.lastSeenAt, &row.runCommand, &row.displayName, &row.movedFromPath, &row.movedAt, &row.preferredSource, &row.lastOpenedSource)
 		if err != nil {
 			return projectRow{}, err
 		}
@@ -1309,6 +1312,10 @@ func (s *Store) ConsolidateProjectPath(ctx context.Context, oldPath, newPath str
 	if mergedRunCommand == "" {
 		mergedRunCommand = strings.TrimSpace(oldProject.runCommand)
 	}
+	mergedDisplayName := newProject.displayName
+	if mergedDisplayName == "" {
+		mergedDisplayName = oldProject.displayName
+	}
 	mergedPreferredSource := strings.TrimSpace(newProject.preferredSource)
 	if mergedPreferredSource == "" {
 		mergedPreferredSource = strings.TrimSpace(oldProject.preferredSource)
@@ -1340,13 +1347,14 @@ func (s *Store) ConsolidateProjectPath(ctx context.Context, oldPath, newPath str
 			snoozed_until = ?,
 			last_session_seen_at = ?,
 			run_command = ?,
+			display_name = ?,
 			preferred_session_source = ?,
 			last_opened_session_source = ?,
 			moved_from_path = ?,
 			moved_at = ?,
 			updated_at = ?
 		WHERE path = ?
-	`, boolToInt(mergedManuallyAdded), boolToInt(mergedPinned), boolToInt(mergedForgotten), boolToInt(mergedArchived), nullableInt64Value(mergedSnoozedUntil), nullableInt64Value(mergedLastSeenAt), mergedRunCommand, mergedPreferredSource, mergedLastOpenedSource, mergedMovedFromPath, nullableInt64Value(mergedMovedAt), movedAt.Unix(), newPath); err != nil {
+	`, boolToInt(mergedManuallyAdded), boolToInt(mergedPinned), boolToInt(mergedForgotten), boolToInt(mergedArchived), nullableInt64Value(mergedSnoozedUntil), nullableInt64Value(mergedLastSeenAt), mergedRunCommand, mergedDisplayName, mergedPreferredSource, mergedLastOpenedSource, mergedMovedFromPath, nullableInt64Value(mergedMovedAt), movedAt.Unix(), newPath); err != nil {
 		return err
 	}
 

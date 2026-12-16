@@ -612,6 +612,33 @@ func TestParse(t *testing.T) {
 			},
 		},
 		{
+			name: "rename dialog",
+			raw:  "/rename",
+			check: func(t *testing.T, inv Invocation) {
+				if inv.Kind != KindRename || inv.Message != "" || inv.Clear || inv.Canonical != "/rename" {
+					t.Fatalf("unexpected invocation: %+v", inv)
+				}
+			},
+		},
+		{
+			name: "rename inline",
+			raw:  "/rename Air Crisis marketing",
+			check: func(t *testing.T, inv Invocation) {
+				if inv.Kind != KindRename || inv.Message != "Air Crisis marketing" || inv.Clear {
+					t.Fatalf("unexpected invocation: %+v", inv)
+				}
+			},
+		},
+		{
+			name: "rename clear",
+			raw:  "/rename clear",
+			check: func(t *testing.T, inv Invocation) {
+				if inv.Kind != KindRename || !inv.Clear || inv.Message != "" {
+					t.Fatalf("unexpected invocation: %+v", inv)
+				}
+			},
+		},
+		{
 			name: "run edit",
 			raw:  "/run-edit",
 			check: func(t *testing.T, inv Invocation) {
