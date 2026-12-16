@@ -4517,6 +4517,39 @@ func (s *Service) SetRunCommand(ctx context.Context, projectPath, command string
 	return nil
 }
 
+// SetProjectDisplayName changes only the label shown for a project or worktree.
+// Branches, folders, and project identity stay as they are.
+func (s *Service) SetProjectDisplayName(ctx context.Context, projectPath, name string) error {
+	projectPath = filepath.Clean(strings.TrimSpace(projectPath))
+	name = strings.Join(strings.Fields(name), " ")
+	if err := s.store.SetProjectDisplayName(ctx, projectPath, name); err != nil {
+		return err
+	}
+	now := time.Now()
+	s.bus.Publish(events.Event{
+		Type:        events.ActionApplied,
+		At:          now,
+		ProjectPath: projectPath,
+		Payload: map[string]string{
+			"action":       "set_display_name",
+			"display_name": name,
+		},
+	})
+	_ = s.store.AddEvent(ctx, model.StoredEvent{
+		At:          now,
+		ProjectPath: projectPath,
+		Type:        string(events.ActionApplied),
+		Payload:     "set_display_name",
+	})
+	return nil
+}
+
+// RenameAgentTask changes a delegated task's title.
+func (s *Service) RenameAgentTask(ctx context.Context, taskID, title string) (model.AgentTask, error) {
+	title = strings.Join(strings.Fields(title), " ")
+	return s.store.UpdateAgentTask(ctx, model.UpdateAgentTaskInput{ID: taskID, Title: &title})
+}
+
 func (s *Service) ForgetProject(ctx context.Context, projectPath string) error {
 	projectPath = filepath.Clean(strings.TrimSpace(projectPath))
 	unlockProjectState, err := s.lockProjectStateMutationContext(ctx, projectPath)

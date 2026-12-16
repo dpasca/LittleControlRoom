@@ -44,7 +44,7 @@ func redactScreenshotGuidance(d *model.ProjectDetail, r *strings.Replacer) {
 		}
 	}
 	s := &d.Summary
-	clean(&s.Name, &s.CategoryName, &s.LatestSessionSummary, &s.LatestCompletedSessionSummary, &s.RunCommand)
+	clean(&s.Name, &s.DisplayName, &s.CategoryName, &s.LatestSessionSummary, &s.LatestCompletedSessionSummary, &s.RunCommand)
 	if b := s.Brief; b != nil {
 		clean(&b.Goal, &b.Now, &b.Next, &b.Answer)
 		if n := b.Needs; n != nil {

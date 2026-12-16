@@ -556,6 +556,7 @@ type ProjectState struct {
 type ProjectSummary struct {
 	Path                                          string
 	Name                                          string
+	DisplayName                                   string // operator-chosen label; never an identity
 	Kind                                          ProjectKind
 	CategoryID                                    string
 	CategoryName                                  string

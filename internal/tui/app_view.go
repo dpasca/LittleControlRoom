@@ -216,6 +216,9 @@ func (m Model) view() string {
 		if m.commitPreview != nil {
 			return m.renderCommitPreviewOverlay(body, width, height)
 		}
+		if m.renameDialog != nil {
+			return m.renderRenameOverlay(body, width, height)
+		}
 		if m.runCommandDialog != nil {
 			return m.renderRunCommandOverlay(body, width, height)
 		}
@@ -264,6 +267,8 @@ func (m Model) view() string {
 		body = m.renderNewTaskOverlay(body, layout.width, layout.height)
 	} else if m.mergeConflictResolverProviderDialog != nil {
 		body = m.renderMergeConflictResolverProviderOverlay(body, layout.width, layout.height)
+	} else if m.renameDialog != nil {
+		body = m.renderRenameOverlay(body, layout.width, layout.height)
 	} else if m.runCommandDialog != nil {
 		body = m.renderRunCommandOverlay(body, layout.width, layout.height)
 	} else if m.bossSetupPrompt != nil {
@@ -1224,7 +1229,7 @@ func (m Model) renderProjectList(width, height int) string {
 		flagIndicators := m.projectRepoWarningIndicator(p, m.spinnerFrame) + projectUnreadIndicator(p, now, stallThreshold)
 		attention := projectAttentionLabelForScore(m.projectAttentionScore(p))
 		namePrefix := ""
-		nameLabel := p.Name
+		nameLabel := projectListName(p, p.Name)
 		statusText := projectListStatusAt(p, now, stallThreshold)
 		assessmentText := m.projectAssessmentDisplayTextAt(p, now, stallThreshold)
 		statusStyle := m.projectListAssessmentStatusStyleAt(p, now, stallThreshold)
@@ -1273,14 +1278,14 @@ func (m Model) renderProjectList(width, height int) string {
 			}
 		case projectListRowWorktree:
 			namePrefix = "  ↳ "
-			nameLabel = projectWorktreeLabel(p)
+			nameLabel = projectListName(p, projectWorktreeLabel(p))
 			if worktreeHasPendingIntegration(p) {
 				nameStyle = nameStyle.Inherit(detailWarningStyle).Bold(true)
 				summaryStyle = detailWarningStyle
 			}
 		case projectListRowOrphaned:
 			namePrefix = "  ↳ "
-			nameLabel = projectWorktreeLabel(p)
+			nameLabel = projectListName(p, projectWorktreeLabel(p))
 			statusText = "unowned"
 			if p.LastActivity.IsZero() {
 				last = "Unknown"
@@ -1324,7 +1329,7 @@ func (m Model) renderProjectList(width, height int) string {
 				}
 			}
 			if p.WorktreeKind == model.WorktreeKindLinked && projectWorktreeDetached(p) {
-				nameLabel = projectWorktreeLabel(p)
+				nameLabel = projectListName(p, projectWorktreeLabel(p))
 			}
 		}
 		if !selectedRow && p.WorktreeKind == model.WorktreeKindLinked && projectWorktreeDetached(p) {
