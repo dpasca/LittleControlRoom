@@ -522,8 +522,12 @@ Space, the select-all control (or `A` while the table is focused), and opening
 and keep counts and defaults to **Back**. The user must explicitly focus and
 activate **Delete N sessions permanently**, or click that button. LCR repeats the
 complete audit and compares the preview revision before each group. It then
-calls Codex app-server `thread/delete` for each selected root through one
-persistent cleanup client, serializing writes to the shared Codex database.
+calls Codex app-server `thread/delete` for each selected root. Manual cleanup
+reuses up to four app-server clients to overlap native history scans for
+independent roots within a folder. Folders are processed in review order.
+Cancellation stops queued work and interrupts all in-flight requests. Any
+of those requests may already have committed, so verification covers the
+whole folder.
 Before each request, LCR checks just that conversation tree's current index
 rows, native spawn edges, rollout metadata, and managed loaded sessions.
 The batch skips trees that fail these checks and reports the skip count.

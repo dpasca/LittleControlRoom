@@ -32,7 +32,7 @@ func (s *Service) DeleteCodexCleanupBatch(ctx context.Context, requests []Delete
 	if !previousIndex.Mode().IsRegular() {
 		return fmt.Errorf("Codex index is not a regular file")
 	}
-	return codexapp.WithThreadDeleteClient(home, func(deleteThreads codexapp.CheckedThreadDelete) error {
+	return codexapp.WithThreadDeleteClients(home, func(deleteThreads codexapp.CheckedThreadDelete) error {
 		indexUnchanged := func() bool {
 			// An already-running app-server can still have the previous
 			// database open after a restore replaces it on disk.
