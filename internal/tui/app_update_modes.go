@@ -161,14 +161,25 @@ func (m Model) updateNormalMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "g":
 		m.pendingG = true
 		return m, nil
-	case "left", "h":
-		if m.focusedPane == focusRuntime {
-			m.moveRuntimeActionSelection(-1)
+	case "left", "h", "right", "l":
+		expand := msg.String() == "right" || msg.String() == "l"
+		if m.focusedPane == focusProjects {
+			row, _, ok := m.selectedProjectRow()
+			if ok && row.TaskCount > 0 && row.TasksCollapsed == expand {
+				if m.agentTasksExpanded == nil {
+					m.agentTasksExpanded = make(map[string]bool)
+				}
+				m.agentTasksExpanded[row.ProjectPath] = expand
+				m.rebuildProjectList(row.ProjectPath)
+			}
 			return m, nil
 		}
-	case "right", "l":
-		if m.focusedPane == focusRuntime {
+		if m.focusedPane == focusRuntime && expand {
 			m.moveRuntimeActionSelection(1)
+			return m, nil
+		}
+		if m.focusedPane == focusRuntime {
+			m.moveRuntimeActionSelection(-1)
 			return m, nil
 		}
 	case "[":

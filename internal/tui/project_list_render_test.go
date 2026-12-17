@@ -2876,3 +2876,49 @@ func TestRebuildProjectListKeepsTaskOfRemovedWorktreeOffRootRepo(t *testing.T) {
 		t.Fatalf("task row missing: %#v", m.projects)
 	}
 }
+
+func TestDirectorTaskFolding(t *testing.T) {
+	m := Model{
+		focusedPane: focusProjects, visibility: visibilityAIFolders,
+		allProjects: []model.ProjectSummary{
+			{Name: "repo", Path: "/repo", WorktreeKind: model.WorktreeKindMain, WorktreeRootPath: "/repo", PresentOnDisk: true, ManuallyAdded: true},
+			{Name: "director", Path: "/director", WorktreeKind: model.WorktreeKindLinked, WorktreeRootPath: "/repo", PresentOnDisk: true, ManuallyAdded: true},
+			{Name: "other", Path: "/other", PresentOnDisk: true, ManuallyAdded: true},
+		},
+		openAgentTasks: []model.AgentTask{
+			{ID: "one", Title: "worker", WorkspacePath: "/one", OriginProjectPath: "/repo", OriginWorktreePath: "/director", Status: model.AgentTaskStatusActive},
+			{ID: "two", Title: "nested", WorkspacePath: "/two", OriginProjectPath: "/repo", OriginWorktreePath: "/one", Status: model.AgentTaskStatusWaiting},
+		},
+	}
+	m.rebuildProjectList("/director")
+	if len(m.projects) != 3 || m.indexByPath("/other") < 0 || m.currentSelectedProjectPath() != "/director" {
+		t.Fatalf("folded rows: %+v", m.projectRows)
+	}
+	if view := ansi.Strip(m.renderProjectList(180, 10)); !strings.Contains(view, "→ expand tasks") || !strings.Contains(view, "▸ director") || !strings.Contains(view, "2[A] !1") || strings.Contains(view, "nested") {
+		t.Fatalf("folded view: %s", view)
+	}
+	updated, _ := m.updateNormalMode(tea.KeyMsg{Type: tea.KeyRight})
+	m = updated.(Model)
+	m.rebuildProjectList("/director")
+	if len(m.projects) != 5 || m.indexByPath("/two") < 0 {
+		t.Fatalf("expanded rows: %+v", m.projectRows)
+	}
+	updated, _ = m.updateNormalMode(tea.KeyMsg{Type: tea.KeyLeft})
+	m = updated.(Model)
+	if len(m.projects) != 3 || m.currentSelectedProjectPath() != "/director" {
+		t.Fatalf("collapsed rows: %+v", m.projectRows)
+	}
+	m.focusProjectPath("/two")
+	if m.currentSelectedProjectPath() != "/two" {
+		t.Fatal("selected descendant hidden")
+	}
+	m.rebuildProjectList("/director")
+	if len(m.projects) != 3 {
+		t.Fatal("revealing selection lost collapse preference")
+	}
+	m.projectFilter = "nested"
+	m.rebuildProjectList("")
+	if m.indexByPath("/two") < 0 {
+		t.Fatal("filter match hidden")
+	}
+}

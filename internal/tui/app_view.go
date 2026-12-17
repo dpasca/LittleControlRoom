@@ -1129,6 +1129,15 @@ func (m Model) renderProjectList(width, height int) string {
 		rows = append(rows, tabs)
 	}
 	header := renderProjectListHeader(projectW, assessmentW)
+	if row, _, ok := m.selectedProjectRow(); ok && m.focusedPane == focusProjects && row.TaskCount > 0 {
+		hint := "  ← collapse tasks"
+		if row.TasksCollapsed {
+			hint = "  → expand tasks"
+		}
+		if compact := strings.TrimRight(header, " "); lipgloss.Width(compact)+lipgloss.Width(hint) <= width {
+			header = compact + hint
+		}
+	}
 	if lipgloss.Width(header)+lipgloss.Width(meta) <= width {
 		header += meta
 	}
@@ -1332,6 +1341,16 @@ func (m Model) renderProjectList(width, height int) string {
 				nameLabel = projectListName(p, projectWorktreeLabel(p))
 			}
 		}
+		if rowMeta.TaskCount > 0 {
+			if rowMeta.TasksCollapsed {
+				namePrefix += "▸ "
+				if rowMeta.TaskAttention > 0 {
+					nameStyle = nameStyle.Inherit(detailWarningStyle).Bold(true)
+				}
+			} else {
+				namePrefix += "▾ "
+			}
+		}
 		if !selectedRow && p.WorktreeKind == model.WorktreeKindLinked && projectWorktreeDetached(p) {
 			nameLabel = truncateMiddleText(projectListCellText(nameLabel), projectW-ansi.StringWidth(namePrefix))
 		}
@@ -1419,6 +1438,13 @@ func (m Model) renderProjectList(width, height int) string {
 		agentColumn, agentSummary := m.projectAgentColumn(agentLabel, agentTag, p, now)
 		if agentSummary != "" && assessmentText != "" {
 			agentSummary += " · "
+		}
+		if rowMeta.TasksCollapsed {
+			badge := fmt.Sprintf("%d[A]", rowMeta.TaskCount)
+			if rowMeta.TaskAttention > 0 {
+				badge += fmt.Sprintf(" !%d", rowMeta.TaskAttention)
+			}
+			agentSummary = badge + " · " + agentSummary
 		}
 		assessmentRender := projectListMarqueeCellText(agentSummary, assessmentText, assessmentW, selectedRow, m.marqueeOffset)
 		runRender := truncateText(runLabel, projectListRunWidth)

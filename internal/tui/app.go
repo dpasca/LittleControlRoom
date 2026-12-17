@@ -61,6 +61,7 @@ type Model struct {
 	archivedProjectTabCount   int
 	projects                  []model.ProjectSummary
 	projectRows               []projectListRow
+	agentTasksExpanded        map[string]bool
 	detail                    model.ProjectDetail
 	selected                  int
 	offset                    int

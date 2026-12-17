@@ -248,6 +248,7 @@ be copied with `c`, and **Add TODO** turns a failure into an editable TODO.
 | `Esc` | Hide the embedded pane; the session keeps working |
 | `t` | TODO list for the selected project |
 | `f` | Filter the project list |
+| `←` / `→` or `h` / `l` | Collapse / expand delegated tasks on the selected row. Groups of two or more start folded. `3[A] !1` means three hidden tasks, one needing attention. Filtering reveals matches. |
 | `a` | Cycle Main / category / Archived tabs |
 | `p` | Pin |
 | `/` | Command palette |

@@ -62,6 +62,9 @@ type projectListRow struct {
 	PendingLaunchID               int64
 	OrphanedCleanupKind           service.ResidualWorktreeCleanupKind
 	Indent                        int
+	TaskCount                     int
+	TaskAttention                 int
+	TasksCollapsed                bool
 }
 
 type worktreeRemoveConfirmState struct {
@@ -1224,7 +1227,8 @@ func (m *Model) rebuildProjectList(selectedPath string) {
 	filtered := filterProjects(sorted, m.visibility, m.excludeProjectPatterns, m.projectFilter)
 	filtered = m.projectsVisibleForPrivacy(filtered)
 	filtered = expandVisibleWorktreeFamilies(filtered, sorted)
-	m.projects, m.projectRows = m.buildProjectRows(filtered)
+	rows, meta := m.buildProjectRows(filtered)
+	m.projects, m.projectRows = m.foldAgentTasks(rows, meta, selectedPath)
 	if len(m.projects) == 0 {
 		m.selected = 0
 		m.offset = 0
@@ -1466,6 +1470,7 @@ func (m Model) buildProjectRows(projects []model.ProjectSummary) ([]model.Projec
 	appended := make(map[string]bool)
 	var appendAffiliatedTasks func(string, int)
 	appendAffiliatedTasks = func(anchor string, indent int) {
+		parent := len(meta) - 1
 		for _, task := range affiliatedTasks[cleanAgentTaskPath(anchor)] {
 			if appended[task.Path] {
 				continue
@@ -1478,7 +1483,15 @@ func (m Model) buildProjectRows(projects []model.ProjectSummary) ([]model.Projec
 				RootPath:    cleanAgentTaskPath(anchor),
 				Indent:      indent,
 			})
+			child := len(meta) - 1
 			appendAffiliatedTasks(task.Path, indent+1)
+			meta[parent].TaskAttention += meta[child].TaskAttention
+			if sessionCategoryHasTabAttention(task.LatestSessionClassificationType) {
+				meta[parent].TaskAttention++
+			}
+		}
+		if m.projectFilter == "" {
+			meta[parent].TaskCount = len(meta) - parent - 1
 		}
 	}
 	for _, group := range order {
@@ -1581,6 +1594,42 @@ func (m Model) buildProjectRows(projects []model.ProjectSummary) ([]model.Projec
 		}
 	}
 	return rows, meta
+}
+
+// Fold only delegated descendants. Linked worktrees remain independent anchors
+// even when their repository also has tasks of its own.
+func (m Model) foldAgentTasks(rows []model.ProjectSummary, meta []projectListRow, selectedPath string) ([]model.ProjectSummary, []projectListRow) {
+	if len(m.openAgentTasks) == 0 || strings.TrimSpace(m.projectFilter) != "" {
+		return rows, meta
+	}
+	selected := -1
+	for i, row := range meta {
+		if row.ProjectPath == selectedPath {
+			selected = i
+			break
+		}
+	}
+	// Descendants are contiguous. Keep the path to a selected task open
+	// without overwriting the user's preference for its parent.
+	n := 0
+	for i := 0; i < len(rows); i++ {
+		row := meta[i]
+		rows[n] = rows[i]
+		if row.TaskCount > 0 {
+			expanded, explicit := m.agentTasksExpanded[row.ProjectPath]
+			if !explicit {
+				expanded = row.TaskCount == 1
+			}
+			containsSelection := i < selected && selected <= i+row.TaskCount
+			if !expanded && !containsSelection {
+				row.TasksCollapsed = true
+				i += row.TaskCount
+			}
+		}
+		meta[n] = row
+		n++
+	}
+	return rows[:n], meta[:n]
 }
 
 func partitionProjectsByKind(projects []model.ProjectSummary) []model.ProjectSummary {

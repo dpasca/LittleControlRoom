@@ -768,6 +768,17 @@ func (m Model) showCodexProject(projectPath, status string) (tea.Model, tea.Cmd)
 func (m *Model) focusProjectPath(projectPath string) tea.Cmd {
 	index := m.indexByPath(projectPath)
 	if index < 0 {
+		if _, ok := m.agentTaskForProjectPath(projectPath); ok {
+			previous, _ := m.selectedProject()
+			m.rebuildProjectList(projectPath)
+			index = m.indexByPath(projectPath)
+			if index < 0 {
+				m.rebuildProjectList(previous.Path)
+				return nil
+			}
+			m.syncDetailViewport(true)
+			return m.requestProjectDetailViewCmd(projectPath)
+		}
 		return nil
 	}
 	if index == m.selected {
