@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -59,7 +60,7 @@ func TestDeleteThreadsUsesAppServerThreadDelete(t *testing.T) {
 	}
 }
 
-func TestWithThreadDeleteClientReusesProviderAfterIndividualRefusal(t *testing.T) {
+func TestWithThreadDeleteClientsReuseProvidersAfterIndividualRefusal(t *testing.T) {
 	home := t.TempDir()
 	logPath := filepath.Join(t.TempDir(), "requests.log")
 	original := newThreadAdminCommand
@@ -71,7 +72,7 @@ func TestWithThreadDeleteClientReusesProviderAfterIndividualRefusal(t *testing.T
 	t.Cleanup(func() { newThreadAdminCommand = original })
 
 	ctx := context.Background()
-	err := WithThreadDeleteClient(home, func(delete CheckedThreadDelete) error {
+	err := WithThreadDeleteClients(home, func(delete CheckedThreadDelete) error {
 		check := func(_ context.Context, id string) error {
 			if id == "reopened" {
 				return errors.New("conversation was reopened")
@@ -95,10 +96,20 @@ func TestWithThreadDeleteClientReusesProviderAfterIndividualRefusal(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := strings.Join(strings.Fields(string(data)), ",")
-	want := "initialize,initialized,thread/delete:first,thread/delete:thread-fail,thread/delete:sibling,thread/delete:last"
-	if got != want {
-		t.Fatalf("provider requests = %q, want %q", got, want)
+	got := strings.Fields(string(data))
+	slices.Sort(got)
+	starts := strings.Count(string(data), "initialize\n")
+	if starts < 1 || starts > 4 {
+		t.Fatalf("started %d providers", starts)
+	}
+	var want []string
+	for range starts {
+		want = append(want, "initialize", "initialized")
+	}
+	want = append(want, "thread/delete:first", "thread/delete:last", "thread/delete:sibling", "thread/delete:thread-fail")
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("provider requests = %v, want %v", got, want)
 	}
 }
 
@@ -194,6 +205,53 @@ func TestDeleteThreadsCancellationStopsBlockedAppServer(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("DeleteThreads() did not stop after cancellation")
+	}
+}
+
+func TestThreadDeleteClientsCancelInFlightAndSkipQueue(t *testing.T) {
+	home := t.TempDir()
+	logPath := filepath.Join(home, "requests.log")
+	original := newThreadAdminCommand
+	newThreadAdminCommand = func() *exec.Cmd {
+		cmd := exec.Command(os.Args[0], "-test.run=TestThreadDeleteHelperProcess")
+		cmd.Env = append(os.Environ(), threadDeleteHelperEnv+"=1", threadDeleteBlockEnv+"=1", "LCROOM_THREAD_DELETE_LOG="+logPath)
+		return cmd
+	}
+	t.Cleanup(func() { newThreadAdminCommand = original })
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	observed := make(chan int, 1)
+	go func() {
+		ticker := time.NewTicker(10 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				observed <- 0
+				return
+			case <-ticker.C:
+				data, _ := os.ReadFile(logPath)
+				if count := strings.Count(string(data), "thread/delete:"); count >= 4 {
+					observed <- count
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	var started []string
+	err := WithThreadDeleteClients(home, func(delete CheckedThreadDelete) error {
+		deleted, err := delete(ctx, []string{"a", "b", "c", "d", "queued"}, nil, func(p ThreadDeleteProgress) {
+			started = append(started, p.ThreadID)
+		})
+		if len(deleted) != 0 {
+			t.Fatalf("unexpected completed roots %v", deleted)
+		}
+		return err
+	})
+	cancel()
+	if count := <-observed; count != 4 || !errors.Is(err, context.Canceled) || strings.Join(started, ",") != "a,b,c,d" {
+		t.Fatalf("started %v, saw %d requests, error %v", started, count, err)
 	}
 }
 

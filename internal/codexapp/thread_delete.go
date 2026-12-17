@@ -54,77 +54,133 @@ func DeleteThreadsWithCheck(ctx context.Context, codexHome string, threadIDs []s
 	return deleteThreads(ctx, codexHome, threadIDs, 1, check, progress)
 }
 
-// WithThreadDeleteClient reuses a single app-server across successive groups.
-// The caller must run groups serially. The client starts only when a group
-// passes LCR's safety checks and requests a deletion.
-func WithThreadDeleteClient(codexHome string, run func(delete CheckedThreadDelete) error) error {
-	var client *threadAdminClient
+// WithThreadDeleteClients overlaps expensive native rollout scans for independent
+// roots in a reviewed folder. Groups remain serial, as do check and progress
+// callbacks. Each worker owns one lazily started app-server across groups.
+func WithThreadDeleteClients(codexHome string, run func(delete CheckedThreadDelete) error) error {
+	const maxWorkers = 4
+	var clients [maxWorkers]threadDeleteWorker
 	defer func() {
-		if client != nil {
-			client.close()
+		for _, worker := range clients {
+			worker.client.close()
 		}
 	}()
-	return run(func(ctx context.Context, threadIDs []string, check func(context.Context, string) error, progress func(ThreadDeleteProgress)) ([]string, error) {
-		if err := ctx.Err(); err != nil {
+	return run(func(parent context.Context, ids []string, check func(context.Context, string) error, progress func(ThreadDeleteProgress)) ([]string, error) {
+		ids = uniqueNonEmptyStrings(ids)
+		if err := parent.Err(); err != nil || len(ids) == 0 {
 			return nil, err
 		}
-		threadIDs = uniqueNonEmptyStrings(threadIDs)
-		if len(threadIDs) == 0 {
-			return nil, nil
-		}
-		if client == nil {
-			startCtx, cancel := context.WithTimeout(ctx, threadDeleteRequestTimeout)
-			var err error
-			client, err = startThreadAdminClient(startCtx, codexHome)
-			cancel()
-			if err != nil {
-				return nil, err
-			}
-		}
-		deleted := make([]string, 0, len(threadIDs))
+		ctx, cancel := context.WithCancel(parent)
+		defer cancel()
+		var mu sync.Mutex
+		next := 0
+		completed := make([]bool, len(ids))
 		var refusals []error
-		for _, id := range threadIDs {
-			if err := ctx.Err(); err != nil {
-				return deleted, errors.Join(append(refusals, err)...)
+		var fatal error
+		checked := func(ctx context.Context, id string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			if err := ctx.Err(); err != nil || check == nil {
+				return err
 			}
-			if progress != nil {
-				progress(ThreadDeleteProgress{ThreadID: id})
-			}
-			requestCtx, cancel := context.WithTimeout(ctx, threadDeleteRequestTimeout)
-			err := client.deleteThread(requestCtx, id, check)
-			cancel()
-			if err != nil {
-				rootErr := fmt.Errorf("delete Codex thread %s: %w", shortID(id), err)
-				var rpcErr *threadAdminRPCError
-				var checkErr *threadDeleteCheckFailed
-				if !errors.As(err, &checkErr) && (!errors.As(err, &rpcErr) || !rpcErr.individualRefusal()) {
-					// Stop any request whose response was lost before the
-					// caller measures which artifacts actually disappeared.
-					client.close()
-					timer := time.NewTimer(threadDeleteShutdownTimeout)
-					select {
-					case <-client.terminated:
-					case <-timer.C:
+			return check(ctx, id)
+		}
+		var workers sync.WaitGroup
+		for worker := range min(maxWorkers, len(ids)) {
+			workers.Go(func() {
+				for {
+					mu.Lock()
+					if ctx.Err() != nil || next == len(ids) {
+						mu.Unlock()
+						return
 					}
-					timer.Stop()
-					return deleted, errors.Join(append(refusals, rootErr)...)
+					index := next
+					next++
+					id := ids[index]
+					if progress != nil {
+						progress(ThreadDeleteProgress{ThreadID: id})
+					}
+					mu.Unlock()
+
+					w := &clients[worker]
+					err := w.delete(ctx, codexHome, id, checked)
+					mu.Lock()
+					switch {
+					case err == nil:
+						completed[index] = true
+					case ctx.Err() == nil && w.client != nil && individualThreadDeleteRefusal(err):
+						refusals = append(refusals, fmt.Errorf("delete Codex thread %s: %w", shortID(id), err))
+					default:
+						if fatal == nil {
+							fatal = fmt.Errorf("delete Codex thread %s: %w", shortID(id), err)
+							cancel()
+						}
+						mu.Unlock()
+						// Stop lost requests before the caller verifies partial deletion.
+						w.stop()
+						return
+					}
+					if progress != nil {
+						progress(ThreadDeleteProgress{ThreadID: id, Completed: err == nil, Rejected: err != nil})
+					}
+					mu.Unlock()
 				}
-				refusals = append(refusals, rootErr)
-				if progress != nil {
-					progress(ThreadDeleteProgress{ThreadID: id, Rejected: true})
-				}
-				continue
+			})
+		}
+		workers.Wait()
+		deleted := make([]string, 0, len(ids))
+		for i, id := range ids {
+			if completed[i] {
+				deleted = append(deleted, id)
 			}
-			deleted = append(deleted, id)
-			if progress != nil {
-				progress(ThreadDeleteProgress{ThreadID: id, Completed: true})
-			}
+		}
+		if fatal != nil || parent.Err() != nil {
+			return deleted, errors.Join(fatal, parent.Err(), errors.Join(refusals...))
 		}
 		if len(refusals) > 0 {
 			return deleted, &threadDeleteRefusals{errors.Join(refusals...)}
 		}
 		return deleted, nil
 	})
+}
+
+type threadDeleteWorker struct {
+	client *threadAdminClient
+}
+
+func (w *threadDeleteWorker) delete(ctx context.Context, home, id string, check func(context.Context, string) error) error {
+	if w.client == nil {
+		startCtx, cancel := context.WithTimeout(ctx, threadDeleteRequestTimeout)
+		client, err := startThreadAdminClient(startCtx, home)
+		cancel()
+		if err != nil {
+			return err
+		}
+		w.client = client
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, threadDeleteRequestTimeout)
+	defer cancel()
+	return w.client.deleteThread(requestCtx, id, check)
+}
+
+func (w *threadDeleteWorker) stop() {
+	if w.client == nil {
+		return
+	}
+	w.client.close()
+	timer := time.NewTimer(threadDeleteShutdownTimeout)
+	defer timer.Stop()
+	select {
+	case <-w.client.terminated:
+	case <-timer.C:
+	}
+	w.client = nil
+}
+
+func individualThreadDeleteRefusal(err error) bool {
+	var rpcErr *threadAdminRPCError
+	var checkErr *threadDeleteCheckFailed
+	return errors.As(err, &checkErr) || (errors.As(err, &rpcErr) && rpcErr.individualRefusal())
 }
 
 // IsThreadDeleteRejected reports an individual refusal or safety skip, separate
