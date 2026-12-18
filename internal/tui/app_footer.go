@@ -332,6 +332,11 @@ func (m Model) dashboardStorageAction(width int) string {
 		return ""
 	}
 	action := footerNavAction("Storage", "›").render()
+	if !m.privacyMode && m.codexCleanup == nil && width >= 54 {
+		if size := m.svc.CachedCodexReviewBytes(m.currentTime()); size > 0 {
+			action = footerNavAction("Storage", "Codex orphans · "+formatCodexCleanupBytes(size)+" ›").render()
+		}
+	}
 	if space, known := m.svc.CachedCodexDiskSpace(); known && space.Available < space.Low && width >= 36 {
 		return renderFooterAlert(fmt.Sprintf("Disk %.1f GiB free", float64(space.Available)/(1<<30))) + "  " + action
 	}

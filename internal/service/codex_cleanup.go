@@ -704,6 +704,45 @@ func auditCodexCleanupInventory(ctx context.Context, options CodexCleanupAuditOp
 	return audit, nil
 }
 
+const codexReviewAfterKey = "codex_orphan_review_after"
+
+// CachedCodexReviewBytes is safe on the dashboard render path. Only the
+// periodic orphan audit contributes to this hint, never a custom selection.
+func (s *Service) CachedCodexReviewBytes(now time.Time) int64 {
+	if now.Unix() < s.codexReviewAfter.Load() {
+		return 0
+	}
+	return s.codexOrphanBytes.Load()
+}
+
+func (s *Service) loadCodexReviewDelay(ctx context.Context) {
+	if s.store == nil {
+		return
+	}
+	value, ok, err := s.store.RuntimeSetting(ctx, codexReviewAfterKey)
+	if err != nil {
+		log.Printf("Read Codex cleanup reminder: %v", err)
+		return
+	}
+	if ok {
+		if until, err := time.Parse(time.RFC3339, value); err == nil {
+			// A manual review may have completed during startup.
+			s.codexReviewAfter.CompareAndSwap(0, until.Unix())
+		}
+	}
+}
+
+// DeferCodexReview runs off the UI thread after a successful review screen load.
+func (s *Service) DeferCodexReview(ctx context.Context, now time.Time) {
+	until := now.UTC().Add(7 * 24 * time.Hour)
+	s.codexReviewAfter.Store(until.Unix())
+	if s.store != nil {
+		if err := s.store.SetRuntimeSetting(ctx, codexReviewAfterKey, until.Format(time.RFC3339)); err != nil {
+			log.Printf("Save Codex cleanup reminder: %v", err)
+		}
+	}
+}
+
 // StartCodexCleanupAuditor performs read-only periodic audits by default.
 // Only an interactive host with live thread snapshots and a standing retention
 // policy may also reclaim verified session trees over the configured ceiling.
@@ -714,6 +753,7 @@ func (s *Service) StartCodexCleanupAuditor(ctx context.Context, loadedThreadIDs 
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	s.loadCodexReviewDelay(ctx)
 	for {
 		options := CodexCleanupAuditOptions{}
 		if loadedThreadIDs != nil {
@@ -742,6 +782,9 @@ func (s *Service) StartCodexCleanupAuditor(ctx context.Context, loadedThreadIDs 
 		}
 		if err != nil {
 			snapshot.Error = err.Error()
+			s.codexOrphanBytes.Store(0)
+		} else {
+			s.codexOrphanBytes.Store(audit.RecoverableBytes)
 		}
 		s.codexCleanupAuditMu.Lock()
 		s.codexCleanupAuditLatest = snapshot

@@ -690,7 +690,7 @@ func TestCodexCleanupOverviewShowsModesAndRetainedGuidance(t *testing.T) {
 	}
 }
 
-func TestCodexCleanupLandingReviewsAllEligibleBeforeDeleting(t *testing.T) {
+func TestCodexCleanupLandingReviewsOnlyOrphansBeforeDeleting(t *testing.T) {
 	now := time.Now()
 	first, second := codexCleanupTestGroup(now), codexCleanupTestGroup(now)
 	first.Category = service.CodexCleanupOrphaned
@@ -699,16 +699,22 @@ func TestCodexCleanupLandingReviewsAllEligibleBeforeDeleting(t *testing.T) {
 	first.Threads = append(first.Threads, first.Threads[0])
 	first.RootThreadCount++
 	first.RecoverableBytes = 4 << 30
-	second.Category = service.CodexCleanupMissing
-	second.InactiveDays = service.CodexCleanupMissingDays
-	second.WorktreePath = "/tmp/missing-other"
+	second.Category = service.CodexCleanupOrphaned
+	second.InactiveDays = 7
+	second.WorktreePath = "/tmp/other-orphan"
 	second.RecoverableBytes = 3 << 30
+	stale, missing := second, second
+	stale.Category, stale.WorktreePath = service.CodexCleanupStale, "/tmp/open"
+	missing.Category, missing.WorktreePath = service.CodexCleanupMissing, "/tmp/unknown"
 	overview := service.CodexCleanupOverview{Audits: map[service.CodexCleanupCategory]service.CodexCleanupAudit{
-		first.Category:  {Groups: []service.CodexCleanupWorktreeGroup{first}, Storage: service.CodexCleanupStorage{TotalBytes: 53 << 30}},
-		second.Category: {Groups: []service.CodexCleanupWorktreeGroup{second}, Storage: service.CodexCleanupStorage{TotalBytes: 53 << 30}},
+		first.Category:   {Groups: []service.CodexCleanupWorktreeGroup{first, second}, Storage: service.CodexCleanupStorage{TotalBytes: 53 << 30}, RecoverableBytes: 7 << 30, EligibleRootThreads: 3, EligibleDescendants: 4},
+		stale.Category:   {Groups: []service.CodexCleanupWorktreeGroup{stale}},
+		missing.Category: {Groups: []service.CodexCleanupWorktreeGroup{missing}},
 	}}
-	m := Model{codexCleanup: &codexCleanupDialogState{Loading: true, Category: codexCleanupAllEligible}}
-	updated, _ := m.applyCodexCleanupAudit(codexCleanupAuditMsg{audit: codexCleanupAuditForCategory(overview, codexCleanupAllEligible), overview: overview,
+	opened, _ := (Model{}).openCodexCleanup()
+	m := opened.(Model)
+	m.codexCleanup.AuditCancel()
+	updated, _ := m.applyCodexCleanupAudit(codexCleanupAuditMsg{audit: codexCleanupAuditForCategory(overview, m.codexCleanup.Category), overview: overview,
 		lcrStorage: &service.LCRStorageUsage{Available: true, Partial: true, TotalBytes: 99 << 30, DiagnosticsBytes: 1 << 30}})
 	m = updated.(Model)
 	d := m.codexCleanup
@@ -726,6 +732,15 @@ func TestCodexCleanupLandingReviewsAllEligibleBeforeDeleting(t *testing.T) {
 	if d.Focus != cleanupFocusReview || len(d.Chosen) != 0 || d.Deleting {
 		t.Fatal("landing must focus a review without starting deletion")
 	}
+	d.Customizing = true
+	d.selectOverviewCategory(codexCleanupAllEligible)
+	if len(d.Audit.Groups) != 4 {
+		t.Fatal("custom review should still offer all categories")
+	}
+	d.showCleanupLanding()
+	if d.Category != service.CodexCleanupOrphaned || len(d.Audit.Groups) != 2 {
+		t.Fatal("returning to Storage broadened the review")
+	}
 	updated, cmd := m.updateCodexCleanupMode(tea.KeyMsg{Type: tea.KeyEnter})
 	m = updated.(Model)
 	if cmd != nil || !d.Confirming || d.ReviewDelete || d.Deleting {
@@ -734,7 +749,7 @@ func TestCodexCleanupLandingReviewsAllEligibleBeforeDeleting(t *testing.T) {
 	review := ansi.Strip(renderCodexCleanupConfirmation(d, 68))
 	for _, want := range []string{
 		"Delete 7 sessions permanently",
-		"Minimum inactivity · 7 days (30 days for Missing folders)",
+		"Minimum inactivity · 7 days",
 		"Newest activity in this batch · " + first.LastActivity.Local().Format("Jan 2, 2006 15:04 MST"),
 	} {
 		if !strings.Contains(review, want) {
