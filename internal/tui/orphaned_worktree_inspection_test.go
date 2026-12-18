@@ -13,6 +13,12 @@ import (
 )
 
 func TestUnknownOrphanedWorktreeHotkeyOpensPersistentInspectionDialog(t *testing.T) {
+	t.Run("linked workspace", func(t *testing.T) { checkOrphanInspection(t, "") })
+	t.Run("agent task", func(t *testing.T) { checkOrphanInspection(t, model.ProjectKindAgentTask) })
+}
+
+func checkOrphanInspection(t *testing.T, kind model.ProjectKind) {
+	t.Helper()
 	rootPath := "/tmp/repo"
 	orphanPath := "/tmp/lcroom-agent-task-retained"
 	m := Model{
@@ -26,6 +32,7 @@ func TestUnknownOrphanedWorktreeHotkeyOpensPersistentInspectionDialog(t *testing
 		}},
 		orphanedWorktreesByRoot: map[string][]model.ProjectSummary{
 			rootPath: {{
+				Kind:                 kind,
 				Name:                 "lcroom-agent-task-retained",
 				Path:                 orphanPath,
 				PresentOnDisk:        true,

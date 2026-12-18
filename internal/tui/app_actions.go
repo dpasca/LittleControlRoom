@@ -1334,10 +1334,13 @@ func (m Model) setProjectArchivedCmd(project model.ProjectSummary, archived bool
 }
 
 func (m Model) openHideActionForSelection() (tea.Model, tea.Cmd) {
-	project, ok := m.selectedProject()
+	row, project, ok := m.selectedProjectRow()
 	if !ok {
 		m.status = "No project selected"
 		return m, nil
+	}
+	if row.Kind == projectListRowOrphaned {
+		return m, m.openWorktreeRemoveConfirmForSelection()
 	}
 	switch model.NormalizeProjectKind(project.Kind) {
 	case model.ProjectKindAgentTask:
@@ -1348,13 +1351,11 @@ func (m Model) openHideActionForSelection() (tea.Model, tea.Cmd) {
 	case model.ProjectKindScratchTask:
 		return m, m.openScratchTaskActionConfirmForSelection()
 	}
-	if row, project, ok := m.selectedProjectRow(); ok {
-		if (row.Kind == projectListRowWorktree || row.Kind == projectListRowOrphaned) && project.WorktreeKind == model.WorktreeKindLinked {
-			return m, m.openWorktreeRemoveConfirmForSelection()
-		}
-		if projectIsWorktreeRoot(project) && m.orphanedWorktreeCount(projectWorktreeRootPath(project)) > 0 {
-			return m, m.openWorktreeRemoveConfirmForSelection()
-		}
+	if row.Kind == projectListRowWorktree && project.WorktreeKind == model.WorktreeKindLinked {
+		return m, m.openWorktreeRemoveConfirmForSelection()
+	}
+	if projectIsWorktreeRoot(project) && m.orphanedWorktreeCount(projectWorktreeRootPath(project)) > 0 {
+		return m, m.openWorktreeRemoveConfirmForSelection()
 	}
 	m.status = "Select an agent task or linked worktree to trash or remove it"
 	return m, nil
