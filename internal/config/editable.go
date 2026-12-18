@@ -599,8 +599,9 @@ func SaveEditableSettings(path string, settings EditableSettings) error {
 		return fmt.Errorf("config path is required")
 	}
 	var fileOnly struct {
-		PrivateReaders *[]string    `toml:"private_readers,omitempty"`
-		OwnerBoards    []OwnerBoard `toml:"owner_boards,omitempty"`
+		CodexReviewChosen bool         `toml:"codex_review_chosen,omitempty"`
+		PrivateReaders    *[]string    `toml:"private_readers,omitempty"`
+		OwnerBoards       []OwnerBoard `toml:"owner_boards,omitempty"`
 	}
 	if err := readOptionalConfigFields(path, &fileOnly); err != nil {
 		return err
@@ -610,6 +611,10 @@ func SaveEditableSettings(path string, settings EditableSettings) error {
 		return fmt.Errorf("encode file-only settings: %w", err)
 	}
 	content := renderEditableSettings(settings) + string(encoded)
+	return installSettings(path, content)
+}
+
+func installSettings(path, content string) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create config directory: %w", err)

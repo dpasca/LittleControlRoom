@@ -9,17 +9,20 @@ import (
 type Preset string
 
 const (
-	PresetYolo     Preset = "yolo"
-	PresetFullAuto Preset = "full-auto"
-	PresetSafe     Preset = "safe"
+	PresetApproveForMe Preset = "approve-for-me"
+	PresetYolo         Preset = "yolo"
+	PresetFullAuto     Preset = "full-auto"
+	PresetSafe         Preset = "safe"
 )
 
 func DefaultPreset() Preset {
-	return PresetYolo
+	return PresetApproveForMe
 }
 
 func ParsePreset(raw string) (Preset, error) {
 	switch normalizePreset(raw) {
+	case string(PresetApproveForMe):
+		return PresetApproveForMe, nil
 	case string(PresetYolo):
 		return PresetYolo, nil
 	case string(PresetFullAuto):
@@ -27,7 +30,7 @@ func ParsePreset(raw string) (Preset, error) {
 	case string(PresetSafe):
 		return PresetSafe, nil
 	default:
-		return "", fmt.Errorf("codex launch preset must be one of: yolo, full-auto, safe")
+		return "", fmt.Errorf("codex launch preset must be one of: approve-for-me, yolo, full-auto, safe")
 	}
 }
 
@@ -43,8 +46,10 @@ func (p Preset) DisplayName() string {
 		return "Full Auto"
 	case PresetSafe:
 		return "Safe"
-	default:
+	case PresetYolo:
 		return "YOLO"
+	default:
+		return "Approve for me"
 	}
 }
 
@@ -54,8 +59,10 @@ func (p Preset) StartNotice() string {
 		return "Full Auto mode; expect approval prompts and extra interaction."
 	case PresetSafe:
 		return "Safe mode; expect frequent approval prompts and a lot of manual interaction."
-	default:
+	case PresetYolo:
 		return "YOLO mode."
+	default:
+		return "Approve for me mode."
 	}
 }
 
@@ -65,9 +72,11 @@ func (p Preset) CLIArgs() []string {
 		return []string{"--sandbox", "workspace-write", "--ask-for-approval", "on-request"}
 	case PresetSafe:
 		return []string{"--sandbox", "read-only", "--ask-for-approval", "on-request"}
-	default:
+	case PresetYolo:
 		// Official long-form equivalent of the supported --yolo alias.
 		return []string{"--dangerously-bypass-approvals-and-sandbox"}
+	default:
+		return []string{"--approve-for-me"}
 	}
 }
 

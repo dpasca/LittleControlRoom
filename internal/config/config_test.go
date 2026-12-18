@@ -1713,3 +1713,46 @@ func TestParseMigratesRetiredLCAgentBalancedPreset(t *testing.T) {
 		t.Fatal("save/reload restored the retired preset")
 	}
 }
+
+func TestSavedYoloReviewChoice(t *testing.T) {
+	for _, choice := range []codexcli.Preset{codexcli.PresetYolo, codexcli.PresetApproveForMe} {
+		t.Run(string(choice), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.toml")
+			const tail = " # saved\n[extra]\nname = 'preserved'\n"
+			content := "codex_launch_preset = 'yolo'" + tail
+			if choice == codexcli.PresetYolo {
+				content = "codex_review_chosen = false\n" + content
+			}
+			if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+				t.Fatal(err)
+			}
+			parse := func(extra ...string) AppConfig {
+				cfg, err := Parse("tui", append([]string{"--config", path}, extra...))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return cfg
+			}
+			if !parse().OfferCodexReview || parse("--codex-launch-preset", "yolo").OfferCodexReview {
+				t.Fatal("expected prompt only without an override")
+			}
+			if err := SaveCodexReviewChoice(path, choice); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil || !strings.HasSuffix(string(raw), tail) {
+				t.Fatalf("unrelated settings changed: %q, %v", raw, err)
+			}
+			cfg := parse()
+			if cfg.OfferCodexReview || cfg.CodexLaunchPreset != choice {
+				t.Fatalf("unexpected choice %s, prompt %t", cfg.CodexLaunchPreset, cfg.OfferCodexReview)
+			}
+			if err := SaveEditableSettings(path, EditableSettingsFromAppConfig(cfg)); err != nil {
+				t.Fatal(err)
+			}
+			if parse().OfferCodexReview {
+				t.Fatal("settings save lost choice")
+			}
+		})
+	}
+}

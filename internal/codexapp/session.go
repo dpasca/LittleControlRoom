@@ -467,12 +467,13 @@ type threadStartParams struct {
 }
 
 type threadResumeParams struct {
-	ServiceTier      string                              `json:"serviceTier,omitempty"`
-	ThreadID         string                              `json:"threadId"`
-	ApprovalPolicy   string                              `json:"approvalPolicy"`
-	Sandbox          string                              `json:"sandbox"`
-	ExcludeTurns     bool                                `json:"excludeTurns,omitempty"`
-	InitialTurnsPage *threadResumeInitialTurnsPageParams `json:"initialTurnsPage,omitempty"`
+	ApprovalsReviewer string                              `json:"approvalsReviewer,omitempty"`
+	ServiceTier       string                              `json:"serviceTier,omitempty"`
+	ThreadID          string                              `json:"threadId"`
+	ApprovalPolicy    string                              `json:"approvalPolicy"`
+	Sandbox           string                              `json:"sandbox"`
+	ExcludeTurns      bool                                `json:"excludeTurns,omitempty"`
+	InitialTurnsPage  *threadResumeInitialTurnsPageParams `json:"initialTurnsPage,omitempty"`
 }
 
 type threadResumeInitialTurnsPageParams struct {

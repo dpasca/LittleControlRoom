@@ -4247,7 +4247,7 @@ func newSettingsFields(settings config.EditableSettings) []settingsField {
 		),
 		newSettingsField(
 			"Codex launch mode",
-			"Accepted values: yolo, full-auto, safe. YOLO is the default. Anything else adds a lot more approval prompts and user interaction; safe is the most interruption-heavy.",
+			"approve-for-me (default) uses Codex automatic review and workspace-write. OpenCode keeps YOLO with this preset. Other options: full-auto, safe, yolo.",
 			string(settings.CodexLaunchPreset),
 			24,
 			settingsSectionAI,

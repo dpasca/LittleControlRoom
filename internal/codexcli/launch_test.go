@@ -65,22 +65,26 @@ func TestBuildLaunchPlanRequiresProjectPath(t *testing.T) {
 	}
 }
 
-func TestBuildLaunchPlanDefaultsToYoloPreset(t *testing.T) {
+func TestBuildLaunchPlanDefaultsToApproveForMe(t *testing.T) {
 	plan, err := BuildLaunchPlan("/tmp/demo", "", "", true, "")
 	if err != nil {
 		t.Fatalf("BuildLaunchPlan() error = %v", err)
 	}
-	if plan.Preset != PresetYolo {
-		t.Fatalf("plan.Preset = %s, want %s", plan.Preset, PresetYolo)
+	if args := plan.Command().Args; len(args) != 4 || args[1] != "--approve-for-me" {
+		t.Fatalf("unexpected default command %v", args)
+	}
+	if plan.Preset != PresetApproveForMe {
+		t.Fatalf("plan.Preset = %s, want %s", plan.Preset, PresetApproveForMe)
 	}
 }
 
 func TestParsePreset(t *testing.T) {
 	tests := map[string]Preset{
-		"yolo":      PresetYolo,
-		"full-auto": PresetFullAuto,
-		"full_auto": PresetFullAuto,
-		"safe":      PresetSafe,
+		"approve-for-me": PresetApproveForMe,
+		"yolo":           PresetYolo,
+		"full-auto":      PresetFullAuto,
+		"full_auto":      PresetFullAuto,
+		"safe":           PresetSafe,
 	}
 	for raw, want := range tests {
 		got, err := ParsePreset(raw)

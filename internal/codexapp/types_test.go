@@ -1368,6 +1368,12 @@ func TestPresetMappings(t *testing.T) {
 		wantSandbox  string
 	}{
 		{
+			name:         "approve-for-me",
+			preset:       codexcli.PresetApproveForMe,
+			wantApproval: "on-request",
+			wantSandbox:  "workspace-write",
+		},
+		{
 			name:         "yolo",
 			preset:       codexcli.PresetYolo,
 			wantApproval: "never",
@@ -1513,6 +1519,19 @@ func TestSnapshotBackgroundWaitSummary(t *testing.T) {
 	} {
 		if got := tc.snapshot.BackgroundWaitSummary(); got != tc.want {
 			t.Errorf("%s: BackgroundWaitSummary() = %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+func TestCodexAppServerApprovalSwitch(t *testing.T) {
+	for preset, want := range map[codexcli.Preset]string{
+		codexcli.DefaultPreset(): "codex --approve-for-me app-server",
+		codexcli.PresetYolo:      "codex app-server",
+		codexcli.PresetFullAuto:  "codex app-server",
+		codexcli.PresetSafe:      "codex app-server",
+	} {
+		if got := strings.Join(codexAppServerCommand(preset).Args, " "); got != want {
+			t.Errorf("preset %s: got %q, want %q", preset, got, want)
 		}
 	}
 }

@@ -203,6 +203,22 @@ func Run(programName string, args []string) int {
 		}
 	}
 
+	if subcmd == "tui" && cfg.OfferCodexReview {
+		choice, err := tui.ChooseCodexReview(ctx)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Codex launch choice failed: %v\n", err)
+			return 1
+		}
+		if choice == "" {
+			return 0
+		}
+		if err := config.SaveCodexReviewChoice(cfg.ConfigPath, choice); err != nil {
+			fmt.Fprintf(os.Stderr, "Could not save Codex launch choice: %v\n", err)
+			return 1
+		}
+		cfg.CodexLaunchPreset = choice
+		cfg.OfferCodexReview = false
+	}
 	st, err := store.Open(cfg.DBPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "open store: %v\n", err)

@@ -218,6 +218,7 @@ func TestResumeThreadResponseUsesRecentCompletePage(t *testing.T) {
 func TestResumeThreadResponseFallsBackForLegacyAppServer(t *testing.T) {
 	callCount := 0
 	s := &appServerSession{
+		preset:      "approve-for-me",
 		projectPath: "/tmp/demo",
 		entryIndex:  make(map[string]int),
 		notify:      func() {},
@@ -229,6 +230,9 @@ func TestResumeThreadResponseFallsBackForLegacyAppServer(t *testing.T) {
 			request, ok := params.(threadResumeParams)
 			if !ok {
 				return nil, fmt.Errorf("params = %#v, want threadResumeParams", params)
+			}
+			if request.ApprovalsReviewer != "auto_review" {
+				t.Fatalf("resume reviewer = %q", request.ApprovalsReviewer)
 			}
 			switch callCount {
 			case 1:

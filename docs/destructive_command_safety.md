@@ -38,9 +38,8 @@ the recovery and containment layers. This feature is an additional seatbelt.
 | LCAgent `run_command` | Structural Bash/Zsh parsing before command policy and execution | Non-recursive removal follows normal command permissions; recursive or option-ambiguous `rm` is denied at every autonomy level. |
 | LCAgent `start_process` | The same structural parsing before approval and process-broker launch | A Low approval or switch to Medium cannot bypass the denial. |
 
-The Codex launch preset is otherwise unchanged: its default `yolo` mode keeps
-its cross-directory read/write reach and does not acquire a workspace-only
-sandbox. Claude Code now has an independent permission setting that defaults to
+Codex defaults to `approve-for-me` with workspace-write and automatic review.
+Explicit `yolo` retains unrestricted cross-directory access. Claude Code now has an independent permission setting that defaults to
 `auto`; this guard remains a separate invariant rather than relying on Auto's
 classifier.
 

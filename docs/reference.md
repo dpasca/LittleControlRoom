@@ -136,7 +136,7 @@ include_paths = [
 exclude_paths = []
 exclude_project_patterns = []
 claude_permission_mode = "auto"
-codex_launch_preset = "yolo"
+codex_launch_preset = "approve-for-me"
 # /resolve preselects this provider independently of ordinary launch defaults.
 # Confirming another provider remembers it for next time.
 # Values: codex (default), opencode, claude_code, or lcagent.
@@ -202,7 +202,7 @@ Policy downgrades and `off` are enforced against already-running calls through t
 The resolver default is intentionally independent of the selected project's recent sessions and the provider last used for ordinary tasks. Starting a resolver also does not change the ordinary-task default. The chooser shows known setup or availability problems before launch. If the confirmed provider cannot start, repair fails visibly without silently falling back to another provider, and the Git conflicts remain untouched.
 
 Embedded Codex keeps the filesystem reach and approval behavior selected by
-`codex_launch_preset`; the default remains `yolo`. Little Control Room adds a
+`codex_launch_preset`; the default is `approve-for-me`. Little Control Room adds a
 narrow destructive-command seatbelt to every LCR-managed embedded Codex
 session. Its PATH-pinned `rm` shim permits plain `rm -rf /tmp/<name>` only when
 every operand is unambiguous and its parent resolves below `/tmp`; ordinary
@@ -333,7 +333,7 @@ exclude_project_patterns = [
   "archive-*",
 ]
 claude_permission_mode = "auto"
-codex_launch_preset = "yolo"
+codex_launch_preset = "approve-for-me"
 conflict_resolver_provider = "codex"
 playwright_management_mode = "managed"
 playwright_default_browser_mode = "headless"
@@ -701,7 +701,7 @@ same tracked TODO, worktree, and engineer launch.
 - `--exclude-paths "~/dev/repos/archive,~/dev/repos/tmp"`
 - `--exclude-project-patterns "client-*,archive-*"`
 - `--claude-permission-mode "auto"`
-- `--codex-launch-preset "yolo"`
+- `--codex-launch-preset "approve-for-me"`
 - `--codex-home "~/.codex"`
 - `--opencode-home "~/.local/share/opencode"`
 - `--claude-code-home "~/.claude"`
@@ -771,6 +771,6 @@ same tracked TODO, worktree, and engineer launch.
 - The main list uses `RUN` for the saved or active managed runtime summary, and `!` inside `RUN` when Little Control Room detects a managed port conflict.
 - The project detail pane keeps project metadata only, while the dedicated runtime pane shows runtime command, state, ports, URL, conflicts or errors, and the captured output tail. When output is available, **Copy output** places that selected process's plain-text output on the clipboard, while **Add TODO** opens a prefilled, editable failure report under the repository-scoped project; press `Ctrl+S` there to save it.
 - `claude_permission_mode` independently controls embedded Claude Code. It defaults to `auto`; existing config files do not need to add the key, including those with `codex_launch_preset = "yolo"`. The other accepted values are `bypassPermissions`, `acceptEdits`, `manual`, `dontAsk`, and `plan`. Auto mode requires a compatible Claude Code release and supported model/account route. If Claude reports that it actually started in another mode, LCR shows that effective mode in the pane badge and emits a fallback notice. See Anthropic's [permission modes](https://code.claude.com/docs/en/permission-modes) and [Auto mode configuration](https://code.claude.com/docs/en/auto-mode-config).
-- `codex_launch_preset` controls Codex and OpenCode only. Its default remains `yolo`; changing it no longer changes Claude Code permissions.
+- `codex_launch_preset` controls Codex and OpenCode only. The default `approve-for-me` passes the native Codex `--approve-for-me` switch for new and resumed sessions. Codex automatically reviews escalation requests under workspace-write. OpenCode keeps its previous YOLO behavior with this setting. Other choices are `full-auto`, `safe`, and `yolo`. On the first interactive launch with a saved `yolo`, press `a` to switch or `Y` to keep YOLO. Both choices take effect immediately and set `codex_review_chosen = true` in the same config. Enter and Escape leave the question open. Ctrl+C exits without saving. An explicit `--codex-launch-preset` skips the prompt for that run. To change modes later, open Settings → Codex launch mode.
 - `conflict_resolver_provider` controls which provider the `/resolve` chooser preselects. The default is `codex`, and confirming another choice remembers it.
 - CLI flags override config file values.

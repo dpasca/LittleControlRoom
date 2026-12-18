@@ -561,7 +561,7 @@ func readLines(r io.Reader, handle func([]byte)) error {
 
 func approvalPolicyForPreset(p codexcli.Preset) string {
 	switch p {
-	case codexcli.PresetFullAuto, codexcli.PresetSafe:
+	case codexcli.PresetApproveForMe, codexcli.PresetFullAuto, codexcli.PresetSafe:
 		return "on-request"
 	default:
 		return "never"
@@ -570,7 +570,7 @@ func approvalPolicyForPreset(p codexcli.Preset) string {
 
 func sandboxModeForPreset(p codexcli.Preset) string {
 	switch p {
-	case codexcli.PresetFullAuto:
+	case codexcli.PresetApproveForMe, codexcli.PresetFullAuto:
 		return "workspace-write"
 	case codexcli.PresetSafe:
 		return "read-only"

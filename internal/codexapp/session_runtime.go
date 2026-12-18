@@ -25,8 +25,15 @@ import (
 // reader scrolls to the top of the transcript.
 const codexResumeInitialTurnLimit = 8
 
+func codexAppServerCommand(preset codexcli.Preset) *exec.Cmd {
+	if preset == codexcli.PresetApproveForMe {
+		return exec.Command("codex", "--approve-for-me", "app-server")
+	}
+	return exec.Command("codex", "app-server")
+}
+
 func (s *appServerSession) start(req LaunchRequest) error {
-	cmd := exec.Command("codex", "app-server")
+	cmd := codexAppServerCommand(s.preset)
 	cmd.Dir = req.ProjectPath
 	applyCodexMCPOverrides(cmd, req)
 	configureAppServerCommand(cmd)
@@ -308,6 +315,14 @@ func (s *appServerSession) resumeThreadResponse(ctx context.Context, threadID st
 			SortDirection: "desc",
 			ItemsView:     "full",
 		},
+	}
+	// Resume restores the saved reviewer even when --approve-for-me is set.
+	// Select the native reviewer again so changing presets works both ways.
+	switch s.preset {
+	case codexcli.PresetApproveForMe:
+		params.ApprovalsReviewer = "auto_review"
+	case codexcli.PresetFullAuto, codexcli.PresetSafe:
+		params.ApprovalsReviewer = "user"
 	}
 	result, err := s.call(ctx, "thread/resume", params)
 	if err != nil {

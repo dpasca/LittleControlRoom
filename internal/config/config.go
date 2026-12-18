@@ -21,6 +21,7 @@ import (
 )
 
 type AppConfig struct {
+	OfferCodexReview          bool
 	AIBackend                 AIBackend
 	BossChatBackend           AIBackend
 	BossChatModel             string
@@ -218,6 +219,7 @@ func (c AppConfig) OpenAICompatibleModel(backend AIBackend) string {
 }
 
 type fileConfig struct {
+	CodexReviewChosen         bool                     `toml:"codex_review_chosen"`
 	AIBackend                 string                   `toml:"ai_backend"`
 	BossChatBackend           string                   `toml:"boss_chat_backend"`
 	BossChatModel             *string                  `toml:"boss_chat_model"`
@@ -416,7 +418,7 @@ func Parse(subcmd string, args []string) (AppConfig, error) {
 	lcagentWebSearchEngineID := fs.String("lcagent-web-search-engine-id", cfg.LCAgentWebSearchEngineID, "LCAgent Google Programmable Search engine ID")
 	lcagentWebSearchURL := fs.String("lcagent-web-search-url", cfg.LCAgentWebSearchURL, "LCAgent web search endpoint URL, used by SearXNG")
 	claudePermissionMode := fs.String("claude-permission-mode", string(cfg.ClaudePermissionMode), "Claude Code permission mode: auto, bypassPermissions, acceptEdits, manual, dontAsk, or plan")
-	codexLaunchPreset := fs.String("codex-launch-preset", string(cfg.CodexLaunchPreset), "Codex launch preset: yolo, full-auto, or safe")
+	codexLaunchPreset := fs.String("codex-launch-preset", string(cfg.CodexLaunchPreset), "Codex launch preset: approve-for-me, yolo, full-auto, or safe")
 	conflictResolverProvider := fs.String("conflict-resolver-provider", string(cfg.ConflictResolverProvider), "Provider for /resolve conflict repair: codex, opencode, claude_code, or lcagent")
 	playwrightStateRetention := fs.Duration("playwright-state-retention", cfg.PlaywrightCleanupPolicy.RetentionPeriod, "Retention period for inactive managed Playwright state; 0 disables age-based expiry")
 	playwrightCleanupInterval := fs.Duration("playwright-state-cleanup-interval", cfg.PlaywrightCleanupPolicy.CleanupInterval, "Cleanup interval for managed Playwright state")
@@ -455,6 +457,11 @@ func Parse(subcmd string, args []string) (AppConfig, error) {
 		return AppConfig{}, err
 	}
 
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "codex-launch-preset" {
+			cfg.OfferCodexReview = false
+		}
+	})
 	parsedConfigPath, err := resolveConfigPath(*configPath)
 	if err != nil {
 		return AppConfig{}, err
@@ -882,6 +889,7 @@ func applyConfigFile(cfg *AppConfig) error {
 			return fmt.Errorf("config codex_launch_preset: %w", err)
 		}
 		cfg.CodexLaunchPreset = preset
+		cfg.OfferCodexReview = preset == codexcli.PresetYolo && !fc.CodexReviewChosen
 	}
 	if fc.ConflictResolverProvider != nil {
 		provider, err := ParseConflictResolverProvider(*fc.ConflictResolverProvider)

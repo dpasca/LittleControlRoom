@@ -1206,13 +1206,21 @@ func (m *Manager) SetIdleProtectedProject(projectPath string) {
 	}
 }
 
+func (req *LaunchRequest) applyLaunchPreset() {
+	if req.Preset == "" {
+		req.Preset = codexcli.DefaultPreset()
+	}
+	// Automatic review is Codex-only. Preserve OpenCode's previous default and badge.
+	if req.Provider.Normalized() == ProviderOpenCode && req.Preset == codexcli.PresetApproveForMe {
+		req.Preset = codexcli.PresetYolo
+	}
+}
+
 func (m *Manager) Open(req LaunchRequest) (Session, bool, error) {
 	if m == nil {
 		return nil, false, fmt.Errorf("manager required")
 	}
-	if req.Preset == "" {
-		req.Preset = codexcli.DefaultPreset()
-	}
+	req.applyLaunchPreset()
 	if err := req.Validate(); err != nil {
 		return nil, false, err
 	}
@@ -1398,9 +1406,7 @@ func (m *Manager) OpenParallel(req LaunchRequest) (Session, bool, error) {
 	if m == nil {
 		return nil, false, fmt.Errorf("manager required")
 	}
-	if req.Preset == "" {
-		req.Preset = codexcli.DefaultPreset()
-	}
+	req.applyLaunchPreset()
 	if err := req.Validate(); err != nil {
 		return nil, false, err
 	}
