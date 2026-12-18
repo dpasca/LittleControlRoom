@@ -1081,7 +1081,61 @@ func orphanedWorktreeListSummary(cleanupKind service.ResidualWorktreeCleanupKind
 	}
 }
 
+type worktreeSettingMsg struct {
+	path, status string
+	err          error
+}
+
+func (m *Model) setWorktreeSetting(action, sessionID string) tea.Cmd {
+	if m.worktreeSettingBusy {
+		return nil
+	}
+	row, project, ok := m.selectedProjectRow()
+	if !ok || row.Kind != projectListRowWorktree || project.WorktreeKind != model.WorktreeKindLinked {
+		m.status = "Select a linked worktree"
+		return nil
+	}
+	if m.svc == nil {
+		m.status = "Service unavailable"
+		return nil
+	}
+	if _, busy := m.pendingGitOperation(project.Path); busy {
+		m.status = "Wait for the Git operation to finish"
+		return nil
+	}
+	m.worktreeSettingBusy = true
+	m.status = "Saving worktree setting..."
+	snapshot := *m
+	return func() tea.Msg {
+		ctx, cancel := snapshot.actionContext(tuiQuickActionTimeout)
+		defer cancel()
+		msg := worktreeSettingMsg{path: project.Path}
+		st := snapshot.svc.Store()
+		switch action {
+		case "owner":
+			msg.status = "Worktree owner linked"
+			if sessionID == "auto" {
+				sessionID = ""
+				msg.status = "Automatic worktree ownership restored"
+			}
+			msg.err = st.SetWorktreeOwner(ctx, project.Path, sessionID)
+		case "private", "normal":
+			msg.status = "Private worktree designation cleared"
+			if action == "private" {
+				msg.status = "Private worktree: merge-back and push disabled"
+			}
+			msg.err = st.SetWorktreePrivate(ctx, project.Path, action == "private")
+		default:
+			msg.err = errors.New("unknown worktree setting")
+		}
+		return msg
+	}
+}
+
 func worktreeIntegrationStatusSummary(project model.ProjectSummary) string {
+	if project.WorktreePrivate {
+		return "private · do not merge or push"
+	}
 	targetBranch := strings.TrimSpace(project.WorktreeParentBranch)
 	if project.RepoConflict {
 		return "integration blocked by unresolved conflicts"
@@ -1094,13 +1148,13 @@ func worktreeIntegrationStatusSummary(project model.ProjectSummary) string {
 		return text
 	}
 	if project.RepoDirty {
-		return worktreeReadyToCommitAndMergeText(targetBranch)
+		return worktreeUncommittedText(targetBranch)
 	}
 	switch project.WorktreeMergeStatus {
 	case model.WorktreeMergeStatusMerged:
 		return worktreeNoChangesToIntegrateText(targetBranch)
 	case model.WorktreeMergeStatusNotMerged:
-		return worktreeReadyToMergeText(targetBranch)
+		return worktreeUnmergedText(targetBranch)
 	default:
 		if targetBranch != "" {
 			return "unavailable for " + targetBranch
@@ -1121,12 +1175,12 @@ func worktreeNothingToMergeText() string {
 	return "nothing to merge"
 }
 
-func worktreeReadyToMergeText(targetBranch string) string {
+func worktreeUnmergedText(targetBranch string) string {
 	targetBranch = strings.TrimSpace(targetBranch)
 	if targetBranch != "" {
-		return "ready to merge into " + targetBranch
+		return "unmerged changes relative to " + targetBranch
 	}
-	return "ready to merge"
+	return "unmerged changes"
 }
 
 func worktreeMergingText(targetBranch string) string {
@@ -1137,12 +1191,12 @@ func worktreeMergingText(targetBranch string) string {
 	return "merge in progress"
 }
 
-func worktreeReadyToCommitAndMergeText(targetBranch string) string {
+func worktreeUncommittedText(targetBranch string) string {
 	targetBranch = strings.TrimSpace(targetBranch)
 	if targetBranch != "" {
-		return "ready to commit and merge into " + targetBranch
+		return "uncommitted changes · parent " + targetBranch
 	}
-	return "ready to commit and merge back"
+	return "uncommitted changes"
 }
 
 func worktreeNothingToMergeStatus(sourceBranch, targetBranch string) string {
@@ -1682,12 +1736,15 @@ func (m Model) worktreeActivityCounts(projects []model.ProjectSummary) (int, int
 }
 
 func worktreeNeedsMergeBack(project model.ProjectSummary) bool {
-	return projectUsesRepoUI(project) &&
+	return !project.WorktreePrivate && projectUsesRepoUI(project) &&
 		project.WorktreeKind == model.WorktreeKindLinked &&
 		project.WorktreeMergeStatus == model.WorktreeMergeStatusNotMerged
 }
 
 func worktreeHasPendingIntegration(project model.ProjectSummary) bool {
+	if project.WorktreePrivate {
+		return false
+	}
 	if !projectUsesRepoUI(project) || project.WorktreeKind != model.WorktreeKindLinked {
 		return false
 	}
@@ -1876,6 +1933,9 @@ func (m Model) worktreeFooterActions(width int) []footerAction {
 }
 
 func (m Model) canMergeWorktreeBack(project model.ProjectSummary) bool {
+	if project.WorktreePrivate {
+		return false
+	}
 	if !projectUsesRepoUI(project) {
 		return false
 	}
@@ -1947,6 +2007,13 @@ func (m Model) worktreeActionHints(project model.ProjectSummary, family []model.
 			hint += " (automatically commits dirty changes first)"
 		}
 		hints = append(hints, hint)
+	}
+	if project.WorktreeKind == model.WorktreeKindLinked {
+		policy := "/wt private"
+		if project.WorktreePrivate {
+			policy = "/wt normal"
+		}
+		hints = append(hints, policy+" · /wt owner <session-id|auto>")
 	}
 	if m.canRemoveWorktree(project) {
 		hints = append(hints, "x or /wt remove")
@@ -2082,6 +2149,10 @@ func (m *Model) openWorktreeMergeConfirmForSelection() tea.Cmd {
 	}
 	if row.Kind != projectListRowWorktree || project.WorktreeKind != model.WorktreeKindLinked {
 		m.status = "Select a linked worktree to merge it back"
+		return nil
+	}
+	if project.WorktreePrivate {
+		m.status = service.ErrPrivateWorktree.Error()
 		return nil
 	}
 	if strings.TrimSpace(project.WorktreeParentBranch) == "" {

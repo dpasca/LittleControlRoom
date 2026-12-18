@@ -2622,7 +2622,7 @@ func TestRenderProjectListSurfacesCleanUnmergedWorktree(t *testing.T) {
 	if !strings.Contains(lines[3], "↳ feat/parallel-lane") || !strings.Contains(lines[3], "M") {
 		t.Fatalf("renderProjectList() should mark the linked worktree row when it needs merging, got %q", lines[3])
 	}
-	if !strings.Contains(lines[3], "ready to merge into master") {
+	if !strings.Contains(lines[3], "unmerged changes relative to master") {
 		t.Fatalf("renderProjectList() should show merge status in the linked worktree summary, got %q", lines[3])
 	}
 }

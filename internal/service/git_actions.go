@@ -230,6 +230,9 @@ func (s *Service) PrepareCommit(ctx context.Context, projectPath string, intent 
 	projectName := commitPreviewProjectName(projectPath, detail.Summary.Name)
 	branchName := commitPreviewBranchName(repoStatus.Branch)
 	canPush, pushWarning := pushAvailability(repoStatus)
+	if detail.Summary.WorktreePrivate {
+		canPush, pushWarning = false, ErrPrivateWorktree.Error()
+	}
 
 	staged := repoStatus.StagedChanges()
 	includedChanges := staged
@@ -484,6 +487,11 @@ func (s *Service) ApplyCommit(ctx context.Context, preview CommitPreview, pushAf
 	if preview.Message == "" {
 		return CommitResult{}, fmt.Errorf("commit message required")
 	}
+	if pushAfterCommit {
+		if err := s.checkWorktreePush(ctx, preview.ProjectPath); err != nil {
+			return CommitResult{}, err
+		}
+	}
 	if pushAfterCommit && !preview.CanPush {
 		return CommitResult{}, fmt.Errorf("commit & push unavailable for this repo")
 	}
@@ -622,7 +630,23 @@ func writeCommitPreviewHashLine(builder interface{ Write([]byte) (int, error) },
 	_, _ = builder.Write([]byte{'\n'})
 }
 
+var ErrPrivateWorktree = errors.New("private worktree: merge-back and push disabled")
+
+func (s *Service) checkWorktreePush(ctx context.Context, path string) error {
+	private, err := s.store.WorktreePrivate(ctx, filepath.Clean(path))
+	if err != nil {
+		return err
+	}
+	if private {
+		return ErrPrivateWorktree
+	}
+	return nil
+}
+
 func (s *Service) PushProject(ctx context.Context, projectPath string) (PushResult, error) {
+	if err := s.checkWorktreePush(ctx, projectPath); err != nil {
+		return PushResult{}, err
+	}
 	if !projectPathExists(projectPath) {
 		return PushResult{}, fmt.Errorf("project not found on disk: %s", projectPath)
 	}

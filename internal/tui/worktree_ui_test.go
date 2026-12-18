@@ -451,7 +451,7 @@ func TestRenderDetailContentShowsWorktreeIntegrationStatus(t *testing.T) {
 	if !strings.Contains(rendered, "Integration status:") {
 		t.Fatalf("renderDetailContent() should show an integration status field for linked worktrees, got %q", rendered)
 	}
-	if !strings.Contains(rendered, "ready to merge into master") {
+	if !strings.Contains(rendered, "unmerged changes relative to master") {
 		t.Fatalf("renderDetailContent() should show the linked worktree integration status, got %q", rendered)
 	}
 	if !strings.Contains(rendered, "1 pending integration") {
@@ -493,7 +493,7 @@ func TestRenderDetailContentShowsWorktreeMergeInProgress(t *testing.T) {
 	if !strings.Contains(rendered, "merging into master") {
 		t.Fatalf("renderDetailContent() should show in-progress merge status, got %q", rendered)
 	}
-	if strings.Contains(rendered, "ready to merge into master") {
+	if strings.Contains(rendered, "unmerged changes relative to master") {
 		t.Fatalf("renderDetailContent() should not show in-progress merges as unmerged, got %q", rendered)
 	}
 	if worktreeNeedsMergeBack(m.allProjects[1]) {
@@ -533,10 +533,10 @@ func TestRenderDetailContentPrioritizesDirtyWorktreeMergeReadiness(t *testing.T)
 	m.rebuildProjectList(childPath)
 
 	rendered := ansi.Strip(m.renderDetailContent(100))
-	if !strings.Contains(rendered, "ready to commit and merge into master") {
+	if !strings.Contains(rendered, "uncommitted changes · parent master") {
 		t.Fatalf("renderDetailContent() should describe the dirty worktree's LCR integration workflow, got %q", rendered)
 	}
-	if strings.Contains(rendered, "Integration status: ready to merge into master") {
+	if strings.Contains(rendered, "Integration status: unmerged changes relative to master") {
 		t.Fatalf("renderDetailContent() should not present dirty worktrees as merge-ready, got %q", rendered)
 	}
 	if !strings.Contains(rendered, "M or /wt merge (automatically commits dirty changes first)") {
@@ -576,7 +576,7 @@ func TestRenderDetailContentDoesNotImplyDirtyIntegratedWorktreeWasMerged(t *test
 	m.rebuildProjectList(childPath)
 
 	rendered := ansi.Strip(m.renderDetailContent(100))
-	if !strings.Contains(rendered, "ready to commit and merge into master") {
+	if !strings.Contains(rendered, "uncommitted changes · parent master") {
 		t.Fatalf("renderDetailContent() should report dirty changes as ready for LCR integration, got %q", rendered)
 	}
 	if strings.Contains(rendered, "nothing to merge") {
@@ -624,7 +624,7 @@ func TestRenderDetailContentShowsRepoCentricWorktreeSummary(t *testing.T) {
 	if !strings.Contains(rendered, "root + 1 linked, 1 pending integration, 1 active, 1 dirty") {
 		t.Fatalf("renderDetailContent() should describe the family without counting the root as a generic worktree, got %q", rendered)
 	}
-	if !strings.Contains(rendered, "feat/parallel-lane · dirty, active, needs commit + merge") {
+	if !strings.Contains(rendered, "feat/parallel-lane · dirty, active, uncommitted changes") {
 		t.Fatalf("renderDetailContent() should describe dirty lane work as needing LCR's commit-and-merge flow, got %q", rendered)
 	}
 	if strings.Contains(rendered, "dirty, active, nothing to merge") {
@@ -690,8 +690,8 @@ func TestRenderDetailContentCountsDirtyWorktreesAsPendingIntegration(t *testing.
 	for _, want := range []string{
 		"root + 3 linked, 2 pending integration, 3 active, 2 dirty",
 		"root: master · clean, active, current",
-		"player-car-selection · dirty, active, needs commit + merge",
-		"vulkan-port/fractalx-completion · dirty, active, needs commit + merge",
+		"player-car-selection · dirty, active, uncommitted changes",
+		"vulkan-port/fractalx-completion · dirty, active, uncommitted changes",
 		"macos/audio-openal · clean, no changes to integrate",
 	} {
 		if !strings.Contains(rendered, want) {
@@ -4186,5 +4186,33 @@ func TestStaleClaudeSubagentRowDoesNotShowWorkingTimer(t *testing.T) {
 	}
 	if !strings.Contains(rendered, "stalled") || !strings.Contains(rendered, "blocked") || !strings.Contains(rendered, "vite") {
 		t.Fatalf("missing stale state or independent runtime: %s", rendered)
+	}
+}
+
+func TestPrivateWorktreeOwnerDisplay(t *testing.T) {
+	p := model.ProjectSummary{
+		Path: "/repo--spike", Name: "repo--spike", RepoBranch: "spike", PresentOnDisk: true,
+		WorktreeKind: model.WorktreeKindLinked, WorktreeParentBranch: "master", WorktreeRootPath: "/repo",
+		WorktreeMergeStatus: model.WorktreeMergeStatusNotMerged, WorktreePrivate: true,
+		WorktreeOwner: model.WorktreeOwner{Provider: model.SessionSourceClaudeCode, SessionID: "external", ProjectPath: "/other/director"},
+	}
+	m := Model{allProjects: []model.ProjectSummary{{Path: "/repo", Name: "repo", RepoBranch: "master", PresentOnDisk: true, WorktreeRootPath: "/repo", WorktreeKind: model.WorktreeKindMain}, p}, visibility: visibilityAllFolders}
+	m.rebuildProjectList(p.Path)
+	list := ansi.Strip(m.renderProjectList(200, 8))
+	detail := ansi.Strip(m.renderDetailContent(120))
+	if !strings.Contains(list, "CC owner") || !strings.Contains(list, "private · owner CC director · do not merge or push") || !strings.Contains(detail, "/other/director") || !strings.Contains(detail, "do not merge") || strings.Contains(detail, "/wt merge") {
+		t.Fatalf("%s\n%s", list, detail)
+	}
+	if m.canMergeWorktreeBack(p) || worktreeHasPendingIntegration(p) || m.openWorktreeMergeConfirmForSelection() != nil || m.worktreeMergeConfirm != nil {
+		t.Fatal("private merge offered")
+	}
+	p.LatestSessionFormat = "modern"
+	if label, _, live := m.projectAgentDisplay(p, time.Now()); label != "CX" || live {
+		t.Fatalf("local label %s live %v", label, live)
+	}
+	p.WorktreeOwner.CategoryPrivate = true
+	m.privacyMode = true
+	if _, ok := m.visibleWorktreeOwner(p); ok {
+		t.Fatal("leaked private owner")
 	}
 }

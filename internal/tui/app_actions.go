@@ -689,6 +689,10 @@ func (m Model) dispatchCommand(inv commands.Invocation) (tea.Model, tea.Cmd) {
 			m.status = "No project selected"
 			return m, nil
 		}
+		if p.WorktreePrivate {
+			m.status = service.ErrPrivateWorktree.Error()
+			return m, nil
+		}
 		m.setPendingGitOperation(p.Path, pendingGitOperationPush, "Pushing...")
 		m.status = "Pushing..."
 		return m, m.pushCmd(p.Path)
@@ -743,6 +747,9 @@ func (m Model) dispatchCommand(inv commands.Invocation) (tea.Model, tea.Cmd) {
 		return m.openWorktreeRestoreForSelection()
 	case commands.KindWorktreeUpdate:
 		return m, m.updateWorktreeFromParentForSelection()
+	case commands.KindWorktreeSetting:
+		cmd := m.setWorktreeSetting(inv.Command, inv.Message)
+		return m, cmd
 	case commands.KindWorktreeMerge:
 		return m, m.openWorktreeMergeConfirmForSelection()
 	case commands.KindWorktreeRemove:

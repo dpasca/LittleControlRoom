@@ -553,7 +553,17 @@ type ProjectState struct {
 	UpdatedAt                  time.Time
 }
 
+// WorktreeOwner is provenance, independent of sessions running in the checkout.
+type WorktreeOwner struct {
+	ProjectPath     string
+	Provider        SessionSource
+	SessionID       string
+	CategoryPrivate bool
+}
+
 type ProjectSummary struct {
+	WorktreeOwner                                 WorktreeOwner `json:"-"`
+	WorktreePrivate                               bool
 	Path                                          string
 	Name                                          string
 	DisplayName                                   string // operator-chosen label; never an identity

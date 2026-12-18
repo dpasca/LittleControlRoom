@@ -613,6 +613,9 @@ func (s *Service) MergeWorktreeBack(ctx context.Context, projectPath string) (Me
 	if err != nil {
 		return MergeWorktreeBackResult{}, err
 	}
+	if detail.Summary.WorktreePrivate {
+		return MergeWorktreeBackResult{}, ErrPrivateWorktree
+	}
 	if detail.Summary.WorktreeKind != model.WorktreeKindLinked {
 		return MergeWorktreeBackResult{}, fmt.Errorf("only linked worktrees can be merged back")
 	}
@@ -804,6 +807,9 @@ func (s *Service) CommitAndMergeWorktreeBack(ctx context.Context, projectPath st
 	detail, err := s.store.GetProjectDetail(ctx, projectPath, 5)
 	if err != nil {
 		return MergeWorktreeBackResult{}, err
+	}
+	if detail.Summary.WorktreePrivate {
+		return MergeWorktreeBackResult{}, ErrPrivateWorktree
 	}
 	if detail.Summary.WorktreeKind != model.WorktreeKindLinked {
 		return MergeWorktreeBackResult{}, fmt.Errorf("only linked worktrees can be merged back")

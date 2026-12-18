@@ -3720,3 +3720,42 @@ func TestMergeWorktreeBackPreflightsSubmoduleIndexLockBeforeMerge(t *testing.T) 
 		t.Fatal("worktree branch was merged despite submodule lock preflight")
 	}
 }
+
+func TestPrivateWorktreeBlocksIntegrationBeforeGitWrites(t *testing.T) {
+	ctx := t.Context()
+	st, err := store.Open(filepath.Join(t.TempDir(), "lcr.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := New(config.Default(), st, events.NewBus(), nil)
+	path := t.TempDir()
+	if err := st.UpsertProjectState(ctx, model.ProjectState{Path: path, WorktreeKind: model.WorktreeKindLinked, PresentOnDisk: true, InScope: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetWorktreePrivate(ctx, path, true); err != nil {
+		t.Fatal(err)
+	}
+	_, mergeErr := svc.MergeWorktreeBack(ctx, path)
+	_, commitMergeErr := svc.CommitAndMergeWorktreeBack(ctx, path)
+	_, pushErr := svc.PushProject(ctx, path)
+	_, finishErr := svc.ApplyCommit(ctx, CommitPreview{ProjectPath: path, Message: "test", CanPush: true}, true, nil)
+	for i, err := range []error{mergeErr, commitMergeErr, pushErr, finishErr} {
+		if !errors.Is(err, ErrPrivateWorktree) {
+			t.Errorf("action %d: %v", i, err)
+		}
+	}
+	p, err := st.GetTrackedProjectSummary(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, reason, ok := EvaluateStaleWorktreeCleanupCandidate(p, time.Now()); ok || !strings.Contains(reason, "private") {
+		t.Fatal(reason)
+	}
+	if err := st.SetWorktreePrivate(ctx, path, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.checkWorktreePush(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+}

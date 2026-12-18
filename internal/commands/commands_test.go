@@ -1349,8 +1349,8 @@ func TestSuggestionsWorktreeUpdateArgument(t *testing.T) {
 
 func TestSuggestionsWorktreeAliasArguments(t *testing.T) {
 	got := Suggestions("/worktree ")
-	if len(got) != 5 {
-		t.Fatalf("Suggestions(/worktree ) len = %d, want 5", len(got))
+	if len(got) != 8 {
+		t.Fatalf("Suggestions(/worktree ) len = %d, want 8", len(got))
 	}
 	if got[0].Insert != "/wt update" {
 		t.Fatalf("first suggestion = %q, want /wt update", got[0].Insert)
@@ -1515,5 +1515,19 @@ func TestSuggestionsIncludeRuntimeCommand(t *testing.T) {
 	}
 	if got[2].Insert != "/runtime" {
 		t.Fatalf("third /run suggestion = %q, want /runtime", got[2].Insert)
+	}
+}
+
+func TestWorktreeSettings(t *testing.T) {
+	for _, cmd := range []string{"/wt private", "/wt normal", "/wt owner auto", "/wt owner claude_code:AbC"} {
+		inv, err := Parse(cmd)
+		if err != nil || inv.Kind != KindWorktreeSetting || inv.Canonical != cmd {
+			t.Fatalf("%s: %#v %v", cmd, inv, err)
+		}
+	}
+	for _, cmd := range []string{"/wt owner", "/wt owner a b", "/wt private extra"} {
+		if _, err := Parse(cmd); err == nil {
+			t.Fatalf("accepted %s", cmd)
+		}
 	}
 }

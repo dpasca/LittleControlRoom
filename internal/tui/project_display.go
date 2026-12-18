@@ -195,6 +195,9 @@ func projectAssessmentRepoFallback(project model.ProjectSummary) string {
 	if projectHasSubmoduleAttention(project) {
 		return repoSubmoduleAttentionPlainText(project)
 	}
+	if project.WorktreePrivate {
+		return "do not merge or push"
+	}
 	if worktreeNeedsMergeBack(project) {
 		return worktreeIntegrationStatusSummary(project)
 	}
@@ -327,6 +330,11 @@ func (m Model) projectUnfinishedTurnLooksLive(project model.ProjectSummary, now 
 	return now.Sub(lastEventAt) <= m.projectTurnLiveWindow()
 }
 
+func (m Model) visibleWorktreeOwner(p model.ProjectSummary) (model.WorktreeOwner, bool) {
+	owner := p.WorktreeOwner
+	return owner, p.WorktreeKind == model.WorktreeKindLinked && owner.ProjectPath != "" && !(m.privacyMode && owner.CategoryPrivate)
+}
+
 func (m Model) projectAgentDisplay(project model.ProjectSummary, now time.Time) (string, string, bool) {
 	if resolver, ok := m.mergeConflictResolverForProject(project.Path); ok && resolver.active() {
 		tag := resolver.provider().SourceTag()
@@ -357,6 +365,10 @@ func (m Model) projectAgentDisplay(project model.ProjectSummary, now time.Time) 
 
 	provider := providerForSessionFormat(project.LatestSessionFormat)
 	if provider == "" {
+		if owner, ok := m.visibleWorktreeOwner(project); ok {
+			tag := codexProviderFromSessionSource(owner.Provider).SourceTag()
+			return tag + " owner", tag, false
+		}
 		return "", "", false
 	}
 	tag := provider.SourceTag()

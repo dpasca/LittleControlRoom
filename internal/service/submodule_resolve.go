@@ -40,6 +40,9 @@ func (s *Service) ResolveSubmodulesAndPrepareCommit(ctx context.Context, project
 		return s.PrepareCommit(ctx, projectPath, intent, messageOverride)
 	}
 
+	if err := s.checkWorktreePush(ctx, projectPath); err != nil {
+		return CommitPreview{}, err
+	}
 	hadStagedChanges := len(parentStatus.StagedChanges()) > 0
 	resolved := make([]resolvedSubmodule, 0, len(attentionPaths))
 	publishCtx := submodulePublishContext{

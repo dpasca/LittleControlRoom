@@ -50,6 +50,9 @@ func evaluateStaleWorktreeCleanupCandidate(summary model.ProjectSummary, now tim
 	if summary.Forgotten || !summary.PresentOnDisk {
 		return StaleWorktreeCleanupCandidate{}, "checkout is no longer present", false
 	}
+	if summary.WorktreePrivate {
+		return StaleWorktreeCleanupCandidate{}, "worktree is private", false
+	}
 	if summary.Pinned {
 		return StaleWorktreeCleanupCandidate{}, "worktree is pinned", false
 	}

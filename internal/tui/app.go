@@ -145,6 +145,7 @@ type Model struct {
 	todoPendingLaunchDialog     *todoPendingLaunchDialogState
 	todoModelPickerReturn       *todoModelPickerReturnState
 	todoModelPickerLaunch       *todoModelPickerLaunchState
+	worktreeSettingBusy         bool
 	worktreeMergeConfirm        *worktreeMergeConfirmState
 	worktreeMergeRecoveryDialog *worktreeMergeRecoveryDialogState
 	worktreePostMerge           *worktreePostMergeState
@@ -2993,6 +2994,15 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = msg.status
 		}
 		return m, m.requestProjectInvalidationCmd(invalidateProjectStructure(""))
+	case worktreeSettingMsg:
+		m.worktreeSettingBusy = false
+		if msg.err != nil {
+			m.status = "Worktree setting failed: " + msg.err.Error()
+			return m, nil
+		}
+		m.status = msg.status
+		cmd := m.requestProjectInvalidationCmd(invalidateProjectData(msg.path))
+		return m, cmd
 	case todoWorktreeLaunchMsg:
 		m.completeAILatencyOp(msg.perfOpID, msg.perfDuration, msg.err, msg.status)
 		pendingCanceled := false
