@@ -152,7 +152,16 @@ func (m Model) buildProjectDetailSurface(p model.ProjectSummary, d model.Project
 			mergeBackText = targetBranch
 			mergeBackTone = projectDetailToneValue
 		}
-		surface.Field("Merge back", mergeBackText, mergeBackTone)
+		if owner, ok := m.visibleWorktreeOwner(p); ok {
+			text := codexProviderFromSessionSource(owner.Provider).SourceTag() + " · " + owner.ProjectPath
+			if owner.SessionID != "" {
+				text += " · " + owner.SessionID
+			}
+			surface.WrappedField("Worktree owner", text, projectDetailToneValue)
+		}
+		if !p.WorktreePrivate {
+			surface.Field("Merge back", mergeBackText, mergeBackTone)
+		}
 		surface.RenderedField("Integration status", worktreeIntegrationStatusDetailText(p), worktreeIntegrationStatusDetailTone(p), worktreeIntegrationStatusDetailValue(p))
 		if candidate, idleProvider, stale := m.staleWorktreeCleanupCandidate(p); stale {
 			surface.WrappedField("Cleanup", staleWorktreeCleanupDetail(candidate, idleProvider, now), projectDetailToneWarning)
@@ -660,12 +669,14 @@ func orphanedWorktreeDetailText(orphan model.ProjectSummary) string {
 
 func worktreeLaneIntegrationText(project model.ProjectSummary) string {
 	switch {
+	case project.WorktreePrivate:
+		return "private"
 	case project.WorktreeMergeStatus == model.WorktreeMergeStatusMergeInProgress:
 		return "merging"
 	case project.RepoDirty:
-		return "needs commit + merge"
+		return "uncommitted changes"
 	case project.WorktreeMergeStatus == model.WorktreeMergeStatusNotMerged:
-		return "needs merge"
+		return "unmerged changes"
 	case project.WorktreeMergeStatus == model.WorktreeMergeStatusMerged:
 		return "no changes to integrate"
 	default:

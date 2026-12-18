@@ -72,6 +72,7 @@ const (
 	KindTodo            Kind = "todo"
 	KindWorktreeRestore Kind = "worktree-restore"
 	KindWorktreeUpdate  Kind = "worktree-update"
+	KindWorktreeSetting Kind = "worktree-setting"
 	KindWorktreeMerge   Kind = "worktree-merge"
 	KindWorktreeRemove  Kind = "worktree-remove"
 	KindWorktreePrune   Kind = "worktree-prune"
@@ -235,7 +236,7 @@ var specs = []Spec{
 	{Name: "lcagent", Usage: "/lcagent [prompt]", Summary: "Resume the selected project's latest experimental LCAgent session, or start a new one"},
 	{Name: "new-lcagent", Usage: "/new-lcagent [prompt]", Summary: "Start a fresh experimental LCAgent session in the selected project"},
 	{Name: "todo", Usage: "/todo", Summary: "Open the selected project's TODO list"},
-	{Name: "wt", Usage: "/wt restore|update|merge|remove|prune", Summary: "Manage or restore worktrees in the selected repository family"},
+	{Name: "wt", Usage: "/wt restore|update|merge|remove|prune|private|normal|owner <session-id|auto>", Summary: "Manage or restore worktrees in the selected repository family"},
 	{Name: "rename", Usage: "/rename [name|clear]", Summary: "Change the name shown for the selected project, worktree, or task"},
 	{Name: "pin", Usage: "/pin", Summary: "Toggle pin on the selected project"},
 	{Name: "read", Usage: "/read [all]", Summary: "Mark the selected project, or all visible projects, as read"},
@@ -435,6 +436,9 @@ func SuggestionsWithCategories(input string, categoryNames []string) []Suggestio
 			choice("restore", "Recreate a deleted worktree and resume one of its saved Codex sessions"),
 			choice("merge", "Merge the selected linked worktree back into its parent branch"),
 			choice("remove", "Remove the selected linked worktree"),
+			choice("private", "Keep the selected worktree local, block merge-back and push"),
+			choice("normal", "Clear the private worktree designation"),
+			choice("owner", "Link an originating session by ID or use auto for dispatch ownership"),
 			choice("prune", "Prune stale git worktree registrations for the current repo"),
 		)
 	case "privacy":
@@ -1117,7 +1121,14 @@ func normalizeAssistantArg(raw string) (string, error) {
 }
 
 func parseWorktreeCommand(raw string) (Invocation, error) {
+	fields := strings.Fields(raw)
+	if len(fields) == 2 && strings.EqualFold(fields[0], "owner") {
+		return Invocation{Kind: KindWorktreeSetting, Command: "owner", Message: fields[1], Canonical: "/wt owner " + fields[1]}, nil
+	}
 	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "private", "normal":
+		action := strings.ToLower(fields[0])
+		return Invocation{Kind: KindWorktreeSetting, Command: action, Canonical: "/wt " + action}, nil
 	case "restore", "undelete":
 		return Invocation{Kind: KindWorktreeRestore, Canonical: "/wt restore"}, nil
 	case "update":
@@ -1129,7 +1140,7 @@ func parseWorktreeCommand(raw string) (Invocation, error) {
 	case "prune":
 		return Invocation{Kind: KindWorktreePrune, Canonical: "/wt prune"}, nil
 	default:
-		return Invocation{}, fmt.Errorf("usage: /wt restore|update|merge|remove|prune")
+		return Invocation{}, fmt.Errorf("usage: /wt restore|update|merge|remove|prune|private|normal|owner <session-id|auto>")
 	}
 }
 

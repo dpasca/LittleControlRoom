@@ -2,7 +2,7 @@ package tui
 
 import (
 	"fmt"
-
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -1436,6 +1436,12 @@ func (m Model) renderProjectList(width, height int) string {
 		}
 		runLabel = projectListCellText(runLabel)
 		agentColumn, agentSummary := m.projectAgentColumn(agentLabel, agentTag, p, now)
+		if owner, ok := m.visibleWorktreeOwner(p); ok {
+			assessmentText = "owner " + codexProviderFromSessionSource(owner.Provider).SourceTag() + " " + projectListCellText(filepath.Base(owner.ProjectPath)) + " · " + assessmentText
+		}
+		if p.WorktreePrivate {
+			assessmentText = "private · " + assessmentText
+		}
 		if agentSummary != "" && assessmentText != "" {
 			agentSummary += " · "
 		}

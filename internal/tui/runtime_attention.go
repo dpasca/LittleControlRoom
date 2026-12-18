@@ -46,6 +46,13 @@ func (m Model) projectAttentionScore(project model.ProjectSummary) int {
 
 func (m Model) projectAttentionReasons(project model.ProjectSummary, base []model.AttentionReason) []model.AttentionReason {
 	reasons := append([]model.AttentionReason(nil), base...)
+	if _, ok := m.visibleWorktreeOwner(project); ok {
+		for i, reason := range reasons {
+			if reason.Code == "no_activity" {
+				reasons[i].Text = "No local session detected in this worktree"
+			}
+		}
+	}
 	if reason := m.projectRuntimeAttentionReason(project.Path); reason != nil {
 		reasons = append(reasons, *reason)
 	}

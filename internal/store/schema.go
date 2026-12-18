@@ -1493,6 +1493,19 @@ func (s *Store) ensureProjectsWorktreeColumns(ctx context.Context) error {
 			return fmt.Errorf("add projects.worktree_origin_todo_id column: %w", err)
 		}
 	}
+	for _, column := range []string{
+		"worktree_private INTEGER NOT NULL DEFAULT 0",
+		"worktree_owner_path TEXT NOT NULL DEFAULT ''",
+		"worktree_owner_provider TEXT NOT NULL DEFAULT ''",
+		"worktree_owner_session TEXT NOT NULL DEFAULT ''",
+	} {
+		name, _, _ := strings.Cut(column, " ")
+		if _, ok := columns[name]; !ok {
+			if _, err := s.db.ExecContext(ctx, "ALTER TABLE projects ADD COLUMN "+column); err != nil {
+				return fmt.Errorf("add projects.%s: %w", name, err)
+			}
+		}
+	}
 	if err := s.backfillWorktreeInitialBranches(ctx); err != nil {
 		return err
 	}

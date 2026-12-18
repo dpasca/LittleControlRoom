@@ -770,3 +770,48 @@ func (s *Store) ListSessionCleanupProtectedPaths(ctx context.Context) ([]string,
 	}
 	return paths, rows.Err()
 }
+
+// SetWorktreeOwner pins the originating session independently of the local
+// session list. Clearing the override restores dispatch-based attribution.
+func (s *Store) SetWorktreeOwner(ctx context.Context, path, sessionID string) error {
+	var owner model.WorktreeOwner
+	if sessionID != "" {
+		var count int
+		err := s.db.QueryRowContext(ctx, `
+			SELECT COUNT(*), COALESCE(MIN(project_path), ''), COALESCE(MIN(source), ''), COALESCE(MIN(raw_session_id), '')
+			FROM project_sessions WHERE session_id = ? OR raw_session_id = ?`, sessionID, sessionID).
+			Scan(&count, &owner.ProjectPath, &owner.Provider, &owner.SessionID)
+		if err != nil {
+			return err
+		}
+		if count != 1 || owner.ProjectPath == "" || owner.Provider == "" || owner.SessionID == "" {
+			return errors.New("expected one known session ID, use a provider-qualified ID for ambiguous sessions")
+		}
+	}
+	return s.updateWorktreeSetting(ctx, path, "worktree_owner_path = ?, worktree_owner_provider = ?, worktree_owner_session = ?", owner.ProjectPath, owner.Provider, owner.SessionID)
+}
+
+func (s *Store) WorktreePrivate(ctx context.Context, path string) (bool, error) {
+	var private bool
+	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE path = ? AND worktree_private = 1)", path).Scan(&private)
+	return private, err
+}
+
+func (s *Store) SetWorktreePrivate(ctx context.Context, path string, private bool) error {
+	return s.updateWorktreeSetting(ctx, path, "worktree_private = ?", boolToInt(private))
+}
+
+func (s *Store) updateWorktreeSetting(ctx context.Context, path, assignment string, args ...any) error {
+	result, err := s.db.ExecContext(ctx, "UPDATE projects SET "+assignment+", updated_at = ? WHERE path = ? AND worktree_kind = ?", append(args, time.Now().Unix(), path, model.WorktreeKindLinked)...)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errors.New("select a tracked linked worktree")
+	}
+	return nil
+}

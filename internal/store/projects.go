@@ -16,6 +16,11 @@ func projectSummaryBaseQuery() string {
 	return fmt.Sprintf(`
 		SELECT
 			p.path, p.name, p.kind,
+			p.worktree_private,
+			COALESCE(NULLIF(p.worktree_owner_path, ''), dispatch.caller_project_path, ''),
+			COALESCE(NULLIF(p.worktree_owner_provider, ''), dispatch.caller_provider, ''),
+			COALESCE(NULLIF(p.worktree_owner_session, ''), dispatch.caller_session_id, ''),
+			COALESCE(owner_category.private, 0),
 			COALESCE(pc.id, ''), COALESCE(pc.name, ''), COALESCE(pc.private, 0),
 			p.last_activity, p.status, p.attention_score, p.present_on_disk, p.worktree_root_path, p.worktree_kind, p.worktree_parent_branch, p.worktree_initial_branch, p.worktree_merge_status, p.worktree_origin_todo_id, p.repo_branch, p.repo_dirty, p.repo_conflict, p.repo_sync_status, p.repo_ahead_count, p.repo_behind_count, p.repo_submodule_dirty_count, p.repo_submodule_unpushed_count, p.forgotten, p.manually_added, p.in_scope, p.archived, p.pinned, p.snoozed_until, p.last_session_seen_at, p.created_at,
 			COALESCE((SELECT COUNT(*) FROM project_todos pt WHERE pt.project_path = p.path AND pt.done = 0), 0),
@@ -53,6 +58,15 @@ func projectSummaryBaseQuery() string {
 			COALESCE(sc_completed.summary, ''),
 			sc_completed.updated_at
 		FROM projects p
+		LEFT JOIN engineer_dispatches dispatch ON dispatch.id = (
+			SELECT d.id FROM engineer_dispatches d
+			WHERE p.worktree_origin_todo_id > 0 AND p.worktree_owner_path = ''
+			AND d.worker_project_path = p.path AND d.todo_id = p.worktree_origin_todo_id
+			ORDER BY d.id DESC LIMIT 1
+		)
+		LEFT JOIN category_assignments owner_assignment ON owner_assignment.resource_kind = 'project'
+			AND owner_assignment.resource_id = COALESCE(NULLIF(p.worktree_owner_path, ''), dispatch.caller_project_path)
+		LEFT JOIN project_categories owner_category ON owner_category.id = owner_assignment.category_id
 		LEFT JOIN category_assignments ca ON ca.resource_kind = 'project' AND ca.resource_id = p.path
 		LEFT JOIN project_categories pc ON pc.id = ca.category_id
 		LEFT JOIN project_sessions ps ON ps.session_id = (
@@ -357,6 +371,8 @@ func scanSummaryRow(scanner interface {
 		path, name, displayName, kind, categoryID, categoryName, status, runCommand, movedFromPath, repoBranch, worktreeRootPath string
 		worktreeParentBranch, worktreeInitialBranch, worktreeMergeStatus                                                         string
 		worktreeKind                                                                                                             string
+		worktreeOwner                                                                                                            model.WorktreeOwner
+		worktreePrivate                                                                                                          bool
 		worktreeOriginTodoID                                                                                                     int64
 		lastActivity, snoozedUntil, lastSessionSeenAt, createdAt, movedAt                                                        sql.NullInt64
 		preferredSessionSource, lastOpenedSessionSource, lastOpenedProviderSessionID                                             string
@@ -382,6 +398,7 @@ func scanSummaryRow(scanner interface {
 		&path,
 		&name,
 		&kind,
+		&worktreePrivate, &worktreeOwner.ProjectPath, &worktreeOwner.Provider, &worktreeOwner.SessionID, &worktreeOwner.CategoryPrivate,
 		&categoryID,
 		&categoryName,
 		&categoryPrivate,
@@ -468,6 +485,8 @@ func scanSummaryRow(scanner interface {
 		WorktreeParentBranch:                     strings.TrimSpace(worktreeParentBranch),
 		WorktreeInitialBranch:                    strings.TrimSpace(worktreeInitialBranch),
 		WorktreeMergeStatus:                      model.WorktreeMergeStatus(strings.TrimSpace(worktreeMergeStatus)),
+		WorktreePrivate:                          worktreePrivate,
+		WorktreeOwner:                            worktreeOwner,
 		WorktreeOriginTodoID:                     worktreeOriginTodoID,
 		RepoBranch:                               strings.TrimSpace(repoBranch),
 		RepoDirty:                                repoDirty == 1,
@@ -1190,8 +1209,8 @@ func (s *Store) MoveProjectPath(ctx context.Context, oldPath, newPath string, mo
 	}
 
 	result, err := tx.ExecContext(ctx, `
-		INSERT INTO projects(path, name, kind, last_activity, status, attention_score, present_on_disk, missing_since, worktree_root_path, worktree_kind, worktree_parent_branch, worktree_initial_branch, worktree_merge_status, worktree_origin_todo_id, repo_branch, repo_dirty, repo_conflict, repo_sync_status, repo_ahead_count, repo_behind_count, repo_submodule_dirty_count, repo_submodule_unpushed_count, forgotten, manually_added, in_scope, archived, pinned, snoozed_until, last_session_seen_at, run_command, display_name, moved_from_path, moved_at, preferred_session_source, last_opened_session_source, observed_session_source, previous_session_source, session_provider_switched_at, created_at, updated_at)
-		SELECT ?, name, kind, last_activity, status, attention_score, present_on_disk, missing_since, worktree_root_path, worktree_kind, worktree_parent_branch, worktree_initial_branch, worktree_merge_status, worktree_origin_todo_id, repo_branch, repo_dirty, repo_conflict, repo_sync_status, repo_ahead_count, repo_behind_count, repo_submodule_dirty_count, repo_submodule_unpushed_count, forgotten, manually_added, in_scope, archived, pinned, snoozed_until, last_session_seen_at, run_command, display_name, ?, ?, preferred_session_source, last_opened_session_source, observed_session_source, previous_session_source, session_provider_switched_at, created_at, ?
+		INSERT INTO projects(path, name, kind, last_activity, status, attention_score, present_on_disk, missing_since, worktree_root_path, worktree_kind, worktree_parent_branch, worktree_initial_branch, worktree_merge_status, worktree_origin_todo_id, worktree_owner_path, worktree_owner_provider, worktree_owner_session, worktree_private, repo_branch, repo_dirty, repo_conflict, repo_sync_status, repo_ahead_count, repo_behind_count, repo_submodule_dirty_count, repo_submodule_unpushed_count, forgotten, manually_added, in_scope, archived, pinned, snoozed_until, last_session_seen_at, run_command, display_name, moved_from_path, moved_at, preferred_session_source, last_opened_session_source, observed_session_source, previous_session_source, session_provider_switched_at, created_at, updated_at)
+		SELECT ?, name, kind, last_activity, status, attention_score, present_on_disk, missing_since, worktree_root_path, worktree_kind, worktree_parent_branch, worktree_initial_branch, worktree_merge_status, worktree_origin_todo_id, worktree_owner_path, worktree_owner_provider, worktree_owner_session, worktree_private, repo_branch, repo_dirty, repo_conflict, repo_sync_status, repo_ahead_count, repo_behind_count, repo_submodule_dirty_count, repo_submodule_unpushed_count, forgotten, manually_added, in_scope, archived, pinned, snoozed_until, last_session_seen_at, run_command, display_name, ?, ?, preferred_session_source, last_opened_session_source, observed_session_source, previous_session_source, session_provider_switched_at, created_at, ?
 		FROM projects
 		WHERE path = ?
 	`, newPath, oldPath, movedAt.Unix(), movedAt.Unix(), oldPath)
