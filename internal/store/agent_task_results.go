@@ -104,7 +104,7 @@ func (s *Store) SubmitAgentTaskResult(ctx context.Context, actor model.AgentTask
 	if actor.Provider == model.SessionSourceLCAgent && task.SessionID != "" && actor.SessionKey == task.SessionID {
 		keyMatches = true
 	}
-	if !keyMatches {
+	if !keyMatches && !s.BoundTaskWorker(ctx, task, actor.SessionKey) {
 		return task, errors.New("result belongs to another worker session")
 	}
 	if workflow.Result != nil {
@@ -247,10 +247,10 @@ func (s *Store) ReviewAgentTaskResult(ctx context.Context, actor model.AgentTask
 		}
 		return task, errors.New("result revision already reviewed")
 	}
-	if !workflow.Handoff || task.Repository.State == "held" || workflow.Phase == "canceled" || workflow.Phase == "submitted" {
+	if !workflow.Handoff || task.Repository.State == "held" || workflow.Phase == "submitted" {
 		return task, errors.New("worker handoff is not complete; review cannot proceed")
 	}
-	if input.Decision == "accept" && workflow.Phase != "awaiting_review" {
+	if input.Decision == "accept" && workflow.Phase != "awaiting_review" && !(workflow.Phase == "canceled" && workflow.Result.Outcome == "ready_for_review") {
 		return task, errors.New("only a ready_for_review result can be accepted")
 	}
 	reviewer := actor.SessionKey

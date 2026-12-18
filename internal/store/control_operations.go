@@ -67,6 +67,13 @@ func (s *Store) CreateControlOperation(ctx context.Context, operation control.Op
 			return existing, nil
 		}
 	}
+	// Record the scoped grant so a steer can pass unrelated pending dialogs.
+	// Host preflight and submission both recheck the worker.
+	if _, steer, err := s.TaskSteering(ctx, operation); err != nil {
+		return control.Operation{}, err
+	} else if steer {
+		operation.ConfirmationBy = TaskSteeringGrant
+	}
 	now := time.Now()
 	if operation.CreatedAt.IsZero() {
 		operation.CreatedAt = now
@@ -249,7 +256,7 @@ func (s *Store) ClaimNextControlOperation(ctx context.Context) (control.Operatio
 			}
 			allowed = permissionID != 0
 		}
-		if allowed || !waiting {
+		if allowed || !waiting || candidate.ConfirmationBy == TaskSteeringGrant {
 			id = candidate.ID
 			break
 		}
@@ -290,7 +297,7 @@ func (s *Store) RequeueWaitingControlOperations(ctx context.Context) error {
 	}
 	_, err := s.db.ExecContext(ctx, `
 		UPDATE control_operations
-		SET status = ?, confirmed = 0, confirmation_by = '', updated_at = ?
+		SET status = ?, confirmed = 0, confirmation_by = CASE WHEN confirmation_by = 'task_steering' THEN confirmation_by ELSE '' END, updated_at = ?
 		WHERE status = ?
 	`, string(control.OperationProposed), time.Now().Unix(), string(control.OperationWaitingForConfirmation))
 	if err != nil {

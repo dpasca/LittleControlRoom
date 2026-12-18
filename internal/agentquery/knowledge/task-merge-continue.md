@@ -59,3 +59,13 @@ into your own checkout), or accept that the next round needs a replacement task.
 - Treat a refused continuation as permission to start a fresh task over the same
   checkout. Replacement tasks need `after_task_stopped` and a stopped
   predecessor.
+
+## Steering a running worker
+
+Before submission, the originating caller can use `engineer.send_prompt` with
+the task's exact `workspace_path` as `project_path`, worker provider and
+`session_id` as `target_session_id`. Send an immediate prompt without model,
+schedule or TODO changes. The existing task grant covers it. Eligible sessions
+take input during the turn. Others wait for idle. Check delivery before assuming
+the worker saw it. Operators can type directly in the worker pane.
+After submission, review the result and use `agent_task.continue`.

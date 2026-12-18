@@ -24,6 +24,9 @@ func collaborationAllowed(ctx context.Context, q collaborationQuerier, op contro
 }
 
 func (s *Store) CollaborationAllowsOperation(ctx context.Context, op control.Operation) (bool, error) {
+	if _, ok, err := s.TaskSteering(ctx, op); ok || err != nil {
+		return ok, err
+	}
 	return collaborationAllowed(ctx, s.db, op)
 }
 
@@ -60,6 +63,14 @@ func (s *Store) ApproveProjectCollaboration(ctx context.Context, id string) (con
 // ConfirmProjectCollaboration rechecks current trust immediately before host
 // execution. A revoked grant returns the message to ordinary confirmation.
 func (s *Store) ConfirmProjectCollaboration(ctx context.Context, id string) (control.Operation, bool, error) {
+	candidate, err := s.GetControlOperation(ctx, id)
+	if err != nil {
+		return candidate, false, err
+	}
+	_, steer, err := s.TaskSteering(ctx, candidate)
+	if err != nil {
+		return candidate, false, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return control.Operation{}, false, err
@@ -76,11 +87,15 @@ func (s *Store) ConfirmProjectCollaboration(ctx context.Context, id string) (con
 	if err != nil {
 		return control.Operation{}, false, err
 	}
-	if !allowed {
+	by := control.ConfirmationProjectCollaboration
+	if steer {
+		by = TaskSteeringGrant
+	}
+	if !allowed && !steer {
 		return op, false, nil
 	}
 	now := time.Now().Unix()
-	_, err = tx.ExecContext(ctx, `UPDATE control_operations SET status = ?, confirmed = 1, confirmation_by = ?, started_at = ?, updated_at = ? WHERE id = ?`, string(control.OperationRunning), control.ConfirmationProjectCollaboration, now, now, id)
+	_, err = tx.ExecContext(ctx, `UPDATE control_operations SET status = ?, confirmed = 1, confirmation_by = ?, started_at = ?, updated_at = ? WHERE id = ?`, string(control.OperationRunning), by, now, now, id)
 	if err != nil {
 		return control.Operation{}, false, err
 	}

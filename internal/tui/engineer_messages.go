@@ -13,6 +13,7 @@ import (
 	"lcroom/internal/control"
 	"lcroom/internal/model"
 	"lcroom/internal/service"
+	"lcroom/internal/store"
 	"lcroom/internal/todocontrol"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -47,6 +48,8 @@ type engineerMessagesLoadedMsg struct {
 }
 
 type engineerMessageClaimedMsg struct {
+	steer              *control.Operation
+	refusal            error
 	reportableDispatch bool
 	messageID          string
 	message            control.EngineerMessage
@@ -456,14 +459,20 @@ func (m Model) claimEngineerMessageCmd(messageID, targetSessionID string) tea.Cm
 		ctx, cancel := context.WithTimeout(parent, engineerMessageStoreTimeout)
 		defer cancel()
 		message, claimed, err := svc.Store().ClaimEngineerMessage(ctx, messageID, targetSessionID)
+		var steer *control.Operation
+		var refusal error
 		reportable := false
-		if err == nil && claimed && message.Provider == control.ProviderCodex && message.AgentTaskID == "" &&
-			control.IsExternalOperationID(message.OperationID) {
+		if err == nil && claimed && message.AgentTaskID == "" && control.IsExternalOperationID(message.OperationID) {
 			op, lookupErr := svc.Store().GetControlOperation(ctx, message.OperationID)
-			reportable = lookupErr == nil && op.Capability == control.CapabilityEngineerSendPrompt &&
-				op.ProjectPath != "" && op.SessionKey != ""
+			if lookupErr != nil {
+				refusal = lookupErr
+			} else if op.ConfirmationBy == store.TaskSteeringGrant {
+				steer = &op
+			} else {
+				reportable = message.Provider == control.ProviderCodex && op.Capability == control.CapabilityEngineerSendPrompt && op.ProjectPath != "" && op.SessionKey != ""
+			}
 		}
-		return engineerMessageClaimedMsg{messageID: messageID, message: message, claimed: claimed, err: err, reportableDispatch: reportable}
+		return engineerMessageClaimedMsg{steer: steer, refusal: refusal, messageID: messageID, message: message, claimed: claimed, err: err, reportableDispatch: reportable}
 	}
 }
 
@@ -514,6 +523,15 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 		reveal:          message.Reveal,
 		resumeID:        message.TargetSessionID,
 		requireResumeID: strings.TrimSpace(message.TargetSessionID) != "",
+	}
+	if msg.refusal != nil {
+		return m, m.recordEngineerMessageStateCmd(message, control.EngineerMessageFailed, message.TargetSessionID, msg.refusal.Error(), msg.refusal)
+	}
+	if msg.steer != nil {
+		options.requireLiveSession = true
+		options.taskAdmission = func(path, key string) (func(), error) {
+			return m.svc.BeginWorkerSteer(*msg.steer, path, key, message.TargetSessionID)
+		}
 	}
 	if msg.reportableDispatch {
 		options.dispatchMessageID = message.ID

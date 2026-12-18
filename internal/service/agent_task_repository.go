@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"lcroom/internal/codexapp"
+	"lcroom/internal/control"
 	"lcroom/internal/model"
 	"lcroom/internal/projectrun"
 	"lcroom/internal/store"
@@ -29,41 +30,9 @@ func (s *Service) ConfigureAgentTaskRepositoryHost(engineers func() []codexapp.S
 	s.repositoryEngineers, s.repositoryProcesses = engineers, processes
 }
 
-func canonicalRepositoryPath(path string) string {
-	if path == "" {
-		return ""
-	}
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return filepath.Clean(path)
-	}
-	// Resolve the existing ancestor too: a not-yet-created child of a symlinked
-	// checkout must not bypass ownership (including macOS /var -> /private/var).
-	ancestor := absolute
-	var suffix []string
-	for {
-		if resolved, err := filepath.EvalSymlinks(ancestor); err == nil {
-			for i := len(suffix) - 1; i >= 0; i-- {
-				resolved = filepath.Join(resolved, suffix[i])
-			}
-			return resolved
-		}
-		parent := filepath.Dir(ancestor)
-		if parent == ancestor {
-			return absolute
-		}
-		suffix = append(suffix, filepath.Base(ancestor))
-		ancestor = parent
-	}
-}
+func canonicalRepositoryPath(path string) string { return store.CanonicalRepositoryPath(path) }
 
-func repositoryPathsOverlap(a, b string) bool {
-	if a == "" || b == "" {
-		return false
-	}
-	a, b = canonicalRepositoryPath(a), canonicalRepositoryPath(b)
-	return a == b || strings.HasPrefix(a, b+string(os.PathSeparator)) || strings.HasPrefix(b, a+string(os.PathSeparator))
-}
+func repositoryPathsOverlap(a, b string) bool { return store.RepositoryPathsOverlap(a, b) }
 
 func repositoryPathContains(root, path string) bool {
 	root, path = canonicalRepositoryPath(root), canonicalRepositoryPath(path)
@@ -289,6 +258,11 @@ func (s *Service) beginRepositoryTurnLocked(ctx context.Context, projectPath, se
 		target := projectPath
 		if isTask {
 			target = taskRepositoryPath(task)
+		}
+		// A reconnect may expose the provider thread as a new control key.
+		// Only the host's immutable binding can establish that alias.
+		if isTask && task.Repository.State == "held" && sessionKey != task.Repository.SessionKey && s.store.BoundTaskWorker(ctx, task, sessionKey) {
+			sessionKey = task.Repository.SessionKey
 		}
 		err = s.checkRepositoryOwner(ctx, target, task.ID, sessionKey)
 		if err == nil && isTask && task.Repository.Write {
@@ -930,4 +904,34 @@ func symlinkBlobID(ctx context.Context, root, path string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// BeginWorkerSteer keeps the current run and lease across an input boundary.
+func (s *Service) BeginWorkerSteer(op control.Operation, path, key, thread string) (func(), error) {
+	s.repositoryMu.Lock()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	task, ok, err := s.store.TaskSteering(ctx, op)
+	if err == nil && (!ok || task.WorkspacePath != path || task.SessionID != thread || key == "") {
+		err = fmt.Errorf("task steering target changed")
+	}
+	if err == nil {
+		bound := s.store.BoundTaskWorker(ctx, task, key)
+		if bound && task.Repository.Write {
+			key = task.Repository.SessionKey
+		}
+		wrongLease := task.Repository.Write && (task.Repository.State != "held" || task.Repository.SessionKey != key)
+		wrongRun := task.Workflow.Enabled && task.Workflow.WorkerKey != key && !bound
+		if wrongLease || wrongRun {
+			err = fmt.Errorf("worker ownership changed before steering")
+		}
+	}
+	if err == nil {
+		err = s.checkRepositoryOwner(ctx, taskRepositoryPath(task), task.ID, key)
+	}
+	if err != nil {
+		s.repositoryMu.Unlock()
+		return nil, err
+	}
+	return s.repositoryMu.Unlock, nil
 }

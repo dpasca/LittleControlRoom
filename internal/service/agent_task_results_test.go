@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -349,5 +350,87 @@ func TestUnclassifiedWorkerQueuesCallerNoticeWithStopReason(t *testing.T) {
 		if !strings.Contains(message.Prompt, want) {
 			t.Fatalf("notice missing %q: %s", want, message.Prompt)
 		}
+	}
+}
+
+func TestStoppedSubmittedResultCanBeReviewedImmediately(t *testing.T) {
+	svc, task, _ := submittedTaskCompletionFixture(t)
+	ctx := t.Context()
+	if _, err := svc.CancelAgentTaskRun(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.FinishAgentTaskStop(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	reviewed, err := svc.store.ReviewAgentTaskResult(ctx, model.AgentTaskActor{Operator: true}, control.AgentTaskReviewResultInput{TaskID: task.ID, Revision: 1, Decision: "changes_requested", Summary: "check changes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := svc.BeginConfirmedTaskTurn(reviewed, "worker-key", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+}
+
+func TestSteerReconnectedWorker(t *testing.T) {
+	f := newCorrectionFixture(t)
+	ctx := t.Context()
+	startRepositoryTurn(t, f.svc, f.task, "original")
+	task, err := f.svc.AttachAgentTaskEngineerSession(ctx, f.task.ID, model.SessionSourceCodex, "thread")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.snapshot.ThreadID = "thread"
+	f.snapshot.Busy = true
+	if err := f.svc.store.BindEngineerSession(ctx, task.WorkspacePath, task.Provider, "thread", "thread"); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := f.svc.BeginOperatorRepositoryTurn(task.WorkspacePath, "thread")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+	input := control.EngineerSendPromptInput{ProjectPath: task.WorkspacePath, Provider: control.ProviderCodex, TargetSessionID: "thread", Prompt: "pause"}
+	args, _ := json.Marshal(input)
+	op := control.Operation{ProjectPath: f.root, SessionKey: "caller", Provider: "codex", Capability: control.CapabilityEngineerSendPrompt, Invocation: control.Invocation{Capability: control.CapabilityEngineerSendPrompt, Args: args}}
+	unrelated := op
+	unrelated.ID = "lcrop_1234567890000_123456789def"
+	unrelated.Invocation.Args, _ = json.Marshal(control.EngineerSendPromptInput{ProjectPath: t.TempDir(), Provider: control.ProviderCodex, Prompt: "unrelated"})
+	if _, err := f.svc.store.CreateControlOperation(ctx, unrelated); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := f.svc.store.ClaimNextControlOperation(ctx); err != nil || !found {
+		t.Fatalf("claim unrelated: %v", err)
+	}
+	op.ID = "lcrop_1234567890000_123456789abc"
+	op.Source = "mcp"
+	if _, err := f.svc.store.CreateControlOperation(ctx, op); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := f.svc.store.ClaimNextControlOperation(ctx); err != nil || !found {
+		t.Fatalf("claim: %v", err)
+	}
+	confirmed, automatic, err := f.svc.store.ConfirmProjectCollaboration(ctx, op.ID)
+	if err != nil || !automatic || confirmed.ConfirmationBy != "task_steering" {
+		t.Fatalf("grant: %v %+v", err, confirmed)
+	}
+	unlock, err = f.svc.BeginWorkerSteer(op, task.WorkspacePath, "thread", "thread")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+	if got := f.reload(t); got.Repository.SessionKey != "original" || got.Workflow.RunID != 1 || got.Repository.State != "held" {
+		t.Fatal(got)
+	}
+	op.SessionKey = "outsider"
+	if _, _, err := f.svc.store.TaskSteering(ctx, op); err == nil {
+		t.Fatal("allowed outsider")
+	}
+	op.SessionKey = "caller"
+	input.TargetSessionID = "other"
+	op.Invocation.Args, _ = json.Marshal(input)
+	if _, _, err := f.svc.store.TaskSteering(ctx, op); err == nil {
+		t.Fatal("allowed wrong thread")
 	}
 }
