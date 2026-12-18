@@ -205,9 +205,7 @@ func (m Model) updateCodexCleanupForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				if provider != d.Provider.Normalized() {
 					hadOverview := d.hasOverview()
 					d.Provider = provider
-					if provider == codexapp.ProviderCodex {
-						d.Category = codexCleanupAllEligible
-					} else if hadOverview || d.Category == codexCleanupAllEligible || d.Category == service.CodexCleanupMissing {
+					if provider == codexapp.ProviderCodex || hadOverview || d.Category == codexCleanupAllEligible || d.Category == service.CodexCleanupMissing {
 						d.Category = service.CodexCleanupOrphaned
 					}
 					d.Customizing = false
@@ -382,7 +380,7 @@ func (d *codexCleanupDialogState) focusCleanupLanding() {
 
 func (d *codexCleanupDialogState) showCleanupLanding() {
 	d.Customizing = false
-	d.selectOverviewCategory(codexCleanupAllEligible)
+	d.selectOverviewCategory(service.CodexCleanupOrphaned)
 	d.focusCleanupLanding()
 }
 

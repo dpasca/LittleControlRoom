@@ -416,8 +416,12 @@ remain visible even when no worktrees qualify. This inventory does not follow
 symlinks and labels incomplete reads as partial; logical sizes can differ from
 allocated disk usage. Inventorying other files does not make them deletion candidates.
 Click **Storage** in the dashboard or run `/storage` or `/codex-gc`. The first
-screen shows the reclaimable amount and opens one review for eligible
-**Orphaned worktrees**, **Stale sessions**, and **Missing folders**. Confirmation
+screen offers only **Orphaned worktrees**. LCR must have a removal record,
+the worktree must still be absent, and both removal and last activity must
+be at least seven days old. An existing worktree keeps its conversations
+regardless of age in this review. **Customize** also offers **Stale sessions**,
+**Missing folders**, and **All eligible**. Returning to the first screen
+restores the orphan-only selection. Confirmation
 starts one background job and processes the largest savings first. You can
 continue working while it runs and reopen it from Storage.
 
@@ -564,7 +568,12 @@ from changing the missing-path evidence between the repeat audit and deletion.
 
 ### Periodic Codex session retention
 
-The TUI audits on startup and once a day while running. The audit is read-only
+The TUI audits on startup and once a day while running. When orphaned
+sessions qualify, the dashboard Storage action shows the estimated savings.
+Opening the review refreshes the estimate and silences the reminder for
+one week across restarts. Privacy mode hides the reminder. Confirmed
+`/clean` can still delete verified history immediately. The reminder covers
+remaining history after the grace period. The audit is read-only
 until the operator adds a Codex session ceiling to `storage-cleanup.toml`
 beside the LCR database (normally `~/.little-control-room/`).
 

@@ -134,6 +134,8 @@ type Service struct {
 	codexCleanupAuditLatest CodexCleanupAuditSnapshot
 	codexCleanupAuditEvery  time.Duration
 	codexDiskSpace          atomic.Pointer[DiskSpace]
+	codexOrphanBytes        atomic.Int64
+	codexReviewAfter        atomic.Int64
 }
 
 type asyncProjectRefreshKind uint8

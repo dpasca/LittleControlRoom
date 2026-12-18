@@ -136,13 +136,11 @@ func (m Model) openSessionCleanup(provider codexapp.Provider) (tea.Model, tea.Cm
 	}
 	m.codexCleanup = &codexCleanupDialogState{
 		Provider:     provider,
+		Category:     service.CodexCleanupOrphaned,
 		InactiveDays: 7,
 		Focus:        cleanupFocusCategory,
 		Chosen:       make(map[string]bool),
 		Loading:      true,
-	}
-	if provider.Normalized() == codexapp.ProviderCodex {
-		m.codexCleanup.Category = codexCleanupAllEligible
 	}
 	m.status = "Auditing " + provider.Label() + " session storage..."
 	return m, m.loadCodexCleanupAuditCmd()
@@ -326,12 +324,21 @@ func (m Model) applyCodexCleanupAudit(msg codexCleanupAuditMsg) (tea.Model, tea.
 	dialog.RetainedIndex = 0
 	dialog.ErrorMessage = ""
 	m.err = nil
+	var reminder tea.Cmd
 	if dialog.cleanupLanding() {
 		dialog.focusCleanupLanding()
+		if svc := m.svc; svc != nil && !m.privacyMode && (len(dialog.Audit.Groups) > 0 || svc.CachedCodexReviewBytes(m.currentTime()) > 0) {
+			ctx, cancel := m.actionContext(5 * time.Second)
+			reminder = func() tea.Msg {
+				defer cancel()
+				svc.DeferCodexReview(ctx, time.Now())
+				return nil
+			}
+		}
 	}
 	if len(dialog.Audit.Groups) == 0 {
 		m.status = fmt.Sprintf(dialog.Provider.Label()+" cleanup audit complete: no eligible sessions (%d excluded by safeguards)", msg.audit.Excluded.Total())
-		return m, nil
+		return m, reminder
 	}
 	m.status = fmt.Sprintf(
 		dialog.Provider.Label()+" cleanup audit: %d project group%s, %d root thread%s, %s recoverable",
@@ -339,7 +346,7 @@ func (m Model) applyCodexCleanupAudit(msg codexCleanupAuditMsg) (tea.Model, tea.
 		dialog.Audit.EligibleRootThreads, pluralSuffix(dialog.Audit.EligibleRootThreads),
 		formatCodexCleanupBytes(dialog.Audit.RecoverableBytes),
 	)
-	return m, nil
+	return m, reminder
 }
 
 func (m Model) applyCodexCleanupDelete(msg codexCleanupDeleteMsg) (tea.Model, tea.Cmd) {

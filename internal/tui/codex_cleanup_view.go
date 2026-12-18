@@ -261,12 +261,13 @@ func buildCodexCleanupLanding(d *codexCleanupDialogState, width int) codexCleanu
 	bytes, roots, children := d.Audit.RecoverableBytes, d.Audit.EligibleRootThreads, d.Audit.EligibleDescendants
 	v.add(commandPaletteTitleStyle.Render("Clean up Codex storage"), "")
 	if len(d.Audit.Groups) == 0 {
-		v.add(cleanupStrong("No eligible sessions found"))
+		v.add(cleanupStrong("No orphaned sessions ready for cleanup"))
 	} else {
 		v.add(cleanupStrong(fmt.Sprintf("%s ready to reclaim", formatCodexCleanupBytes(bytes))))
 		v.add(detailMutedStyle.Render(fmt.Sprintf("%d session%s across %d folder%s",
 			roots+children, pluralSuffix(roots+children), len(d.Audit.Groups), pluralSuffix(len(d.Audit.Groups)))))
 	}
+	v.add(renderWrappedDialogTextLines(detailMutedStyle, width, "Only conversations from worktrees LCR recorded as removed at least 7 days ago. Existing worktrees are excluded.")...)
 	usage := fmt.Sprintf("%s measured in Codex · %s kept", formatCodexCleanupBytes(d.Audit.Storage.TotalBytes),
 		formatCodexCleanupBytes(d.Audit.Storage.TotalBytes-bytes))
 	v.add(detailMutedStyle.Render(usage))

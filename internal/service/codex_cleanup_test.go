@@ -552,6 +552,16 @@ func TestDeleteCodexCleanupWorktreeVerifiesCompletedDeletionAfterCancellation(t 
 
 func TestStartCodexCleanupAuditorIsReadOnly(t *testing.T) {
 	fixture := newCodexCleanupFixture(t)
+	now := time.Now()
+	orphan := fixture.addDeletedWorktree(t, "orphan", now.Add(-8*24*time.Hour), false)
+	path := fixture.addThread(t, cleanupThreadFixture{ID: "orphan", CWD: orphan})
+	fixture.addThread(t, cleanupThreadFixture{ID: "old", CWD: fixture.worktreeBase})
+	fixture.addThread(t, cleanupThreadFixture{ID: "newer", CWD: fixture.worktreeBase, LastActivity: now})
+	fixture.addThread(t, cleanupThreadFixture{ID: "unknown", CWD: filepath.Join(fixture.worktreeBase, "unrecorded")})
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	deleteCalled := make(chan struct{}, 1)
 	fixture.service.codexThreadDeleter = func(context.Context, string, []string, func(codexapp.ThreadDeleteProgress)) ([]string, error) {
 		deleteCalled <- struct{}{}
@@ -581,6 +591,16 @@ func TestStartCodexCleanupAuditorIsReadOnly(t *testing.T) {
 	}
 	cancel()
 	<-done
+	svc := fixture.service
+	if got := svc.CachedCodexReviewBytes(now); got != info.Size() {
+		t.Fatalf("reminder bytes %d, want only orphan %d", got, info.Size())
+	}
+	svc.DeferCodexReview(context.Background(), now)
+	svc.codexReviewAfter.Store(0)
+	svc.loadCodexReviewDelay(context.Background())
+	if svc.CachedCodexReviewBytes(now.Add(6*24*time.Hour)) != 0 || svc.CachedCodexReviewBytes(now.Add(7*24*time.Hour)) != info.Size() {
+		t.Fatal("expected one week of silence across restarts")
+	}
 	select {
 	case <-deleteCalled:
 		t.Fatal("periodic cleanup auditor invoked the deletion boundary")
