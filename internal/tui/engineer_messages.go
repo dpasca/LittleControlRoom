@@ -13,6 +13,7 @@ import (
 	"lcroom/internal/control"
 	"lcroom/internal/model"
 	"lcroom/internal/service"
+	"lcroom/internal/store"
 	"lcroom/internal/todocontrol"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -475,6 +476,9 @@ func (m Model) claimEngineerMessageCmd(messageID, targetSessionID string) tea.Cm
 }
 
 func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.Model, tea.Cmd) {
+	if errors.Is(msg.err, store.ErrExactMessagePermissionEnded) {
+		return m, m.recordEngineerMessageStateCmd(msg.message, control.EngineerMessageFailed, "", msg.err.Error(), msg.err)
+	}
 	if msg.err != nil || !msg.claimed {
 		messageID := firstNonEmptyTrimmed(msg.message.ID, msg.messageID)
 		delete(m.engineerMessageDeliveries, messageID)
@@ -508,12 +512,12 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 		requireNoLiveSession: startIfClosed && forceNew,
 		keepExistingProvider: true,
 		submissionCheck: func() error {
-			if message.AgentTaskRevision == 0 {
-				return nil
-			}
 			ctx, cancel := context.WithTimeout(context.Background(), engineerMessageStoreTimeout)
 			defer cancel()
-			return m.svc.Store().ValidateTaskReviewDelivery(ctx, message)
+			if message.AgentTaskRevision > 0 {
+				return m.svc.Store().ValidateTaskReviewDelivery(ctx, message)
+			}
+			return m.svc.Store().ValidateExactMessageDelivery(ctx, message)
 		},
 		modelSelection:  message.EngineerModelSelection,
 		forceNew:        forceNew,
@@ -661,6 +665,9 @@ func (m Model) engineerMessageDeliveryCmd(message control.EngineerMessage, cmd t
 				status = "The destination session changed before submission. Delivery retries with the original request."
 			}
 			opened.deliveryDeferred = true
+		} else if errors.Is(stateErr, store.ErrExactMessagePermissionEnded) {
+			state = control.EngineerMessageFailed
+			status = stateErr.Error()
 		} else if opened.snapshot.BusyExternal {
 			state = control.EngineerMessageQueued
 			stateErr = nil

@@ -163,3 +163,35 @@ func TestTaskCreationShowsBrowserAndCorrectionScopeBeforeDispatch(t *testing.T) 
 		}
 	}
 }
+
+func TestExactMessageScopeAppearsOnlyForAnExplicitRecipient(t *testing.T) {
+	input := control.EngineerSendPromptInput{ProjectPath: "/target", Provider: control.ProviderClaudeCode,
+		TargetSessionID: "recipient-id", SessionMode: control.SessionModeResumeOrNew, Prompt: "Report progress"}
+	for _, current := range []bool{false, true} {
+		input.FollowCurrentSession = current
+		if current {
+			input.TargetSessionID = ""
+		}
+		inv := validatedControlInvocationForTest(t, control.CapabilityEngineerSendPrompt, input)
+		op := control.Operation{Capability: inv.Capability, Invocation: inv, ProjectPath: "/caller", Provider: "codex", SessionKey: "caller-key"}
+		choices := PermissionChoices(op, "", false, false)
+		if current {
+			for _, choice := range choices {
+				if choice == PermissionAllowExactMessage {
+					t.Fatal("exact-session permission offered for follow-current routing")
+				}
+			}
+			continue
+		}
+		view, _, err := RenderPermissionConfirmationDialog(op, PermissionConfirmationOptions{Selected: len(choices) - 1}, 100, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plain := strings.Join(strings.Fields(ansi.Strip(view)), " ")
+		for _, want := range []string{"24 hours", "caller-key", "recipient-id", "/target", "/collab"} {
+			if !strings.Contains(plain, want) {
+				t.Fatalf("exact permission review lacks %q: %s", want, plain)
+			}
+		}
+	}
+}

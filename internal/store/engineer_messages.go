@@ -436,6 +436,9 @@ func (s *Store) ClaimEngineerMessage(ctx context.Context, id, targetSessionID st
 	if err != nil {
 		return control.EngineerMessage{}, false, err
 	}
+	if err := checkExactMessageAuthorization(ctx, tx, message); err != nil {
+		return message, false, err
+	}
 	if err := tx.Commit(); err != nil {
 		return control.EngineerMessage{}, false, err
 	}
@@ -450,16 +453,16 @@ func (s *Store) RecordEngineerMessageState(
 	statusText string,
 	stateErr error,
 ) (control.EngineerMessage, error) {
-	return s.recordEngineerMessageState(ctx, id, state, targetSessionID, statusText, stateErr, "")
+	return s.recordEngineerMessageState(ctx, id, state, targetSessionID, statusText, stateErr, "", false)
 }
 
 // RecordEngineerMessageWaiting persists both the running receipt and a single
 // exact-caller notice per waiting reason, in the same transaction.
 func (s *Store) RecordEngineerMessageWaiting(ctx context.Context, id, reason, status string) (control.EngineerMessage, error) {
-	return s.recordEngineerMessageState(ctx, id, control.EngineerMessageQueued, "", status, nil, reason)
+	return s.recordEngineerMessageState(ctx, id, control.EngineerMessageQueued, "", status, nil, reason, false)
 }
 
-func (s *Store) recordEngineerMessageState(ctx context.Context, id string, state control.EngineerMessageState, targetSessionID, statusText string, stateErr error, waitingReason string) (control.EngineerMessage, error) {
+func (s *Store) recordEngineerMessageState(ctx context.Context, id string, state control.EngineerMessageState, targetSessionID, statusText string, stateErr error, waitingReason string, queuedOnly bool) (control.EngineerMessage, error) {
 	if s == nil || s.db == nil {
 		return control.EngineerMessage{}, errors.New("store unavailable")
 	}
@@ -483,7 +486,7 @@ func (s *Store) recordEngineerMessageState(ctx context.Context, id string, state
 	if err != nil {
 		return control.EngineerMessage{}, err
 	}
-	if current.State.Terminal() {
+	if current.State.Terminal() || (queuedOnly && current.State != control.EngineerMessageQueued) {
 		return current, nil
 	}
 	now := time.Now()
@@ -713,9 +716,13 @@ func (s *Store) ExpireOverdueEngineerMessages(ctx context.Context, now time.Time
 		return nil, errors.New("store unavailable")
 	}
 	rows, err := s.db.QueryContext(ctx, engineerMessageSelect+`
-		WHERE state = ? AND expires_at > 0 AND expires_at < ?
+		WHERE state = ? AND ((expires_at > 0 AND expires_at < ?) OR EXISTS (
+			SELECT 1 FROM exact_message_authorizations a
+			LEFT JOIN control_permissions p ON p.id=a.permission_id
+			WHERE a.operation_id=engineer_messages.operation_id AND (p.id IS NULL OR p.expires_at<=?)
+		))
 		ORDER BY deliver_at ASC, id ASC LIMIT 32
-	`, string(control.EngineerMessageQueued), now.Unix())
+	`, string(control.EngineerMessageQueued), now.Unix(), now.Unix())
 	if err != nil {
 		return nil, fmt.Errorf("list overdue engineer messages: %w", err)
 	}
@@ -740,11 +747,16 @@ func (s *Store) ExpireOverdueEngineerMessages(ctx context.Context, now time.Time
 		if !message.Scheduled() {
 			reason = fmt.Sprintf("Engineer message delivery deadline exceeded: queued at %s and not delivered by %s.", message.CreatedAt.Format(time.RFC3339), message.ExpiresAt.Format(time.RFC3339))
 		}
-		updated, err := s.RecordEngineerMessageState(ctx, message.ID, control.EngineerMessageFailed, "", reason, errors.New(reason))
+		if message.ExpiresAt.IsZero() || !message.ExpiresAt.Before(now) {
+			reason = ErrExactMessagePermissionEnded.Error()
+		}
+		updated, err := s.recordEngineerMessageState(ctx, message.ID, control.EngineerMessageFailed, "", reason, errors.New(reason), "", true)
 		if err != nil {
 			return expired, err
 		}
-		expired = append(expired, updated)
+		if updated.State == control.EngineerMessageFailed {
+			expired = append(expired, updated)
+		}
 	}
 	return expired, nil
 }

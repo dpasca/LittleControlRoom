@@ -3,9 +3,13 @@ package control
 import (
 	"encoding/json"
 	"path/filepath"
+	"time"
 )
 
 const ConfirmationScopedPermission = "scoped_permission"
+const PermissionScopeExactMessage = "exact_message"
+const ConfirmationExactMessage = "exact_message_permission"
+const ExactMessagePermissionDuration = 24 * time.Hour
 
 // PermissionScopeSessionWorkers covers the calling session's delegated task
 // lifecycle, rather than one action with fixed arguments.
@@ -28,6 +32,7 @@ type ControlPermission struct {
 	Constraints string         `json:"constraints"`
 	Limit       int            `json:"limit"`
 	Used        int            `json:"used"`
+	ExpiresAt   int64          `json:"expires_at,omitempty"`
 }
 
 // WorkerWorktreeCleanupForOperation describes a session-only cleanup grant.
@@ -170,4 +175,32 @@ func PermissionForOperation(op Operation) (ControlPermission, bool) {
 	}
 	permission.Constraints = string(encoded)
 	return permission, true
+}
+
+// ExactMessagePermissionForOperation binds both session identities. The
+// existing project-pair eligibility rules exclude launches, schedules and
+// configuration changes.
+func ExactMessagePermissionForOperation(op Operation) (ControlPermission, bool) {
+	if _, ok := CollaborationForOperation(op); !ok {
+		return ControlPermission{}, false
+	}
+	p, ok := PermissionForOperation(op)
+	if !ok {
+		return ControlPermission{}, false
+	}
+	var input EngineerSendPromptInput
+	if json.Unmarshal(op.Invocation.Args, &input) != nil || input.FollowCurrentSession || input.Reveal || input.TargetSessionID == "" {
+		return ControlPermission{}, false
+	}
+	var constraints map[string]any
+	if json.Unmarshal([]byte(p.Constraints), &constraints) != nil {
+		return ControlPermission{}, false
+	}
+	constraints["target_session_id"] = input.TargetSessionID
+	encoded, err := json.Marshal(constraints)
+	if err != nil {
+		return ControlPermission{}, false
+	}
+	p.Scope, p.SessionKey, p.Constraints = PermissionScopeExactMessage, op.SessionKey, string(encoded)
+	return p, true
 }

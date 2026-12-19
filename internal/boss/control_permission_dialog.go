@@ -40,6 +40,7 @@ const (
 	PermissionAllowPair
 	PermissionAllowSessionWorkers
 	PermissionAllowSessionWorkerCleanup
+	PermissionAllowExactMessage
 )
 
 // PermissionChoices lists approval scopes, starting with a single use. When a
@@ -67,6 +68,9 @@ func PermissionChoices(op control.Operation, standingUnavailable string, workerD
 			choices = append(choices, PermissionAllowSessionWorkerCleanup)
 		}
 	}
+	if _, ok := control.ExactMessagePermissionForOperation(op); ok && standingUnavailable == "" {
+		choices = append(choices, PermissionAllowExactMessage)
+	}
 	return choices
 }
 
@@ -93,6 +97,8 @@ func permissionChoiceLabel(op control.Operation, choice PermissionChoice) string
 			target = filepath.Base(input.ProjectPath)
 		}
 		return "Always, messages both ways: " + filepath.Base(op.ProjectPath) + " ↔ " + target
+	case PermissionAllowExactMessage:
+		return "These two exact sessions • 24 hours"
 	case PermissionAllowSessionWorkers:
 		return "Manage workers for this " + provider + " session"
 	case PermissionAllowSessionWorkerCleanup:
@@ -123,6 +129,10 @@ func permissionChoiceHint(op control.Operation, choice PermissionChoice, limit i
 		return "Matching requests from this and future " + permissionProviderLabel(op) + " sessions in this project run without asking." + same
 	case PermissionAllowPair:
 		return "Messages between these two projects, in either direction and from any session, are delivered without asking. Revoke with /collab."
+	case PermissionAllowExactMessage:
+		input, _ := engineerSendPromptInputFromInvocation(op.Invocation)
+		return "Messages only, from this calling session to " + input.Provider.Label() + " " + input.TargetSessionID +
+			" at " + input.ProjectPath + " for 24 hours. Revoke in /collab to stop queued sends."
 	case PermissionAllowSessionWorkers:
 		return "Launch unlimited workers, choose their models, send follow-ups, and finish your own tasks. This session only. No worker inherits this permission. Trash and fresh sessions need separate approval. Revoke with /collab."
 	case PermissionAllowSessionWorkerCleanup:
@@ -165,6 +175,9 @@ func RenderPermissionConfirmationDialog(op control.Operation, options Permission
 	}
 	if eligible && options.StandingUnavailable != "" {
 		lines = append(lines, wrappedBlockLines("Can't be saved as a permission: "+options.StandingUnavailable, width)...)
+	}
+	if choices[selected] == PermissionAllowExactMessage {
+		lines = append(lines, renderBossControlPath("Caller control session", op.SessionKey, width))
 	}
 	if op.ResumeOnSuccess {
 		lines = append(lines, wrappedBlockLines("Caller continuation: enabled after success for the same eligible session. New input, stop, replacement, failure, or restart suppresses it.", width)...)

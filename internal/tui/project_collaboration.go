@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	bossui "lcroom/internal/boss"
 	"lcroom/internal/control"
@@ -183,6 +184,17 @@ func (m Model) renderProjectCollaborations(body string, width, height int) strin
 					scope = control.Provider(p.Provider).Label() + " caller · " + scope
 				}
 			}
+			if p.Scope == control.PermissionScopeExactMessage {
+				var input control.EngineerSendPromptInput
+				_ = json.Unmarshal([]byte(p.Constraints), &input)
+				action = "Messages to " + input.Provider.Label() + " " + shortID(input.TargetSessionID)
+				expiry := time.Unix(p.ExpiresAt, 0)
+				if expiry.After(time.Now()) {
+					scope += " · expires " + expiry.Local().Format("Jan 2 15:04")
+				} else {
+					scope += " · expired"
+				}
+			}
 			if p.Scope == control.PermissionScopeSessionWorkers {
 				action = "Worker delegation"
 				scope += fmt.Sprintf(" · unlimited · %d used", p.Used)
@@ -232,6 +244,8 @@ func (m Model) approveControlPermissionCmd(id string, choice bossui.PermissionCh
 		var op control.Operation
 		var err error
 		switch choice {
+		case bossui.PermissionAllowExactMessage:
+			op, err = svc.Store().ApproveExactMessagePermission(ctx, id)
 		case bossui.PermissionAllowSessionWorkers:
 			op, err = svc.Store().ApproveWorkerDelegation(ctx, id)
 		case bossui.PermissionAllowSessionWorkerCleanup:

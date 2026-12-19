@@ -26,6 +26,9 @@ func (s *Store) ensureControlPermissionScopeColumn(ctx context.Context) error {
 }
 
 func scopedPermissionID(ctx context.Context, q collaborationQuerier, op control.Operation) (int64, error) {
+	if id, err := exactMessagePermissionID(ctx, q, op); err != nil || id != 0 {
+		return id, err
+	}
 	if id, err := workerWorktreeCleanupPermissionID(ctx, q, op); err != nil || id != 0 {
 		return id, err
 	}
@@ -195,7 +198,7 @@ func (s *Store) approveControlPermission(ctx context.Context, operationID string
 	if err != nil {
 		return control.Operation{}, err
 	}
-	if err = confirmScopedOperation(ctx, tx, op.ID); err != nil {
+	if err = confirmScopedOperation(ctx, tx, op.ID, 0); err != nil {
 		return control.Operation{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -204,10 +207,17 @@ func (s *Store) approveControlPermission(ctx context.Context, operationID string
 	return s.GetControlOperation(ctx, op.ID)
 }
 
-func confirmScopedOperation(ctx context.Context, tx *sql.Tx, id string) error {
+func confirmScopedOperation(ctx context.Context, tx *sql.Tx, id string, permissionID int64) error {
+	by := control.ConfirmationScopedPermission
+	if permissionID != 0 {
+		by = control.ConfirmationExactMessage
+		if _, err := tx.ExecContext(ctx, `INSERT INTO exact_message_authorizations(operation_id,permission_id) VALUES(?,?)`, id, permissionID); err != nil {
+			return err
+		}
+	}
 	now := time.Now().Unix()
 	_, err := tx.ExecContext(ctx, `UPDATE control_operations SET status='running', confirmed=1,
-		confirmation_by=?, started_at=?, updated_at=? WHERE id=?`, control.ConfirmationScopedPermission, now, now, id)
+		confirmation_by=?, started_at=?, updated_at=? WHERE id=?`, by, now, now, id)
 	return err
 }
 
@@ -230,7 +240,15 @@ func (s *Store) ConfirmControlPermission(ctx context.Context, operationID string
 	if _, err = tx.ExecContext(ctx, `UPDATE control_permissions SET used=used+1 WHERE id=?`, id); err != nil {
 		return op, false, err
 	}
-	if err = confirmScopedOperation(ctx, tx, op.ID); err != nil {
+	var scope string
+	if err := tx.QueryRowContext(ctx, `SELECT permission_scope FROM control_permissions WHERE id=?`, id).Scan(&scope); err != nil {
+		return op, false, err
+	}
+	var exactID int64
+	if scope == control.PermissionScopeExactMessage {
+		exactID = id
+	}
+	if err = confirmScopedOperation(ctx, tx, op.ID, exactID); err != nil {
 		return op, false, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -241,7 +259,7 @@ func (s *Store) ConfirmControlPermission(ctx context.Context, operationID string
 }
 
 func (s *Store) ListControlPermissions(ctx context.Context, origin string) ([]control.ControlPermission, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,origin,provider,session_key,capability,target,constraints_json,use_limit,used,permission_scope FROM control_permissions WHERE origin=? ORDER BY id`, origin)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,origin,provider,session_key,capability,target,constraints_json,use_limit,used,permission_scope,expires_at FROM control_permissions WHERE origin=? ORDER BY id`, origin)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +267,7 @@ func (s *Store) ListControlPermissions(ctx context.Context, origin string) ([]co
 	var out []control.ControlPermission
 	for rows.Next() {
 		var p control.ControlPermission
-		if err := rows.Scan(&p.ID, &p.Origin, &p.Provider, &p.SessionKey, &p.Capability, &p.Target, &p.Constraints, &p.Limit, &p.Used, &p.Scope); err != nil {
+		if err := rows.Scan(&p.ID, &p.Origin, &p.Provider, &p.SessionKey, &p.Capability, &p.Target, &p.Constraints, &p.Limit, &p.Used, &p.Scope, &p.ExpiresAt); err != nil {
 			return nil, err
 		}
 		out = append(out, p)

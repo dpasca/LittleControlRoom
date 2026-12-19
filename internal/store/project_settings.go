@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"lcroom/internal/control"
 	"lcroom/internal/model"
 	"path/filepath"
 	"strings"
@@ -179,6 +180,7 @@ func deleteProjectOwnedRows(ctx context.Context, tx *sql.Tx, path string) error 
 		args  []any
 	}
 	deleteStatements := []deleteStatement{
+		{query: `DELETE FROM control_permissions WHERE permission_scope = ? AND (origin = ? OR target = ?)`, args: []any{control.PermissionScopeExactMessage, path, path}},
 		{query: `DELETE FROM project_collaborations WHERE project_a = ? OR project_b = ?`, args: []any{path, path}},
 		{query: `DELETE FROM category_assignments WHERE resource_kind = ? AND resource_id = ?`, args: []any{string(model.CategoryResourceProject), path}},
 		{query: `DELETE FROM session_classifications WHERE project_path = ?`, args: []any{path}},

@@ -24,11 +24,15 @@ func (s *Store) initSchema(ctx context.Context) error {
         );`,
 		`CREATE TABLE IF NOT EXISTS control_permissions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            permission_scope TEXT NOT NULL DEFAULT '',
+            permission_scope TEXT NOT NULL DEFAULT '', expires_at INTEGER NOT NULL DEFAULT 0,
             origin TEXT NOT NULL, provider TEXT NOT NULL, session_key TEXT NOT NULL DEFAULT '',
             capability TEXT NOT NULL, target TEXT NOT NULL, constraints_json TEXT NOT NULL,
             use_limit INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0,
             UNIQUE(origin,provider,session_key,capability,target,constraints_json)
+        );`,
+		`CREATE TABLE IF NOT EXISTS exact_message_authorizations (
+            operation_id TEXT PRIMARY KEY,
+            permission_id INTEGER NOT NULL
         );`,
 		`CREATE TABLE IF NOT EXISTS control_continuations (
             operation_id TEXT PRIMARY KEY,
@@ -603,6 +607,9 @@ func (s *Store) initSchema(ctx context.Context) error {
 		return err
 	}
 	if err := s.ensureControlPermissionScopeColumn(ctx); err != nil {
+		return err
+	}
+	if err := s.ensureControlPermissionExpiryColumn(ctx); err != nil {
 		return err
 	}
 	if err := s.ensureEngineerModelSelectionColumn(ctx); err != nil {

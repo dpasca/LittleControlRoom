@@ -115,3 +115,54 @@ restart all fail closed without cloning state or opening a second profile.
 Test a simulated phone challenge and mismatch without collecting any
 credentials. Verify logs and digest contain only redacted status. Test
 rollback with a queued job and a live lease.
+
+## First candidate and operator procedure
+
+The first candidate adds a 24-hour, one-way message grant between two exact
+sessions. The operator reviews the first ordinary exact-target message under
+`ctrl+g` and selects **These two exact sessions • 24 hours**. The preview
+shows the destination provider, session and checkout. Coverage is later
+messages from that same caller with the same typed routing settings. New
+sessions, other providers or checkouts, the reverse direction, follow-current
+routing, scheduled messages, launches and model changes fall outside this
+grant. No project or task inherits it. Repeat this once for each intended
+edge. Existing operator choices remain available.
+
+To stop queued sends authorized through this option, revoke its entry from
+the calling project with `/collab` and `r`. LCR checks the grant at claim and
+again at provider admission. A send already admitted to the provider may
+finish. A replacement grant does not revive a send tied to the revoked
+grant. Older, independently approved grants keep their existing behavior.
+
+For corrections, use the existing `structured_results` and bounded
+`max_corrections` options when approving a new task. The review shows the
+allowance. The same caller can use `agent_task.continue` after recording
+`changes_requested` on the current revision, with the model fields omitted
+and the existing session selected. Stop or revoke supervision on that task
+to end the allowance. The allowance is count- and task-bound. It never
+converts an accepted result into a correction.
+
+The profile lease primitive is covered with fake profiles and is dormant.
+Next, bind it to a host-owned named registry and queue with process
+reconciliation, then add the identity and origin enforcement tests before
+making it selectable. Team-wide setup, a multi-edge approval review and the
+overnight digest remain queued.
+
+### Candidate activation and rollback
+
+At an operator-approved restart, let current turns settle and quit the existing
+TUI normally. Run the staged candidate with the same launch arguments:
+
+```sh
+/private/tmp/lcr-candidate-<commit>/lcroom tui \
+  --config "$HOME/.little-control-room/config.toml" \
+  --codex-home "$HOME/.codex" \
+  --opencode-home "$HOME/.local/share/opencode" \
+  --db "$HOME/.little-control-room/little-control-room.sqlite"
+```
+
+Keep the previous executable for rollback. Revoke any exact-message grants
+in `/collab` and let the candidate record terminal receipts for queued
+sends before rolling back to a binary that predates this option. Then quit
+normally and launch the previous executable with the same arguments. The
+database change adds permission expiry metadata and a receipt binding table.
