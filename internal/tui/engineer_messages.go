@@ -461,8 +461,9 @@ func (m Model) claimEngineerMessageCmd(messageID, targetSessionID string) tea.Cm
 		if err == nil && claimed && (message.Provider == control.ProviderCodex || message.Provider == control.ProviderClaudeCode) && message.AgentTaskID == "" &&
 			control.IsExternalOperationID(message.OperationID) {
 			op, lookupErr := svc.Store().GetControlOperation(ctx, message.OperationID)
+			// Only a Codex caller can fold the report the declaration marks routine.
 			reportable = lookupErr == nil && op.Capability == control.CapabilityEngineerSendPrompt &&
-				op.ProjectPath != "" && op.SessionKey != ""
+				op.ProjectPath != "" && op.SessionKey != "" && control.NormalizeProvider(op.Provider) == control.ProviderCodex
 			if reportable {
 				// A worker answering its dispatcher arms no report back.
 				reply, replyErr := svc.Store().EngineerMessageRepliesToDispatcher(ctx, message)

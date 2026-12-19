@@ -65,6 +65,20 @@ func TestCompletionInstructionOnlyAccompaniesRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A Claude Code caller cannot fold the report, so its worker is not asked.
+	claudeCaller := instructionTestEndpoint{"/projects/store", control.ProviderClaudeCode, "store-key", "store-thread"}
+	if err := svc.Store().BindEngineerSession(ctx, claudeCaller.path, model.SessionSourceClaudeCode, claudeCaller.key, claudeCaller.session); err != nil {
+		t.Fatal(err)
+	}
+	other := queueInstructionTestMessage(t, svc, "lcrop_instruction_claude_caller", claudeCaller, director)
+	claimed = m.claimEngineerMessageCmd(other.ID, director.session)().(engineerMessageClaimedMsg)
+	if claimed.err != nil || !claimed.claimed || claimed.reportableDispatch {
+		t.Fatalf("a Claude Code caller's request asked for a declaration: %+v", claimed)
+	}
+	if _, err := svc.Store().RecordEngineerMessageState(ctx, other.ID, control.EngineerMessageDelivered, director.session, "delivered", nil); err != nil {
+		t.Fatal(err)
+	}
+
 	reply := queueInstructionTestMessage(t, svc, "lcrop_instruction_reply", worker, director)
 	claimed = m.claimEngineerMessageCmd(reply.ID, director.session)().(engineerMessageClaimedMsg)
 	if claimed.err != nil || !claimed.claimed || claimed.reportableDispatch {
