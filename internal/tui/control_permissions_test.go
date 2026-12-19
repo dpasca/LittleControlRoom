@@ -116,8 +116,10 @@ func TestPermissionReviewScrollDoesNotApprove(t *testing.T) {
 	if m.externalControlConfirmation.scrollOffset != 0 {
 		t.Fatal("Home did not reset scroll")
 	}
-	if m.externalControlConfirmation.selected != 2 {
-		t.Fatal("arrows did not move the selection within the three choices", m.externalControlConfirmation.selected)
+	choices := bossui.PermissionChoices(m.externalControlConfirmation.operation, "", false, false)
+	selected := m.externalControlConfirmation.selected
+	if selected != 3 || len(choices) != 4 || choices[selected] != bossui.PermissionAllowExactMessage {
+		t.Fatalf("arrows did not reach the exact-route choice: index=%d choices=%v", selected, choices)
 	}
 	for _, wantDetails := range []bool{true, false} {
 		m.externalControlConfirmation.scrollOffset = 10
