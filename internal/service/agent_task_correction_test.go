@@ -639,3 +639,84 @@ func TestReviewedCorrectionAdmissionsUseTheReviewedGitBoundary(t *testing.T) {
 		})
 	}
 }
+
+func TestAcceptedFollowUpBatchRejectsChangedGitAtAdmission(t *testing.T) {
+	f := newCorrectionFixture(t)
+	ctx := t.Context()
+	svc, st := f.svc, f.svc.Store()
+	second, err := svc.CreateAgentTask(ctx, model.CreateAgentTaskInput{Title: "second fixture", Provider: model.SessionSourceCodex,
+		OriginProjectPath: f.root, OriginProvider: model.SessionSourceCodex, OriginSessionKey: "caller",
+		Repository: model.AgentTaskRepository{Write: true}, Workflow: model.AgentTaskWorkflow{Enabled: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := &correctionFixture{svc: svc, task: second, root: f.root,
+		snapshot: codexapp.Snapshot{ProjectPath: second.WorkspacePath, ThreadID: "worker-thread"}}
+	svc.ConfigureAgentTaskRepositoryHost(func() []codexapp.Snapshot { return []codexapp.Snapshot{f.snapshot, other.snapshot} },
+		func() []projectrun.Snapshot { return nil })
+	saved := model.AgentTaskModelSelection{Provider: model.SessionSourceCodex, Model: "fixture-model"}
+	for _, fixture := range []*correctionFixture{f, other} {
+		if _, err := st.UpdateAgentTask(ctx, model.UpdateAgentTaskInput{ID: fixture.task.ID, ModelSelection: &saved}); err != nil {
+			t.Fatal(err)
+		}
+		fixture.reload(t)
+		path := filepath.Join(fixture.task.WorkspacePath, "accepted.txt")
+		fixture.runWorker(t, 1, func() {
+			if err := os.WriteFile(path, []byte("accepted content"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}, ready("Ready"))
+		fixture.review(t, "accept")
+	}
+	const first = "lcrop_accepted_batch_a"
+	const later = "lcrop_accepted_batch_b"
+	for i, fixture := range []*correctionFixture{f, other} {
+		payload, err := json.Marshal(control.AgentTaskContinueInput{TaskID: fixture.task.ID, Provider: control.ProviderCodex,
+			SessionMode: control.SessionModeResumeOrNew, Prompt: "Work on the next local test for this worker"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := []string{first, later}[i]
+		if _, err := st.CreateControlOperation(ctx, control.Operation{ID: id, Source: "mcp", Provider: "codex",
+			SessionKey: "caller", ProjectPath: f.root, Invocation: control.Invocation{Capability: control.CapabilityAgentTaskContinue, Args: payload}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	op, found, err := st.ClaimNextControlOperation(ctx)
+	if err != nil || !found || op.ID != first {
+		t.Fatalf("claim first: %s %v %v", op.ID, found, err)
+	}
+	preview, err := st.AcceptedFollowUpPreview(ctx, op)
+	if err != nil || len(preview) != 2 {
+		t.Fatalf("preview: %+v %v", preview, err)
+	}
+	if err := st.ApproveAcceptedFollowUpPlan(ctx, first, preview); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := st.ConfirmAcceptedFollowUp(ctx, first); err != nil || !ok {
+		t.Fatalf("first authorization: %v %v", ok, err)
+	}
+	unlock, err := svc.BeginConfirmedTaskTurn(f.reload(t), "worker", true, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+
+	op, found, err = st.ClaimNextControlOperation(ctx)
+	if err != nil || !found || op.ID != later {
+		t.Fatalf("claim second: %s %v %v", op.ID, found, err)
+	}
+	if _, ok, err := st.ConfirmAcceptedFollowUp(ctx, later); err != nil || !ok {
+		t.Fatalf("second authorization: %v %v", ok, err)
+	}
+	if err := os.Remove(filepath.Join(other.task.WorkspacePath, "accepted.txt")); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err = svc.BeginConfirmedTaskTurn(other.reload(t), "worker", true, later)
+	if unlock != nil {
+		unlock()
+	}
+	if err == nil || !strings.Contains(err.Error(), "no longer matches") {
+		t.Fatalf("admission accepted changed Git state: %v", err)
+	}
+}

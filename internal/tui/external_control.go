@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	bossui "lcroom/internal/boss"
 	"lcroom/internal/control"
+	"lcroom/internal/store"
 	"lcroom/internal/todocontrol"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -21,6 +23,7 @@ type externalControlProposalLoadedMsg struct {
 	automatic                 bool
 	workerCleanupEligible     bool
 	reviewedCorrectionPreview string
+	acceptedFollowUps         []store.AcceptedFollowUpItem
 	workerDelegationEligible  bool
 	preflight                 externalControlPreflight
 	err                       error
@@ -49,6 +52,7 @@ type externalControlConfirmationState struct {
 	standingUnavailable       string
 	workerCleanupEligible     bool
 	reviewedCorrectionPreview string
+	acceptedFollowUps         []store.AcceptedFollowUpItem
 	workerDelegationEligible  bool
 	reviewing                 bool
 	submitting                bool
@@ -96,6 +100,15 @@ func (m Model) loadExternalControlProposalCmd(operationID string) tea.Cmd {
 			// A refusal must be persisted, not dropped as a load failure.
 			err = nil
 		}
+		if err == nil && preflight.refusal == nil && operation.Capability == control.CapabilityAgentTaskContinue && operation.Status == control.OperationWaitingForConfirmation {
+			changed, claimed, planErr := svc.Store().ConfirmAcceptedFollowUp(parent, operationID)
+			if planErr != nil {
+				return externalControlProposalLoadedMsg{operation: operation, preflight: externalControlPreflight{refusal: planErr}}
+			}
+			if claimed {
+				return externalControlProposalLoadedMsg{operation: changed, automatic: true}
+			}
+		}
 		if err == nil && preflight.refusal == nil {
 			inspected := operation.Invocation
 			operation, automatic, err = svc.Store().ConfirmProjectCollaboration(parent, operationID)
@@ -128,7 +141,11 @@ func (m Model) loadExternalControlProposalCmd(operationID string) tea.Cmd {
 		if err == nil && !automatic && operation.Status == control.OperationWaitingForConfirmation && preflight.allowsStandingPermission() {
 			correctionPreview, err = svc.Store().ReviewedCorrectionPreview(parent, operation)
 		}
-		return externalControlProposalLoadedMsg{operation: operation, automatic: automatic, workerDelegationEligible: workerDelegationEligible, workerCleanupEligible: workerCleanupEligible, reviewedCorrectionPreview: correctionPreview, preflight: preflight, err: err}
+		var accepted []store.AcceptedFollowUpItem
+		if err == nil && !automatic && operation.Capability == control.CapabilityAgentTaskContinue && operation.Status == control.OperationWaitingForConfirmation {
+			accepted, err = svc.Store().AcceptedFollowUpPreview(parent, operation)
+		}
+		return externalControlProposalLoadedMsg{operation: operation, automatic: automatic, workerDelegationEligible: workerDelegationEligible, workerCleanupEligible: workerCleanupEligible, reviewedCorrectionPreview: correctionPreview, acceptedFollowUps: accepted, preflight: preflight, err: err}
 	}
 }
 
@@ -188,6 +205,7 @@ func (m Model) applyExternalControlProposalLoaded(msg externalControlProposalLoa
 		standingUnavailable:       msg.preflight.standingNote,
 		workerCleanupEligible:     msg.workerCleanupEligible,
 		reviewedCorrectionPreview: msg.reviewedCorrectionPreview,
+		acceptedFollowUps:         msg.acceptedFollowUps,
 		workerDelegationEligible:  msg.workerDelegationEligible,
 	}
 	m.status = "Agent request waiting; current input remains active until Ctrl+G opens review"
@@ -265,7 +283,9 @@ func (m Model) updateExternalControlConfirmationMode(msg tea.KeyMsg) (tea.Model,
 		return m, nil
 	case "up", "down":
 		state := *m.externalControlConfirmation
-		last := len(bossui.PermissionChoices(state.operation, state.standingUnavailable, state.workerDelegationEligible, state.workerCleanupEligible, state.reviewedCorrectionPreview != "")) - 1
+		last := len(bossui.PermissionChoices(state.operation, state.standingUnavailable, state.workerDelegationEligible, state.workerCleanupEligible, state.reviewedCorrectionPreview != "", len(state.acceptedFollowUps) > 0)) - 1
+		state.scrollOffset = 0
+		state.errorText = ""
 		if msg.String() == "up" {
 			state.selected = max(0, state.selected-1)
 		} else {
@@ -274,18 +294,37 @@ func (m Model) updateExternalControlConfirmationMode(msg tea.KeyMsg) (tea.Model,
 		m.externalControlConfirmation = &state
 		return m, nil
 	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
-		choices := bossui.PermissionChoices(m.externalControlConfirmation.operation, m.externalControlConfirmation.standingUnavailable, m.externalControlConfirmation.workerDelegationEligible, m.externalControlConfirmation.workerCleanupEligible, m.externalControlConfirmation.reviewedCorrectionPreview != "")
+		choices := bossui.PermissionChoices(m.externalControlConfirmation.operation, m.externalControlConfirmation.standingUnavailable, m.externalControlConfirmation.workerDelegationEligible, m.externalControlConfirmation.workerCleanupEligible, m.externalControlConfirmation.reviewedCorrectionPreview != "", len(m.externalControlConfirmation.acceptedFollowUps) > 0)
 		index := int(msg.String()[0] - '1')
 		if len(choices) < 2 || index >= len(choices) {
 			return m, nil
 		}
 		state := *m.externalControlConfirmation
 		state.selected = index
+		state.scrollOffset = 0
+		state.errorText = ""
 		m.externalControlConfirmation = &state
+		if choices[index] == bossui.PermissionAllowAcceptedFollowUps {
+			return m, nil // Show the exact batch before Enter can authorize it.
+		}
 		return m.confirmExternalControlChoice(choices[index])
 	case "enter":
-		choices := bossui.PermissionChoices(m.externalControlConfirmation.operation, m.externalControlConfirmation.standingUnavailable, m.externalControlConfirmation.workerDelegationEligible, m.externalControlConfirmation.workerCleanupEligible, m.externalControlConfirmation.reviewedCorrectionPreview != "")
-		return m.confirmExternalControlChoice(choices[max(0, min(m.externalControlConfirmation.selected, len(choices)-1))])
+		choices := bossui.PermissionChoices(m.externalControlConfirmation.operation, m.externalControlConfirmation.standingUnavailable, m.externalControlConfirmation.workerDelegationEligible, m.externalControlConfirmation.workerCleanupEligible, m.externalControlConfirmation.reviewedCorrectionPreview != "", len(m.externalControlConfirmation.acceptedFollowUps) > 0)
+		choice := choices[max(0, min(m.externalControlConfirmation.selected, len(choices)-1))]
+		if choice == bossui.PermissionAllowAcceptedFollowUps {
+			layout := m.bodyLayout()
+			width, height := layout.width, layout.height
+			if m.codexVisible() && m.diffView == nil {
+				width, height = m.width, m.height
+			}
+			if _, lastPage, err := m.externalControlConfirmationPanel(width, height); err != nil || m.externalControlConfirmation.scrollOffset < lastPage {
+				state := *m.externalControlConfirmation
+				state.errorText = "Review the full batch. Use End to reach the final page."
+				m.externalControlConfirmation = &state
+				return m, nil
+			}
+		}
+		return m.confirmExternalControlChoice(choice)
 	case "esc", "ctrl+c":
 		m.externalControlConfirmation = nil
 		m.status = "Agent request denied"
@@ -305,7 +344,7 @@ func (m Model) updateExternalControlConfirmationMode(msg tea.KeyMsg) (tea.Model,
 func (m Model) confirmExternalControlChoice(choice bossui.PermissionChoice) (tea.Model, tea.Cmd) {
 	state := *m.externalControlConfirmation
 	switch choice {
-	case bossui.PermissionAllowSession, bossui.PermissionAllowAlways, bossui.PermissionAllowSessionWorkers, bossui.PermissionAllowSessionWorkerCleanup, bossui.PermissionAllowExactMessage, bossui.PermissionAllowReviewedCorrections:
+	case bossui.PermissionAllowSession, bossui.PermissionAllowAlways, bossui.PermissionAllowSessionWorkers, bossui.PermissionAllowSessionWorkerCleanup, bossui.PermissionAllowExactMessage, bossui.PermissionAllowReviewedCorrections, bossui.PermissionAllowAcceptedFollowUps:
 		state.submitting = true
 		state.errorText = ""
 		m.externalControlConfirmation = &state
@@ -324,6 +363,18 @@ func (m Model) confirmExternalControlChoice(choice bossui.PermissionChoice) (tea
 	}
 }
 
+func acceptedFollowUpApprovalText(op control.Operation, items []store.AcceptedFollowUpItem) string {
+	if len(items) == 0 {
+		return ""
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "%d listed follow-ups in one review, from %s · %s.\n", len(items), strconv.QuoteToASCII(op.ProjectPath), strconv.QuoteToASCII(op.SessionKey))
+	for i, item := range items {
+		fmt.Fprintf(&out, "\n%d. %s\n%s\n", i+1, strconv.QuoteToASCII(item.Scope), strconv.QuoteToASCII(item.Prompt))
+	}
+	return out.String()
+}
+
 func (m Model) externalControlConfirmationPanel(bodyW, bodyH int) (string, int, error) {
 	confirmation := m.externalControlConfirmation
 	return bossui.RenderPermissionConfirmationDialog(confirmation.operation, bossui.PermissionConfirmationOptions{
@@ -334,6 +385,7 @@ func (m Model) externalControlConfirmationPanel(bodyW, bodyH int) (string, int, 
 		WorkerCleanupEligible:     confirmation.workerCleanupEligible,
 		WorkerDelegationEligible:  confirmation.workerDelegationEligible,
 		ReviewedCorrectionPreview: confirmation.reviewedCorrectionPreview,
+		AcceptedFollowUpPreview:   acceptedFollowUpApprovalText(confirmation.operation, confirmation.acceptedFollowUps),
 	}, bodyW, bodyH)
 }
 

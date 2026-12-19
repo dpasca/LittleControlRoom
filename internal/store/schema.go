@@ -34,6 +34,14 @@ func (s *Store) initSchema(ctx context.Context) error {
             operation_id TEXT PRIMARY KEY,
             permission_id INTEGER NOT NULL
         );`,
+		`CREATE TABLE IF NOT EXISTS accepted_followup_plans (
+			id INTEGER PRIMARY KEY AUTOINCREMENT, origin TEXT NOT NULL, caller_key TEXT NOT NULL,
+			expires_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0
+		);`,
+		`CREATE TABLE IF NOT EXISTS accepted_followup_items (
+			operation_id TEXT PRIMARY KEY, plan_id INTEGER NOT NULL, fingerprint TEXT NOT NULL
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_accepted_followup_items_plan ON accepted_followup_items(plan_id);`,
 		`CREATE TABLE IF NOT EXISTS control_continuations (
             operation_id TEXT PRIMARY KEY,
             requested_at INTEGER NOT NULL,

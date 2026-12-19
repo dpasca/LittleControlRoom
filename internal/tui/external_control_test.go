@@ -514,3 +514,21 @@ func TestProjectCollaborationReviewKeys(t *testing.T) {
 		})
 	}
 }
+
+func TestAcceptedFollowUpPreviewPreservesCompleteSafePrompt(t *testing.T) {
+	prompt := strings.Repeat("unbroken-", 20) + "\x1b[2J\nfinal instruction"
+	op := control.Operation{ProjectPath: "/director", SessionKey: "caller"}
+	text := acceptedFollowUpApprovalText(op, []store.AcceptedFollowUpItem{
+		{TaskID: "task-a", Scope: "exact-worker-a", Prompt: prompt},
+		{TaskID: "task-b", Scope: "exact-worker-b", Prompt: "independent follow-up"},
+	})
+	for _, want := range []string{"2 listed follow-ups", "caller", "exact-worker-a", "exact-worker-b",
+		strings.Repeat("unbroken-", 20), `\x1b[2J\nfinal instruction`} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in %q", want, text)
+		}
+	}
+	if strings.ContainsRune(text, 0x1b) {
+		t.Fatal("untrusted prompt emitted a terminal escape")
+	}
+}

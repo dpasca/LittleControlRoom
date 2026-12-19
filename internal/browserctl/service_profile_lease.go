@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
+
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,4 +40,38 @@ func tryServiceProfileLease(root, id string) (*os.File, error) {
 		return nil, fmt.Errorf("acquire service profile lease: %w", err)
 	}
 	return lock, nil
+}
+
+// serviceProfileLeaseRequest represents a future host-verified service route.
+// No managed browser launch uses this route yet.
+type serviceProfileLeaseRequest struct {
+	ProfileID string
+	AccountID string
+	Origin    string
+	CallerKey string
+}
+
+type serviceProfileLeaseRule struct {
+	AccountID string
+	Origin    string
+	Callers   map[string]struct{}
+}
+
+// tryAuthorizedServiceProfileLease combines the registry check and the
+// exclusive process lease. The broker must verify the account with the
+// service and enforce its origin before opening a real browser.
+func tryAuthorizedServiceProfileLease(root string, rules map[string]serviceProfileLeaseRule, req serviceProfileLeaseRequest) (*os.File, error) {
+	rule, named := rules[req.ProfileID]
+	_, callerAllowed := rule.Callers[req.CallerKey]
+	if !named || !callerAllowed || req.CallerKey == "" || req.AccountID == "" ||
+		req.AccountID != rule.AccountID || req.Origin != rule.Origin || !validServiceProfileOrigin(req.Origin) {
+		return nil, errors.New("service browser profile request is outside its approved account, origin, or caller")
+	}
+	return tryServiceProfileLease(root, req.ProfileID)
+}
+
+func validServiceProfileOrigin(value string) bool {
+	u, err := url.Parse(value)
+	return err == nil && u.Scheme == "https" && u.Hostname() != "" &&
+		u.User == nil && u.Path == "" && u.RawQuery == "" && u.Fragment == "" && !u.ForceQuery && u.Opaque == ""
 }

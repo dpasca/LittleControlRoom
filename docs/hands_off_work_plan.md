@@ -188,3 +188,46 @@ one later prompt in the 24-hour window under a two-follow-up allowance. That is
 an opportunity estimate from persisted metadata. It does not establish that the
 historical worker, repository boundary, and hold state would all have qualified.
 Accepted results still require explicit authorization for new work.
+
+### One review for queued accepted-result follow-ups
+
+Queue the concrete local continuation requests from the same director session.
+At the first eligible `ctrl+g` review, select **Approve these listed follow-ups
+• 30 minutes** and review the full list through the final page before pressing
+Enter. LCR shows two to four queued requests for distinct owned workers, with
+the exact task, accepted revision, worker session, saved model, checkout and
+prompt. The operator authorizes those operation IDs and typed arguments only.
+A later prompt or another worker requires its own review, even if its words
+are identical.
+
+The plan can be revoked from the caller's `/collab` list. Expiry and revocation
+block queued work and LCR records refusals instead of silently falling back
+to another scope. A restart preserves queued items. Requests already admitted
+when the host restarts have an uncertain outcome and must be inspected before
+retrying. Provider controls still apply. The plan carries no worker-creation,
+close, model-change, cleanup, or external-action authority. It checks that the
+checkout still has the exact accepted Git boundary, including when a checkout
+has been cleaned. A task's existing supervision state is preserved. The batch
+is a separate manual authorization for listed requests only. A stopped task,
+owner block, stale result or replacement cannot enter or run under the plan.
+
+Seven-day measurement: the 39 accepted-result follow-ups came from three exact
+callers and eight workers. One caller accounted for 37 across six workers, and
+five workers repeated, with 16 on the busiest worker. Four later requests had
+already been proposed while another distinct-worker request from that caller
+was awaiting its operator decision. These are overlap opportunities, subject
+to saved worker and Git eligibility at review. A caller can intentionally queue
+independent requests together for greater coverage. The existing **Manage
+workers for this session** scope also permits creation and model choices. Its
+current supervision predicate would exclude these historical tasks under their
+current saved state, so it was not widened.
+
+The dormant service-profile fixture now also validates the named account,
+exact HTTPS origin, and eligible caller before acquiring exclusive ownership.
+Real service identity verification, redirect enforcement, process
+reconciliation and a live broker remain disabled.
+
+For rollback from this candidate, revoke any accepted follow-up plans in
+`/collab` and wait for listed requests to reach terminal receipts before
+quitting. Retain the preceding candidate and use the same TUI arguments
+from the candidate activation section.

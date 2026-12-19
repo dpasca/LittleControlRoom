@@ -250,6 +250,12 @@ func (s *Store) ClaimNextControlOperation(ctx context.Context) (control.Operatio
 			allowed = permissionID != 0
 		}
 		if !allowed && waiting && candidate.Capability == control.CapabilityAgentTaskContinue {
+			_, allowed, checkErr = loadAcceptedFollowUpBinding(ctx, tx, candidate.ID)
+			if checkErr != nil {
+				return control.Operation{}, false, checkErr
+			}
+		}
+		if !allowed && waiting && candidate.Capability == control.CapabilityAgentTaskContinue {
 			allowed, checkErr = s.SupervisionAllowsOperation(ctx, candidate)
 			if checkErr != nil {
 				return control.Operation{}, false, checkErr

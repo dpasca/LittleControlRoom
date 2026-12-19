@@ -12,6 +12,8 @@ const MaxSupervisedCorrections = 3
 
 const ConfirmationDelegationSupervision = "delegation_supervision"
 const ConfirmationReviewedCorrection = "reviewed_correction"
+const ConfirmationAcceptedFollowUp = "accepted_followup_plan"
+
 const ReviewedCorrectionFollowUps = 2
 
 // DelegationCorrection is the exact shape of continuation a supervision grant

@@ -10,6 +10,7 @@ import (
 
 	bossui "lcroom/internal/boss"
 	"lcroom/internal/control"
+	"lcroom/internal/store"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -62,6 +63,9 @@ func (m Model) applyProjectCollaborationApproved(msg projectCollaborationApprove
 	if msg.scoped {
 		m.status = "LCR permission saved; matching operations within its limits are automatic"
 	}
+	if msg.operation.ConfirmationBy == control.ConfirmationAcceptedFollowUp {
+		m.status = "Approved listed follow-ups; queued work remains limited to the reviewed batch"
+	}
 	if msg.operation.ConfirmationBy == control.ConfirmationReviewedCorrection {
 		m.status = "Correction approved; two further reviewed corrections can run within 24 hours"
 	}
@@ -112,7 +116,12 @@ func (m Model) projectCollaborationsCmd(project string, revoke *control.ProjectC
 			}
 		}
 		if len(permissionID) > 0 {
-			if msg.err = svc.Store().RevokeControlPermission(ctx, project, permissionID[0]); msg.err != nil {
+			if permissionID[0] < 0 {
+				msg.err = svc.RevokeAcceptedFollowUpPlan(ctx, project, -permissionID[0])
+			} else {
+				msg.err = svc.Store().RevokeControlPermission(ctx, project, permissionID[0])
+			}
+			if msg.err != nil {
 				return msg
 			}
 		}
@@ -120,6 +129,12 @@ func (m Model) projectCollaborationsCmd(project string, revoke *control.ProjectC
 		if msg.err != nil {
 			return msg
 		}
+		plans, err := svc.Store().ListAcceptedFollowUpPlans(ctx, project)
+		if err != nil {
+			msg.err = err
+			return msg
+		}
+		msg.permissions = append(msg.permissions, plans...)
 		msg.pairs, msg.err = svc.Store().ListProjectCollaborations(ctx, project)
 		return msg
 	}
@@ -187,6 +202,14 @@ func (m Model) renderProjectCollaborations(body string, width, height int) strin
 					scope = control.Provider(p.Provider).Label() + " caller · " + scope
 				}
 			}
+			if p.Scope == control.ConfirmationAcceptedFollowUp {
+				prefix := "  "
+				if i == d.selected {
+					prefix = "> "
+				}
+				lines = append(lines, fmt.Sprintf("%sAccepted follow-up plan #%d · %d pending · expires %s", prefix, -p.ID, p.Limit, time.Unix(p.ExpiresAt, 0).Local().Format("15:04")))
+				continue
+			}
 			if p.Scope == control.PermissionScopeExactMessage {
 				var input control.EngineerSendPromptInput
 				_ = json.Unmarshal([]byte(p.Constraints), &input)
@@ -238,6 +261,10 @@ func (m Model) renderProjectCollaborations(body string, width, height int) strin
 func (m Model) approveControlPermissionCmd(id string, choice bossui.PermissionChoice) tea.Cmd {
 	svc, ctx := m.svc, m.ctx
 	var correctionPreview string
+	var followUps []store.AcceptedFollowUpItem
+	if m.externalControlConfirmation != nil {
+		followUps = m.externalControlConfirmation.acceptedFollowUps
+	}
 	if choice == bossui.PermissionAllowReviewedCorrections && m.externalControlConfirmation != nil {
 		correctionPreview = m.externalControlConfirmation.reviewedCorrectionPreview
 	}
@@ -251,6 +278,15 @@ func (m Model) approveControlPermissionCmd(id string, choice bossui.PermissionCh
 		var op control.Operation
 		var err error
 		switch choice {
+		case bossui.PermissionAllowAcceptedFollowUps:
+			err = svc.Store().ApproveAcceptedFollowUpPlan(ctx, id, followUps)
+			if err == nil {
+				var confirmed bool
+				op, confirmed, err = svc.Store().ConfirmAcceptedFollowUp(ctx, id)
+				if err == nil && !confirmed {
+					err = fmt.Errorf("the first follow-up is no longer awaiting this approval")
+				}
+			}
 		case bossui.PermissionAllowReviewedCorrections:
 			op, err = svc.Store().ApproveReviewedCorrection(ctx, id, correctionPreview)
 		case bossui.PermissionAllowExactMessage:

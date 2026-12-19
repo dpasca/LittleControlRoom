@@ -33,6 +33,9 @@ func (s *Service) StartControlOperationRelay(ctx context.Context) {
 			if err := s.store.RequeueWaitingControlOperations(ctx); err != nil {
 				continue
 			}
+			if err := s.store.FailInterruptedAcceptedFollowUps(ctx); err != nil {
+				continue
+			}
 			var err error
 			pending, err = s.store.ListUnqueuedEngineerOperations(ctx)
 			if err != nil {

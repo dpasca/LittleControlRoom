@@ -148,7 +148,13 @@ func (s *Service) BeginConfirmedTaskTurn(expected model.AgentTask, sessionKey st
 	if err == nil && len(reviewedOperationID) > 0 && reviewedOperationID[0] != "" {
 		var op control.Operation
 		op, err = s.store.GetControlOperation(ctx, reviewedOperationID[0])
-		if err == nil {
+		if err == nil && op.ConfirmationBy == control.ConfirmationAcceptedFollowUp {
+			var approved model.AgentTask
+			approved, err = s.store.ValidateAcceptedFollowUpLaunch(ctx, op)
+			if err == nil && approved.ID != expected.ID {
+				err = fmt.Errorf("the accepted follow-up targets a different task")
+			}
+		} else if err == nil {
 			err = s.store.ValidateReviewedCorrectionLaunch(ctx, op)
 		}
 		if err == nil && (expected.SessionID != task.SessionID || expected.ModelSelection != task.ModelSelection || expected.Provider != task.Provider) {
@@ -158,7 +164,7 @@ func (s *Service) BeginConfirmedTaskTurn(expected model.AgentTask, sessionKey st
 	var reviewedFingerprint string
 	if err == nil && len(reviewedOperationID) > 0 && reviewedOperationID[0] != "" {
 		reviewedFingerprint = task.Repository.HandoffFingerprint
-		if task.Repository.CorrectionRevision == task.Workflow.RunID && task.Repository.CorrectionBaseline != "" {
+		if task.Workflow.Phase == "changes_requested" && task.Repository.CorrectionRevision == task.Workflow.RunID && task.Repository.CorrectionBaseline != "" {
 			reviewedFingerprint = task.Repository.CorrectionBaseline
 		}
 	}
@@ -174,6 +180,13 @@ func (s *Service) BeginConfirmedTaskTurn(expected model.AgentTask, sessionKey st
 		return nil, err
 	}
 	return s.repositoryMu.Unlock, nil
+}
+
+// RevokeAcceptedFollowUpPlan serializes revocation with task admission.
+func (s *Service) RevokeAcceptedFollowUpPlan(ctx context.Context, origin string, id int64) error {
+	s.repositoryMu.Lock()
+	defer s.repositoryMu.Unlock()
+	return s.store.RevokeAcceptedFollowUpPlan(ctx, origin, id)
 }
 
 // RevokeAgentTaskSupervision serializes revocation with worker admission.
