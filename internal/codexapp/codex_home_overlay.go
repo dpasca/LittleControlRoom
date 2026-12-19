@@ -11,6 +11,7 @@ import (
 	"lcroom/internal/appfs"
 	"lcroom/internal/browserctl"
 	"lcroom/internal/codexstate"
+	"lcroom/internal/control"
 )
 
 const shadowPlaywrightSkillMarkdownBase = `---
@@ -124,6 +125,8 @@ When the user asks you to tell, ask, hand off to, continue, trigger, or steer an
 A handoff document can carry detailed context, but it is not the delivery mechanism. Send a concise executable message that names the document or other evidence the receiving engineer should use. Follow the proposal result and the conditional confirmation rules below. With approved project collaboration, coordinate and continue already-authorized work without inventing new approval checkpoints. Collaboration does not expand task scope or override an explicit stop. Do not send acknowledgment-only replies that create endless message loops.
 
 ## Engineer model selection
+
+For ` + "`engineer.send_prompt`" + `, ` + control.EngineerSendPromptModelGuidance + `
 
 Before choosing a model for any engineer launch, worktree launch, delegation, or
 model change, query engineer.models for the explicit provider. Use a returned

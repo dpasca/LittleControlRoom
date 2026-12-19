@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+const EngineerSendPromptModelGuidance = "For ordinary messages to an existing exact session, omit model, model_provider, reasoning_effort and select_model to keep the recipient's model and effort. For an explicit new session or intentional model change, choose a model and supported effort from engineer.models. If a request is waiting for confirmation, use its existing operation ID and wait. Never retry it with altered arguments."
+
 // EngineerModelSelection is an operation-local choice, never a settings update.
 type EngineerModelSelection struct {
 	Model           string `json:"model,omitempty"`

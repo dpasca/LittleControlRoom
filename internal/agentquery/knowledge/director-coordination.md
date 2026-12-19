@@ -41,8 +41,12 @@ carry messages between chats.
    complete. An upload is not a publication and an approval is not execution.
 
 Use native exact-session coordination: inspect the target session, then propose
-`engineer.send_prompt` with the exact `target_session_id`. Do not hand-carry
-text through the owner. Do not send acknowledgment-only replies.
+`engineer.send_prompt` with the exact `target_session_id`. For an ordinary message
+to an existing session, omit `model`, `model_provider`, `reasoning_effort` and
+`select_model` so the session keeps its model and effort. Choose a model and
+supported effort from `engineer.models` when requesting a fresh session or an
+intentional model change. Do not hand-carry text through the owner or send
+acknowledgment-only replies.
 
 ## Enforced permission checks are not bypassed
 
@@ -80,7 +84,8 @@ Before doing anything else after a restart, resume or `/handoff`:
    - An explicit operator stop or cancellation holds. A saved earlier approval
      does not override it; resume that work only when the operator says so.
    - A control operation that still needs operator confirmation holds. Wait for
-     the confirmation; do not retry or reword it.
+     the confirmation on the original operation ID. Do not retry with altered
+     arguments or issue a replacement request while it is pending.
    - `end_turn: true` on an operation you proposed with `resume_on_success`
      means end this turn now. LCR continues the exact waiting session after
      success if it is still eligible; do not poll, and do not ask the owner for
