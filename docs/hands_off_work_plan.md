@@ -1,0 +1,117 @@
+# Hands-off internal work and service sign-in
+
+## Starting point
+
+The PA's message grants to individual directors do not cover publishing → game
+or Store → game. Current grants apply to exact project pairs. A worker's new
+linked checkout also has its own path. The same isolation explains the Meshy
+handoff: a new worker checkout gets a different managed browser profile, even
+with project-scoped browser isolation. While the work fits the signed-in
+session's existing authority, continue there by exact session ID. Otherwise
+prepare the worker's own sign-in through browser attention.
+
+Keep the current [control surface](agent_control_surface.md) and
+[browser policy](reference.md) as the baseline. Roll out each stage behind an
+operator-controlled opt-in with the existing behavior as the default.
+
+## 1. Preview trusted-team approvals
+
+**Smallest first PR after the dispatch preview:** add a read-only simulator
+for one proposed team rule. Feed it typed control requests and host-resolved
+identities. Show allowed, denied, or unknown with the matched rule, target and
+reason. It grants no permissions and writes no team configuration. Use the
+decisions from [control permissions](../internal/control/permissions.go),
+[operation storage](../internal/store/control_operations.go), and
+[task supervision](../internal/store/agent_task_supervision.go) to show where
+a rule would reduce confirmations. Include a fixture for PA, publishing,
+Store, and game with the two missing direct edges and a newly created worker
+checkout. Measure potentially avoided prompts in aggregate, without retaining
+prompts, URLs, account names, or project paths in metrics.
+
+## 2. Opt in to bounded internal approval
+
+- The operator selects trusted project identities, direct source-to-target
+  edges, and an explicit capability and argument subset. Start with internal
+  messages to known recipients and bounded task creation or continuation.
+  Show the edges before enabling them. Membership alone conveys no action
+  authority, and trust never becomes transitive.
+- Derive child checkout membership from LCR's task and repository ownership
+  records at creation. Bind the grant to the worker, run, provider, repository
+  and originating authority. Deny unknown provenance, sibling paths, reparenting,
+  private resources outside the rule and explicit holds. Preserve exact targeting.
+  Use [task repository ownership](../internal/service/agent_task_repository.go)
+  and recheck authorization and lease state before execution.
+- Store one decision per caller, request ID and normalized arguments. Replay
+  returns the original receipt. A changed target, scope or action is a new
+  decision. Reject an idempotency key reused with different arguments. Keep
+  sensitive actions individually gated under current rules, including publishing,
+  sending mail, destructive changes, credential access, and transfers or
+  payments. Team approvals cannot override provider checks.
+- Give each grant an expiry and an operator-visible revoke and emergency stop.
+  Expiry, revoke and stop prevent queued operations that have not started.
+  For a running operation, invoke only its supported stop path and report the
+  receipt, interruption or uncertainty. Never retry a possibly completed
+  external write automatically.
+- Persist states for approved, queued, delivered, completed, failed and
+  uncertain. Release dispatch and repository locks before waiting for another
+  session or human. Use the [mailbox](../internal/store/engineer_messages.go)
+  and exact continuation to wake only after the required receipt. Detect
+  dependency cycles or time out with a visible reason. No worker should wait
+  on its caller while holding a resource the caller needs to answer.
+- Provide an overnight digest with counts by category and links to local
+  receipts, outstanding approvals, stops, failures and uncertainty. Aggregate
+  routine successes and keep urgent or owner-blocked items visible immediately.
+
+**Acceptance:** missing edges stay gated with the feature off. The two explicit
+team edges pass only their allowed requests with it on. A host-created eligible
+worker passes while a lookalike path fails. Replay, restart and concurrent
+delivery execute an internal action once. Expiry, revoke, stop and stale leases
+block queued work. Busy caller and worker can exchange receipts without a
+cycle. Individual approval coverage and the existing report delivery tests pass.
+
+## 3. Dedicated service profiles
+
+Prefer a scoped connector or OAuth connection bound to a named service account
+and allowed operations. Keep refresh tokens in an OS-backed secret store such
+as Keychain when durable storage is necessary. Pass agents opaque connection
+handles and bounded tool results. Keep tokens and credentials out of prompts,
+logs, environment dumps, arguments, receipts and tool responses.
+
+For services that need UI interaction, the operator explicitly creates a named
+persistent profile for one service and account and assigns eligible teams or
+sessions. Show the selected profile, expected account, and lease status before
+dispatch. Use an allowlisted service origin boundary at the browser broker,
+including redirects, and fail closed when identity or scope cannot be checked.
+The profile is dedicated to LCR, without access to the global personal browser.
+Keep cookies and login storage in that profile. Avoid exporting, cloning, and
+passing stored browser state to agents.
+
+Build on the [managed profile and lifecycle](../internal/browserctl/managed_playwright.go)
+and [profile preflight](../internal/browserctl/profile_preflight.go).
+Use one host-managed browser owner per profile, with a durable exclusive
+lease and a bounded queue for eligible jobs. Holders release on completion,
+cancellation or verified process exit. Check the lease generation on every
+attachment and before transfer. On restart or uncertain ownership, reconcile
+the process and durable lease before another open. Expiry alone cannot release
+a live browser. Queue waiters park without holding repository or dispatch
+locks. Revoke removes future access and ends current access through supported
+stop and detach paths. Rollback disables new leases and restores ordinary
+isolated launches after current leases drain or the operator stops them.
+
+For Gmail phone MFA, prefer the scoped Gmail connection. If its OAuth consent
+or the dedicated browser requires a phone challenge, send one owner-attention
+request for the exact login context using the
+[runtime handoff](../internal/runtimemcp/server.go). Park work and keep the
+context alive for a bounded time. The operator completes the phone challenge
+directly. After handback, verify the expected account using connector identity
+or service identity UI before proceeding. Expiry, cancellation or account
+mismatch leaves the task visibly blocked. Agents never receive MFA codes,
+passwords or session artifacts. Gmail sends still require their individual gate.
+
+**Acceptance:** two eligible jobs reuse one service sign-in sequentially,
+while a concurrent opener waits and an ineligible job gets no access. An
+unverifiable owner or account, wrong redirect origin, revoke, cancel, crash and
+restart all fail closed without cloning state or opening a second profile.
+Test a simulated phone challenge and mismatch without collecting any
+credentials. Verify logs and digest contain only redacted status. Test
+rollback with a queued job and a live lease.

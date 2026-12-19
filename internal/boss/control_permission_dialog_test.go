@@ -146,3 +146,20 @@ func TestWorkerCleanupChoiceNeedsHostOwnershipAndExplainsDeletion(t *testing.T) 
 		}
 	}
 }
+
+func TestTaskCreationShowsBrowserAndCorrectionScopeBeforeDispatch(t *testing.T) {
+	inv := validatedControlInvocationForTest(t, control.CapabilityAgentTaskCreate, control.AgentTaskCreateInput{
+		Title: "Browser work", Prompt: "Use the browser", Kind: control.AgentTaskKindAgent,
+		Provider: control.ProviderCodex, StructuredResults: true, MaxCorrections: 2,
+	})
+	view, _, err := RenderPermissionConfirmationDialog(control.Operation{Capability: inv.Capability, Invocation: inv}, PermissionConfirmationOptions{}, 96, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := strings.Join(strings.Fields(ansi.Strip(view)), " ")
+	for _, want := range []string{"Correction rounds without asking again: 2", "authorized signed-in session", "separate managed browser profile"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("approval preview missing %q: %s", want, plain)
+		}
+	}
+}

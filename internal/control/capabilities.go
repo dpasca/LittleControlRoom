@@ -515,7 +515,7 @@ func EngineerSendPromptCapability() Capability {
 func AgentTaskCreateCapability() Capability {
 	return Capability{
 		Name:         CapabilityAgentTaskCreate,
-		Description:  "Create a delegated agent task. When replacing a worker, set after_task_stopped to its task ID: creation is refused until its stop has completed. Confirm the stop receipt before requesting replacement work.",
+		Description:  "Create a delegated agent task. An isolated worker checkout has a separate managed browser profile. For sign-in-dependent work, first consider the exact authorized session that is already signed in. When replacing a worker, set after_task_stopped to its task ID: creation is refused until its stop has completed. Confirm the stop receipt before requesting replacement work.",
 		InputSchema:  agentTaskCreateInputSchema(),
 		OutputSchema: agentTaskOutputSchema(),
 		Risk:         RiskExternal,

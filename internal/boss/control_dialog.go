@@ -302,6 +302,9 @@ func (m Model) renderStructuredControlConfirmationContent(width int) string {
 			if input.AfterTaskStopped != "" {
 				lines = append(lines, renderBossControlDetail("After worker stops", input.AfterTaskStopped, width))
 			}
+			lines = append(lines, "")
+			lines = append(lines, wrappedBlockLines(agentTaskCorrectionGrantLabel(input.MaxCorrections), width)...)
+			lines = append(lines, wrappedBlockLines(agentTaskBrowserPreflight, width)...)
 			lines = append(lines,
 				"",
 				bossControlSectionStyle.Render(fitLine("Prompt", width)),

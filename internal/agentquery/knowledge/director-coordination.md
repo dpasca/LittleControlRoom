@@ -106,6 +106,27 @@ blocked status when evidence is unavailable. Respect operator confirmations.
 Never submit a fake owner answer, create a duplicate watch, or restart LCR just
 to verify.
 
+## Browser work before delegation
+
+For work that requires sign-in, identify the exact authorized session that
+already has it. Continue there when the task can run within that session's
+scope. If the work needs an isolated worker checkout, plan for its own sign-in.
+Managed profiles are scoped to the provider and exact checkout, and the default
+policy also isolates sessions. Project scope still separates linked worktrees.
+Keep browser state in its original profile and use the native browser-attention
+flow when the worker needs the operator to sign in. For reviewed worker
+corrections, reuse any eligible bounded correction allowance in the task's
+existing session with its saved model.
+
+## Source backup for directors
+
+Promptly commit coherent, verified work in the intended checkout. Integrate
+reviewed and tested changes into their intended branch when authorized, push
+eligible source to the authorized origin, and verify the exact remote ref
+matches the intended commit hash. Keep temporary or private work and work under
+an explicit hold within its authorized boundary. When any step must wait,
+record the specific exception, its owner, and what will trigger a retry.
+
 ## What cannot be guaranteed
 
 - Native durable click-to-wake exists for boards that append the typed

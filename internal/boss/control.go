@@ -369,6 +369,8 @@ func agentTaskCorrectionGrantLabel(maxCorrections int) string {
 	return fmt.Sprintf("Correction rounds without asking again: %d, for this caller reopening this task with its saved model", maxCorrections)
 }
 
+const agentTaskBrowserPreflight = "If browser sign-in is needed, continue in the authorized signed-in session when suitable. An isolated worker checkout uses a separate managed browser profile and may need its own sign-in."
+
 func controlConfirmationContent(inv control.Invocation) (string, error) {
 	if inv.Capability == control.CapabilityIntegrationsManage {
 		var input control.IntegrationsManageInput
@@ -444,6 +446,7 @@ func controlConfirmationContent(inv control.Invocation) (string, error) {
 			fmt.Sprintf("Structured worker results and caller review: %t", input.StructuredResults),
 			agentTaskCorrectionGrantLabel(input.MaxCorrections),
 			"Model / effort: " + engineerModelSelectionLabel(input.EngineerModelSelection),
+			agentTaskBrowserPreflight,
 			"",
 			strings.TrimSpace(input.Prompt),
 			"",
