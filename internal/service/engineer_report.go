@@ -10,6 +10,13 @@ import (
 // EngineerMessagePreamble starts every prompt LCR delivers to an engineer.
 const EngineerMessagePreamble = "LCR engineer message "
 
+// A turn report names the worker's own message to the caller, sent while the
+// request was open, so the caller can treat the final message as a follow-up.
+const (
+	EngineerDirectReportLinePrefix = "The worker already messaged you directly during this turn ("
+	EngineerDirectReportLineSuffix = "); its final message may repeat or amend that report."
+)
+
 // EngineerReportSource names the worker a delivered report came from: either
 // an exact provider conversation or a delegated agent task.
 type EngineerReportSource struct {

@@ -431,6 +431,13 @@ versions recorded in both directions keep reporting in that direction only. When
 either session identity is not yet known, the message keeps the request
 behaviour.
 
+When a worker messages its dispatcher while that dispatcher's request is still
+open, the turn report that follows names that message so the dispatcher can read
+the final message as a follow-up. A clean turn (no error, interruption, pending
+input or owner block) reported to a Codex caller is then shown folded as
+`Turn ended · Report already sent`; the caller's model still receives the full
+report, and **alt+l** expands it in the pane.
+
 Reports are request-scoped. The launch turn is armed. Each later
 `engineer.send_prompt` delivered to that exact worker re-arms the caller's exchange
 or creates one. When an armed worker turn settles, LCR stores a report with the

@@ -36,9 +36,15 @@ type EngineerDispatch struct {
 	ReplySeq          int64
 	RequestMessageID  string
 	RoutineCompletion bool
-	ReplyPrompt       string
-	ReplyMessageID    string
-	ReplyError        string
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	// RoutineAfterDirectReport marks a routine report whose worker already
+	// messaged the caller during the request.
+	RoutineAfterDirectReport bool
+	// DirectReportMessageID is the worker's own message to the caller while
+	// the current request was open.
+	DirectReportMessageID string
+	ReplyPrompt           string
+	ReplyMessageID        string
+	ReplyError            string
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
 }

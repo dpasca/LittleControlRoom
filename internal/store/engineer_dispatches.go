@@ -16,7 +16,8 @@ import (
 const engineerDispatchSelect = `
 	SELECT id, origin_operation_id, todo_id, todo_text, worker_project_path, worker_provider, worker_session_id,
 		caller_project_path, caller_provider, caller_session_key, caller_session_id,
-		reply_state, reply_seq, request_message_id, routine_completion, reply_prompt, reply_message_id, reply_error, created_at, updated_at
+		reply_state, reply_seq, request_message_id, routine_completion, direct_report_message_id,
+		reply_prompt, reply_message_id, reply_error, created_at, updated_at
 	FROM engineer_dispatches
 `
 
@@ -98,8 +99,10 @@ func (s *Store) ListAwaitingEngineerDispatches(ctx context.Context, workerProjec
 
 // MarkEngineerDispatchReplyReady stores the reply for the exact request
 // sequence. It reports false when a newer request or another completion
-// already claimed the reply.
-func (s *Store) MarkEngineerDispatchReplyReady(ctx context.Context, id, seq int64, workerSessionID, prompt, routineMessageID string) (model.EngineerDispatch, bool, error) {
+// already claimed the reply. A report is routine when the worker confirmed
+// routineMessageID for this request, or when foldDirectReport is set and the
+// worker already messaged the caller directly during the request.
+func (s *Store) MarkEngineerDispatchReplyReady(ctx context.Context, id, seq int64, workerSessionID, prompt, routineMessageID string, foldDirectReport bool) (model.EngineerDispatch, bool, error) {
 	if s == nil || s.db == nil {
 		return model.EngineerDispatch{}, false, errors.New("store unavailable")
 	}
@@ -110,11 +113,17 @@ func (s *Store) MarkEngineerDispatchReplyReady(ctx context.Context, id, seq int6
 	result, err := s.db.ExecContext(ctx, `
 		UPDATE engineer_dispatches
 		SET reply_state = ?, reply_prompt = ?, reply_message_id = '', reply_error = '',
-			routine_completion = (? <> '' AND request_message_id = ? AND worker_session_id = ?),
+			routine_completion = CASE
+				WHEN ? <> '' AND request_message_id = ? AND worker_session_id = ? THEN ?
+				WHEN ? AND direct_report_message_id <> '' THEN ?
+				ELSE 0 END,
 			worker_session_id = CASE WHEN worker_session_id = '' THEN ? ELSE worker_session_id END,
 			updated_at = ?
 		WHERE id = ? AND reply_seq = ? AND reply_state = ?
-	`, string(model.EngineerDispatchReplyReady), prompt, routineMessageID, routineMessageID, workerSessionID, strings.TrimSpace(workerSessionID), time.Now().Unix(), id, seq, string(model.EngineerDispatchReplyAwaiting))
+	`, string(model.EngineerDispatchReplyReady), prompt,
+		routineMessageID, routineMessageID, workerSessionID, routineConfirmed,
+		foldDirectReport, routineAfterDirectReport,
+		strings.TrimSpace(workerSessionID), time.Now().Unix(), id, seq, string(model.EngineerDispatchReplyAwaiting))
 	if err != nil {
 		return model.EngineerDispatch{}, false, fmt.Errorf("mark engineer dispatch reply ready: %w", err)
 	}
@@ -199,6 +208,12 @@ func (s *Store) EngineerDispatchIDsAwaitingCaller(ctx context.Context, callerPro
 	return ids, rows.Err()
 }
 
+// routine_completion records why a report needs no expanded presentation.
+const (
+	routineConfirmed         = 1
+	routineAfterDirectReport = 2
+)
+
 // Delivery notices reuse the dispatch outbox; they are not requests.
 const engineerDispatchRequestRows = `origin_operation_id NOT LIKE 'engineer-message-notice:%'
 	AND origin_operation_id NOT LIKE 'control-operation-notice:%'`
@@ -279,6 +294,24 @@ func repliesToDispatcher(ctx context.Context, q dispatchQueryer, sender engineer
 	return reverse.Valid && (!forward.Valid || reverse.Int64 < forward.Int64), nil
 }
 
+// recordDirectReport notes that a worker messaged its dispatcher while the
+// dispatcher's request is still open. The turn-end report that follows then
+// repeats or corrects that message, so it can be presented as routine.
+func recordDirectReport(ctx context.Context, tx *sql.Tx, sender engineerMessageSender, message control.EngineerMessage) error {
+	_, err := tx.ExecContext(ctx, `
+		UPDATE engineer_dispatches SET direct_report_message_id = ?
+		WHERE worker_project_path = ? AND worker_provider = ? AND worker_session_id IN ('', ?)
+		  AND caller_project_path = ? AND caller_provider = ? AND caller_session_id = ?
+		  AND reply_state = ? AND `+engineerDispatchRequestRows,
+		message.ID, sender.projectPath, string(sender.provider), sender.sessionID,
+		cleanDispatchPath(message.ProjectPath), string(sessionSourceFromControlProvider(message.Provider)), strings.TrimSpace(message.TargetSessionID),
+		string(model.EngineerDispatchReplyAwaiting))
+	if err != nil {
+		return fmt.Errorf("record direct engineer report: %w", err)
+	}
+	return nil
+}
+
 // EngineerMessageRepliesToDispatcher reports whether delivering this message
 // would answer the recipient's own earlier request rather than arm a new one.
 func (s *Store) EngineerMessageRepliesToDispatcher(ctx context.Context, message control.EngineerMessage) (bool, error) {
@@ -309,8 +342,12 @@ func armEngineerDispatchForDelivery(ctx context.Context, tx *sql.Tx, message con
 	if projectPath == workerPath && callerProvider == workerProvider && callerSessionID != "" && callerSessionID == targetSessionID {
 		return nil
 	}
-	if reply, err := repliesToDispatcher(ctx, tx, sender, message); err != nil || reply {
+	reply, err := repliesToDispatcher(ctx, tx, sender, message)
+	if err != nil {
 		return err
+	}
+	if reply {
+		return recordDirectReport(ctx, tx, sender, message)
 	}
 	// Reuse only this caller's exact worker exchange. A stored report waiting
 	// for caller identity must survive a later request, as must other sessions'
@@ -318,7 +355,7 @@ func armEngineerDispatchForDelivery(ctx context.Context, tx *sql.Tx, message con
 	result, err := tx.ExecContext(ctx, `
 		UPDATE engineer_dispatches
 		SET reply_state = ?, reply_seq = reply_seq + 1, reply_prompt = '', reply_message_id = '', reply_error = '',
-			request_message_id = ?, routine_completion = 0,
+			request_message_id = ?, routine_completion = 0, direct_report_message_id = '',
 			worker_session_id = CASE WHEN ? <> '' THEN ? ELSE worker_session_id END,
 			updated_at = ?
 		WHERE id = (
@@ -384,7 +421,7 @@ func scanEngineerDispatch(scanner engineerMessageScanner) (model.EngineerDispatc
 	var (
 		dispatch                              model.EngineerDispatch
 		workerProvider, callerProvider, state string
-		createdAt, updatedAt                  int64
+		createdAt, updatedAt, routine         int64
 	)
 	if err := scanner.Scan(
 		&dispatch.ID,
@@ -401,7 +438,8 @@ func scanEngineerDispatch(scanner engineerMessageScanner) (model.EngineerDispatc
 		&state,
 		&dispatch.ReplySeq,
 		&dispatch.RequestMessageID,
-		&dispatch.RoutineCompletion,
+		&routine,
+		&dispatch.DirectReportMessageID,
 		&dispatch.ReplyPrompt,
 		&dispatch.ReplyMessageID,
 		&dispatch.ReplyError,
@@ -413,6 +451,8 @@ func scanEngineerDispatch(scanner engineerMessageScanner) (model.EngineerDispatc
 	dispatch.WorkerProvider = model.NormalizeSessionSource(model.SessionSource(workerProvider))
 	dispatch.CallerProvider = model.NormalizeSessionSource(model.SessionSource(callerProvider))
 	dispatch.ReplyState = model.EngineerDispatchReplyState(state)
+	dispatch.RoutineCompletion = routine != 0
+	dispatch.RoutineAfterDirectReport = routine == routineAfterDirectReport
 	dispatch.CreatedAt = time.Unix(createdAt, 0)
 	dispatch.UpdatedAt = time.Unix(updatedAt, 0)
 	return dispatch, nil

@@ -10,6 +10,9 @@ type EngineerActivity struct {
 const (
 	EngineerActivityReadyForReview = "Ready for engineer review"
 	EngineerActivityTurnEnded      = "Turn ended · No owner attention needed"
+	// The worker already messaged the caller during the request; its final
+	// message repeats or amends that report.
+	EngineerActivityReportedDirectly = "Turn ended · Report already sent"
 
 	EngineerCompletionTool    = "confirm_engineer_completion"
 	EngineerAttentionNone     = "none"
@@ -26,7 +29,7 @@ func (c EngineerCompletionConfirmation) Valid() bool {
 }
 
 func (a EngineerActivity) Label() string {
-	if a.Sender == "" || (a.Status != EngineerActivityReadyForReview && a.Status != EngineerActivityTurnEnded) {
+	if a.Sender == "" || (a.Status != EngineerActivityReadyForReview && a.Status != EngineerActivityTurnEnded && a.Status != EngineerActivityReportedDirectly) {
 		return ""
 	}
 	return a.Sender + " · " + a.Status

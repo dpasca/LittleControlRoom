@@ -74,13 +74,16 @@ func (s *Store) RecordCompletionTranscriptActivity(ctx context.Context, message 
 		return model.EngineerActivity{}, nil
 	}
 	activity := model.EngineerActivity{Sender: message.CompletionSender, Status: model.EngineerActivityTurnEnded}
+	if message.CompletionStatus == model.EngineerActivityReportedDirectly {
+		activity.Status = message.CompletionStatus
+	}
 	result, err := s.db.ExecContext(ctx, `INSERT INTO engineer_transcript_activity
 		(project_path, thread_id, item_id, message_id, sender, status)
 		SELECT project_path, target_session_id, ?, id, completion_sender, ? FROM engineer_messages
 		WHERE id = ? AND project_path = ? AND target_session_id = ? AND provider = ?
-		  AND completion_sender = ? AND state = ?
+		  AND completion_sender = ? AND completion_status = ? AND state = ?
 		ON CONFLICT DO NOTHING`, itemID, activity.Status, message.ID, message.ProjectPath,
-		threadID, control.ProviderCodex, activity.Sender, control.EngineerMessageDelivering)
+		threadID, control.ProviderCodex, activity.Sender, message.CompletionStatus, control.EngineerMessageDelivering)
 	if err != nil {
 		return model.EngineerActivity{}, err
 	}

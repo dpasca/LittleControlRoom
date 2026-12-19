@@ -103,10 +103,12 @@ func (s *Service) RouteEngineerTurnCompletion(ctx context.Context, completion En
 	if summary, err := s.store.GetProjectSummary(ctx, completion.ProjectPath, true); err == nil {
 		branch = strings.TrimSpace(summary.RepoBranch)
 	}
+	// Only Codex callers can present a routine report folded; it reaches
+	// every caller in full either way.
+	clean := completion.OwnerBlock == nil && !completion.WaitingForInput && !completion.Interrupted &&
+		strings.TrimSpace(completion.Problem) == "" && strings.TrimSpace(completion.Summary) != ""
 	routineMessageID := ""
-	if len(dispatches) == 1 && completion.Provider == model.SessionSourceCodex && completion.OwnerBlock == nil &&
-		!completion.WaitingForInput && !completion.Interrupted && strings.TrimSpace(completion.Problem) == "" &&
-		strings.TrimSpace(completion.Summary) != "" && dispatches[0].CallerProvider == model.SessionSourceCodex {
+	if clean && len(dispatches) == 1 && completion.Provider == model.SessionSourceCodex && dispatches[0].CallerProvider == model.SessionSourceCodex {
 		routineMessageID = completion.ConfirmedRoutineMessageID
 	}
 	var replies []model.EngineerDispatch
@@ -114,7 +116,8 @@ func (s *Service) RouteEngineerTurnCompletion(ctx context.Context, completion En
 	for _, dispatch := range dispatches {
 		sessionID := firstNonEmpty(completion.SessionID, dispatch.WorkerSessionID)
 		prompt := engineerDispatchReplyPrompt(dispatch, sessionID, branch, completion)
-		dispatch, claimed, err := s.store.MarkEngineerDispatchReplyReady(ctx, dispatch.ID, dispatch.ReplySeq, sessionID, prompt, routineMessageID)
+		foldDirectReport := clean && dispatch.CallerProvider == model.SessionSourceCodex
+		dispatch, claimed, err := s.store.MarkEngineerDispatchReplyReady(ctx, dispatch.ID, dispatch.ReplySeq, sessionID, prompt, routineMessageID, foldDirectReport)
 		if err != nil {
 			routeErr = errors.Join(routeErr, err)
 			continue
@@ -146,12 +149,16 @@ func (s *Service) QueueEngineerDispatchReply(ctx context.Context, id int64) (mod
 		}
 		return s.store.RecordEngineerDispatchReplyError(ctx, dispatch.ID, dispatch.ReplySeq, engineerDispatchCallerPending)
 	}
-	sender := ""
+	sender, status := "", ""
 	if dispatch.RoutineCompletion {
 		sender = strings.Join(strings.Fields(filepath.Base(dispatch.WorkerProjectPath)), " ")
+		if dispatch.RoutineAfterDirectReport {
+			status = model.EngineerActivityReportedDirectly
+		}
 	}
 	created, err := s.store.CreateEngineerMessage(ctx, control.EngineerMessage{
 		CompletionSender: sender,
+		CompletionStatus: status,
 		OperationID:      fmt.Sprintf("engineer-dispatch-reply:%d:%d", dispatch.ID, dispatch.ReplySeq),
 		ProjectPath:      dispatch.CallerProjectPath,
 		Provider:         agentTaskResultCallbackProvider(dispatch.CallerProvider),
@@ -222,6 +229,9 @@ func engineerDispatchReplyPrompt(dispatch model.EngineerDispatch, sessionID, bra
 	worker := "Worker: " + provider.Label()
 	if sessionID != "" {
 		worker += " session " + sessionID
+	}
+	if direct := strings.TrimSpace(dispatch.DirectReportMessageID); direct != "" {
+		worker += "\n" + EngineerDirectReportLinePrefix + direct + EngineerDirectReportLineSuffix
 	}
 	lines = append(lines, worker, "")
 	if summary := strings.TrimSpace(completion.Summary); summary != "" {

@@ -67,6 +67,7 @@ func (s *Store) ensureEngineerMessagesWakeupColumns(ctx context.Context) error {
 		{"expires_at", "INTEGER NOT NULL DEFAULT 0"},
 		{"unattended_json", "TEXT NOT NULL DEFAULT ''"},
 		{"completion_sender", "TEXT NOT NULL DEFAULT ''"},
+		{"completion_status", "TEXT NOT NULL DEFAULT ''"},
 	} {
 		if columns[column.name] {
 			continue
@@ -82,6 +83,7 @@ func (s *Store) ensureEngineerDispatchCompletionColumns(ctx context.Context) err
 	for _, column := range []struct{ name, definition string }{
 		{"request_message_id", "TEXT NOT NULL DEFAULT ''"},
 		{"routine_completion", "INTEGER NOT NULL DEFAULT 0"},
+		{"direct_report_message_id", "TEXT NOT NULL DEFAULT ''"},
 	} {
 		var exists bool
 		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (

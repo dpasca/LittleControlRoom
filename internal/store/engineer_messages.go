@@ -18,7 +18,7 @@ const engineerMessageSelect = `
 		target_session_id, follow_current_session, submission_uncertain, prompt,
 		reveal, todo_id, todo_label, todo_text, state, attempt_count,
 		last_error, created_at, updated_at, delivered_at, model_selection_json,
-		deliver_at, expires_at, unattended_json, completion_sender
+		deliver_at, expires_at, unattended_json, completion_sender, completion_status
 	FROM engineer_messages
 `
 
@@ -172,15 +172,15 @@ func (s *Store) CreateEngineerMessage(ctx context.Context, message control.Engin
 			target_session_id, follow_current_session, prompt,
 			reveal, todo_id, todo_label, todo_text, state, attempt_count,
 			last_error, created_at, updated_at, delivered_at, model_selection_json,
-			deliver_at, expires_at, unattended_json, completion_sender
+			deliver_at, expires_at, unattended_json, completion_sender, completion_status
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, message.ID, message.OperationID, message.AgentTaskID, message.AgentTaskRevision, message.ProjectPath, string(message.Provider),
 		string(message.SessionMode), message.RequestedTargetSessionID, message.TargetSessionID, boolToInt(message.FollowCurrentSession), message.Prompt,
 		boolToInt(message.Reveal), message.TodoID,
 		message.TodoLabel, message.TodoText, string(message.State), message.AttemptCount,
 		message.LastError, message.CreatedAt.Unix(), message.UpdatedAt.Unix(), nil, modelSelectionJSON(message.EngineerModelSelection),
-		unixOrZero(message.DeliverAt), unixOrZero(message.ExpiresAt), unattendedJSON, message.CompletionSender)
+		unixOrZero(message.DeliverAt), unixOrZero(message.ExpiresAt), unattendedJSON, message.CompletionSender, message.CompletionStatus)
 	if err != nil {
 		if message.OperationID != "" {
 			existing, found, lookupErr := s.FindEngineerMessageByOperation(ctx, message.OperationID)
@@ -224,6 +224,7 @@ func (s *Store) linkEngineerMessageToAgentTask(ctx context.Context, message cont
 
 func sameEngineerMessageRequest(existing, proposed control.EngineerMessage) bool {
 	return existing.CompletionSender == proposed.CompletionSender &&
+		existing.CompletionStatus == proposed.CompletionStatus &&
 		existing.EngineerModelSelection == proposed.EngineerModelSelection &&
 		existing.AgentTaskID == proposed.AgentTaskID &&
 		existing.AgentTaskRevision == proposed.AgentTaskRevision &&
@@ -643,6 +644,7 @@ func scanEngineerMessage(scanner engineerMessageScanner) (control.EngineerMessag
 		&expiresAt,
 		&unattendedJSON,
 		&message.CompletionSender,
+		&message.CompletionStatus,
 	); err != nil {
 		return control.EngineerMessage{}, err
 	}

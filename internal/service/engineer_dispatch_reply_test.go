@@ -1,6 +1,7 @@
 package service
 
 import (
+	"strings"
 	"testing"
 
 	"lcroom/internal/control"
@@ -131,7 +132,7 @@ func TestLegacyReturnAddressesInBothDirectionsReportOneWay(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Settle the legacy exchanges so only new deliveries can arm them.
-		if _, _, err := st.MarkEngineerDispatchReplyReady(ctx, created.ID, created.ReplySeq, row.WorkerSessionID, "legacy report", ""); err != nil {
+		if _, _, err := st.MarkEngineerDispatchReplyReady(ctx, created.ID, created.ReplySeq, row.WorkerSessionID, "legacy report", "", false); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := st.RecordEngineerDispatchReplySent(ctx, created.ID, created.ReplySeq, "lcrmsg_legacy"); err != nil {
@@ -149,5 +150,72 @@ func TestLegacyReturnAddressesInBothDirectionsReportOneWay(t *testing.T) {
 	}
 	if _, routed, err := routeSingleEngineerDispatch(t, svc, replyTestCompletion(replyTestWorker, "Next task done.")); err != nil || !routed {
 		t.Fatalf("legacy forward report routed=%t err=%v", routed, err)
+	}
+}
+
+func TestDirectReportFoldsTheDuplicateTurnReport(t *testing.T) {
+	ctx := t.Context()
+	svc, st := newEngineerDispatchTestService(t)
+	bindReplyTestEndpoints(t, st)
+	sendReplyTestMessage(t, st, "lcrop_direct_request", replyTestDirector, replyTestWorker, "Render the comparison.")
+	direct, _ := sendReplyTestMessage(t, st, "lcrop_direct_report", replyTestWorker, replyTestDirector, "The comparison is ready.")
+
+	dispatch, routed, err := routeSingleEngineerDispatch(t, svc, replyTestCompletion(replyTestWorker, "Ready; one correction to my report."))
+	if err != nil || !routed || !dispatch.RoutineCompletion || !dispatch.RoutineAfterDirectReport || dispatch.DirectReportMessageID != direct.ID {
+		t.Fatalf("turn report after a direct report = %#v, routed=%t err=%v", dispatch, routed, err)
+	}
+	report, err := st.GetEngineerMessage(ctx, dispatch.ReplyMessageID)
+	if err != nil || report.CompletionSender != "game--todo-fly-1" || report.CompletionStatus != model.EngineerActivityReportedDirectly ||
+		!strings.Contains(report.Prompt, EngineerDirectReportLinePrefix+direct.ID+EngineerDirectReportLineSuffix) ||
+		!strings.Contains(report.Prompt, "one correction to my report") {
+		t.Fatalf("folded report = %#v, %v", report, err)
+	}
+	if _, claimed, err := st.ClaimEngineerMessage(ctx, report.ID, replyCallerThread); err != nil || !claimed {
+		t.Fatalf("claim report: claimed=%t err=%v", claimed, err)
+	}
+	report.State = control.EngineerMessageDelivering
+	activity, err := st.RecordCompletionTranscriptActivity(ctx, report, replyCallerThread, "item-report")
+	if err != nil || activity.Label() != "game--todo-fly-1 · "+model.EngineerActivityReportedDirectly {
+		t.Fatalf("folded activity = %#v (%q), %v", activity, activity.Label(), err)
+	}
+	if source, _, ok := ParseEngineerReport(EngineerMessagePreamble + "x\n\n" + report.Prompt); !ok || source.SessionID != replyWorkerSession {
+		t.Fatalf("report header no longer parses: %#v ok=%t", source, ok)
+	}
+
+	// A new request clears the earlier direct report.
+	sendReplyTestMessage(t, st, "lcrop_direct_next", replyTestDirector, replyTestWorker, "Add a variant.")
+	dispatch, routed, err = routeSingleEngineerDispatch(t, svc, replyTestCompletion(replyTestWorker, "Variant added."))
+	if err != nil || !routed || dispatch.RoutineCompletion || dispatch.DirectReportMessageID != "" {
+		t.Fatalf("next report inherited the direct report: %#v, routed=%t err=%v", dispatch, routed, err)
+	}
+}
+
+func TestDirectReportStaysExpandedWhenTheTurnNeedsAttention(t *testing.T) {
+	for _, scenario := range []string{"failure", "interrupted", "claude caller"} {
+		t.Run(scenario, func(t *testing.T) {
+			svc, st := newEngineerDispatchTestService(t)
+			director := replyTestDirector
+			if scenario == "claude caller" {
+				director.provider = control.ProviderClaudeCode
+			}
+			for _, endpoint := range []replyTestEndpoint{director, replyTestWorker} {
+				if err := st.BindEngineerSession(t.Context(), endpoint.path, sessionSourceFromControlProvider(endpoint.provider), endpoint.key, endpoint.session); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sendReplyTestMessage(t, st, "lcrop_attention_request", director, replyTestWorker, "Render.")
+			direct, _ := sendReplyTestMessage(t, st, "lcrop_attention_report", replyTestWorker, director, "Partial result.")
+			completion := replyTestCompletion(replyTestWorker, "Stopped early.")
+			switch scenario {
+			case "failure":
+				completion.Problem = "render crashed"
+			case "interrupted":
+				completion.Interrupted = true
+			}
+			dispatch, routed, err := routeSingleEngineerDispatch(t, svc, completion)
+			if err != nil || !routed || dispatch.RoutineCompletion || dispatch.DirectReportMessageID != direct.ID {
+				t.Fatalf("report = %#v, routed=%t err=%v", dispatch, routed, err)
+			}
+		})
 	}
 }
