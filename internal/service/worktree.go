@@ -1357,12 +1357,12 @@ func summarizeConflictedPaths(paths []string, limit int) []string {
 }
 
 func (s *Service) RemoveWorktree(ctx context.Context, projectPath string, force bool) error {
-	return s.deleteWorktree(ctx, projectPath)
+	return s.deleteWorktree(ctx, projectPath, false)
 }
 
 // CleanupRetainedWorktree deletes the explicitly selected leftover directory.
 func (s *Service) CleanupRetainedWorktree(ctx context.Context, projectPath string) error {
-	return s.deleteWorktree(ctx, projectPath)
+	return s.deleteWorktree(ctx, projectPath, false)
 }
 
 // verifyWorktreeRemoval makes successful removal mean that Git has forgotten

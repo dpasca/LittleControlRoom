@@ -79,7 +79,8 @@ func orphanedWorktreeInspectionCanDelete(state *orphanedWorktreeInspectionState)
 		return false
 	}
 	switch state.Inspection.Resolution {
-	case service.OrphanedWorktreeResolutionClearResidue,
+	case service.OrphanedWorktreeResolutionClearMissing,
+		service.OrphanedWorktreeResolutionClearResidue,
 		service.OrphanedWorktreeResolutionRemoveRegistered,
 		service.OrphanedWorktreeResolutionDeleteArchivedTaskNow:
 		return true
@@ -169,6 +170,9 @@ func (m Model) applyOrphanedWorktreeInspection(msg orphanedWorktreeInspectionMsg
 	state.RuntimeRunning = m.projectRuntimeSnapshot(state.ProjectPath).Running
 	state.Selected = orphanedWorktreeInspectionKeepIndex(state)
 	m.err = nil
+	if state.Inspection.Resolution == service.OrphanedWorktreeResolutionClearMissing && orphanedWorktreeInspectionReady(state) {
+		state.Selected = orphanedWorktreeInspectionActionIndex(state)
+	}
 	m.status = orphanedWorktreeInspectionStatus(state)
 	return m, nil
 }
@@ -182,6 +186,8 @@ func orphanedWorktreeInspectionStatus(state *orphanedWorktreeInspectionState) st
 		return "This workspace belongs to an archived task in Trash"
 	case service.OrphanedWorktreeResolutionRemoveRegistered:
 		return "This path is still a registered Git worktree"
+	case service.OrphanedWorktreeResolutionClearMissing:
+		return "The workspace folder is already gone"
 	case service.OrphanedWorktreeResolutionClearResidue:
 		return "This worktree residue passed safety verification"
 	default:
@@ -282,6 +288,8 @@ func orphanedWorktreeResolutionBusyMessage(state *orphanedWorktreeInspectionStat
 		return "Resolving inspected worktree..."
 	}
 	switch state.Inspection.Resolution {
+	case service.OrphanedWorktreeResolutionClearMissing:
+		return "Clearing the stale workspace entry..."
 	case service.OrphanedWorktreeResolutionDeleteArchivedTaskNow:
 		return "Permanently deleting the archived task and its retained workspace..."
 	case service.OrphanedWorktreeResolutionRemoveRegistered:
@@ -320,6 +328,9 @@ func (m Model) resolveInspectedOrphanedWorktreeCmd(state orphanedWorktreeInspect
 		case service.OrphanedWorktreeResolutionRemoveRegistered:
 			err = m.svc.RemoveWorktree(ctx, state.ProjectPath, forceGitRemoval)
 			status = "Registered worktree removed; branch preserved"
+		case service.OrphanedWorktreeResolutionClearMissing:
+			err = m.svc.ClearMissingWorktree(ctx, state.ProjectPath)
+			status = "Stale workspace entry cleared"
 		case service.OrphanedWorktreeResolutionClearResidue:
 			err = m.svc.CleanupRetainedWorktree(ctx, state.ProjectPath)
 		default:
@@ -482,6 +493,8 @@ func orphanedWorktreeInspectionCopy(state *orphanedWorktreeInspectionState) (str
 		return "Retained task workspace", "This is not abandoned residue. It belongs to a task in Trash and is being retained intentionally."
 	case service.OrphanedWorktreeResolutionRemoveRegistered:
 		return "Registered Git worktree", "Git still owns this checkout. Little Control Room can remove the checkout while preserving its branch."
+	case service.OrphanedWorktreeResolutionClearMissing:
+		return "Workspace folder missing", "Clear the saved entry for this workspace."
 	case service.OrphanedWorktreeResolutionClearResidue:
 		return "Verified worktree residue", "The remaining folder passed the strict cleanup inspection and can be cleared safely."
 	default:
@@ -642,6 +655,8 @@ func orphanedWorktreeInspectionActionLabel(state *orphanedWorktreeInspectionStat
 		return "Delete Now"
 	case service.OrphanedWorktreeResolutionRemoveRegistered:
 		return "Remove Worktree"
+	case service.OrphanedWorktreeResolutionClearMissing:
+		return "Clear Stale Entry"
 	case service.OrphanedWorktreeResolutionClearResidue:
 		return "Clear Residue"
 	default:

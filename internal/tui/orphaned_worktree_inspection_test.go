@@ -184,3 +184,25 @@ func TestRetainedTaskInspectionOffersDeleteNowAndKeepsDialogOnFailure(t *testing
 		t.Fatalf("failed resolution should remain actionable in dialog: %q", rendered)
 	}
 }
+
+func TestMissingOrphanOffersClearStaleEntry(t *testing.T) {
+	const path = "/tmp/missing-worktree"
+	m := Model{orphanedWorktreeInspection: &orphanedWorktreeInspectionState{
+		ProjectPath: path,
+		Busy:        true,
+	}}
+	updated, _ := m.applyOrphanedWorktreeInspection(orphanedWorktreeInspectionMsg{
+		ProjectPath: path,
+		Inspection: service.OrphanedWorktreeInspection{
+			Resolution: service.OrphanedWorktreeResolutionClearMissing,
+		},
+	})
+	got := updated.(Model)
+	if content := ansi.Strip(got.renderOrphanedWorktreeInspectionContent(76)); !strings.Contains(content, "Clear Stale Entry") {
+		t.Fatalf("missing clear action in %q", content)
+	}
+	updated, cmd := got.updateOrphanedWorktreeInspectionMode(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil || !updated.(Model).orphanedWorktreeInspection.Busy {
+		t.Fatal("Enter should start clearing the stale entry")
+	}
+}

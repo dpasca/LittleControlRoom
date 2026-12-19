@@ -20,7 +20,7 @@ import (
 
 // deleteWorktree is an explicit destructive action, not an archive operation.
 // It never executes commands, hooks, or config from the directory being deleted.
-func (s *Service) deleteWorktree(ctx context.Context, path string) error {
+func (s *Service) deleteWorktree(ctx context.Context, path string, missingOnly bool) error {
 	if s == nil || s.store == nil {
 		return fmt.Errorf("service unavailable")
 	}
@@ -72,6 +72,15 @@ func (s *Service) deleteWorktree(ctx context.Context, path string) error {
 		return err
 	}
 	defer unlockGit()
+	if missingOnly {
+		inspection, err := s.InspectOrphanedWorktree(ctx, path)
+		if err != nil {
+			return err
+		}
+		if inspection.Resolution != OrphanedWorktreeResolutionClearMissing || !samePath(inspection.RootPath, root) {
+			return fmt.Errorf("workspace is no longer a missing unowned checkout: %s", path)
+		}
+	}
 	// Only inspect the trusted primary repository to locate its registrations.
 	common, err := gitPath(ctx, root, "worktrees")
 	if err != nil {
@@ -95,6 +104,9 @@ func (s *Service) deleteWorktree(ctx context.Context, path string) error {
 		return err
 	}
 	if err == nil {
+		if missingOnly {
+			return fmt.Errorf("workspace reappeared before clearing its entry: %s", target)
+		}
 		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("selected worktree must be a directory, not a symlink: %s", target)
 		}
@@ -229,7 +241,11 @@ func (s *Service) deleteWorktree(ctx context.Context, path string) error {
 		return fmt.Errorf("directory deleted; cannot clear saved launch destination: %w", err)
 	}
 	s.forgetProjectState(path)
-	archivedTasks, taskErr := s.archiveAgentTasksForRemovedWorktree(ctx, path)
+	var archivedTasks int
+	var taskErr error
+	if !missingOnly {
+		archivedTasks, taskErr = s.archiveAgentTasksForRemovedWorktree(ctx, path)
+	}
 	now := time.Now()
 	if s.bus != nil {
 		s.bus.Publish(events.Event{Type: events.ActionApplied, At: now, ProjectPath: path, Payload: map[string]string{"action": "remove_worktree", "root_path": root, "archived_tasks": strconv.Itoa(archivedTasks)}})
