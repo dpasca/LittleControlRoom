@@ -23,6 +23,7 @@ const staleWorktreeCleanupTimeout = tuiWorktreeRemoveTimeout
 const staleWorktreeCleanupSuccessStatusPrefix = "Stale worktree cleanup finished successfully:"
 
 type staleWorktreeCleanupDialogState struct {
+	WorkerMode      bool
 	RecoveryBusy    bool
 	PurgeConfirm    bool
 	RecoveryMessage string
@@ -123,6 +124,7 @@ func (m Model) staleWorktreeCleanupContext() context.Context {
 }
 
 func (m Model) loadStaleWorktreeCleanupAuditCmd() tea.Cmd {
+	workerMode := m.staleWorktreeCleanup != nil && m.staleWorktreeCleanup.WorkerMode
 	parent := m.staleWorktreeCleanupContext()
 	svc := m.svc
 	now := m.currentTime()
@@ -132,7 +134,13 @@ func (m Model) loadStaleWorktreeCleanupAuditCmd() tea.Cmd {
 		}
 		ctx, cancel := context.WithTimeout(parent, tuiProjectActionTimeout)
 		defer cancel()
-		audit, err := svc.AuditStaleWorktreeCleanup(ctx, now)
+		var audit service.StaleWorktreeCleanupAudit
+		var err error
+		if workerMode {
+			audit, err = svc.AuditWorkerWorktreeCleanup(ctx, now)
+		} else {
+			audit, err = svc.AuditStaleWorktreeCleanup(ctx, now)
+		}
 		err = timeoutActionError(err, tuiProjectActionTimeout, "auditing stale worktrees")
 		return staleWorktreeCleanupAuditMsg{ctx: parent, audit: audit, err: err}
 	}
@@ -153,9 +161,16 @@ func (m Model) applyStaleWorktreeCleanupAudit(msg staleWorktreeCleanupAuditMsg) 
 	filtered := msg.audit.Candidates[:0]
 	liveExcluded := 0
 	for _, candidate := range msg.audit.Candidates {
-		if reason, _ := m.staleWorktreeCleanupLiveState(candidate.ProjectPath, candidate.RootProjectPath); reason != "" {
+		reason, provider := m.staleWorktreeCleanupLiveState(candidate.ProjectPath, candidate.RootProjectPath)
+		if dialog.WorkerMode && provider != "" {
+			reason = "an engineer session is still loaded"
+		}
+		if candidate.SkipReason == "" && reason != "" {
 			liveExcluded++
-			continue
+			if !dialog.WorkerMode {
+				continue
+			}
+			candidate.SkipReason = reason
 		}
 		filtered = append(filtered, candidate)
 	}
@@ -165,7 +180,7 @@ func (m Model) applyStaleWorktreeCleanupAudit(msg staleWorktreeCleanupAuditMsg) 
 	dialog.LiveExcluded = liveExcluded
 	dialog.Chosen = make(map[string]bool, len(filtered))
 	for _, candidate := range filtered {
-		dialog.Chosen[candidate.ProjectPath] = true
+		dialog.Chosen[candidate.ProjectPath] = !dialog.WorkerMode
 	}
 	dialog.ErrorMessage = ""
 	m.err = nil
@@ -173,12 +188,16 @@ func (m Model) applyStaleWorktreeCleanupAudit(msg staleWorktreeCleanupAuditMsg) 
 		m.status = fmt.Sprintf("Stale worktree audit complete: no eligible worktrees (%d linked checked)", msg.audit.ScannedLinkedWorktrees)
 		return m, nil
 	}
-	m.status = fmt.Sprintf("Stale worktree audit: %d eligible and selected", len(filtered))
+	if dialog.WorkerMode {
+		m.status = "Worker checkout audit ready. Select the exact checkouts to remove."
+	} else {
+		m.status = fmt.Sprintf("Stale worktree audit: %d eligible and selected", len(filtered))
+	}
 	return m, nil
 }
 
-// The audit chooses candidates before approval. Once approved, deletion checks
-// the filesystem boundary itself; it does not re-run preservation eligibility.
+// Keep the reviewed queue item stable until finalization. Worker checkout
+// removal rechecks eligibility inside the service's Git write boundary.
 func (m Model) staleWorktreeCleanupRevalidateCmd(candidate service.StaleWorktreeCleanupCandidate) tea.Cmd {
 	parent := m.staleWorktreeCleanupContext()
 	return func() tea.Msg {
@@ -199,6 +218,9 @@ func (m Model) applyStaleWorktreeCleanupRevalidate(msg staleWorktreeCleanupReval
 	if dialog.CancelRequested {
 		result.Err = nil
 		result.SkippedReason = "cleanup canceled before removal"
+	}
+	if msg.candidate.WorkerTaskID != "" && result.SkippedReason == "" {
+		result.SkippedReason, _ = m.staleWorktreeCleanupLiveState(msg.candidate.ProjectPath, msg.candidate.RootProjectPath)
 	}
 	if result.Err != nil || result.SkippedReason != "" {
 		return m.applyStaleWorktreeCleanupRemove(staleWorktreeCleanupRemoveMsg{ctx: msg.ctx, result: result})
@@ -221,6 +243,7 @@ func (m Model) staleWorktreeCleanupFinalizeCmd(candidate service.StaleWorktreeCl
 	parent := m.staleWorktreeCleanupContext()
 	svc := m.svc
 	manager := m.codexManager
+	runtimes := m.runtimeManager
 	var previous staleWorktreeCleanupResult
 	var historyOnly bool
 	if m.staleWorktreeCleanup != nil {
@@ -239,6 +262,20 @@ func (m Model) staleWorktreeCleanupFinalizeCmd(candidate service.StaleWorktreeCl
 
 		ctx, cancel := context.WithTimeout(parent, staleWorktreeCleanupTimeout)
 		defer cancel()
+		if candidate.WorkerTaskID != "" {
+			err := svc.RemoveReviewedWorkerWorktree(ctx, candidate, time.Now(), func() bool {
+				_, loaded := managerSession(manager, candidate.ProjectPath)
+				return manager == nil || loaded || staleWorktreeManagedRuntimeRunning(runtimes, candidate.ProjectPath)
+			})
+			var skipped *service.WorkerCleanupSkippedError
+			if errors.As(err, &skipped) {
+				result.SkippedReason = skipped.Reason
+			} else {
+				result.Err = timeoutActionError(err, staleWorktreeCleanupTimeout, "removing the reviewed worker checkout")
+				result.Finalize.WorktreeRemoved = err == nil
+			}
+			return staleWorktreeCleanupRemoveMsg{ctx: parent, result: result}
+		}
 		if historyOnly {
 			result = previous
 		} else {
@@ -524,7 +561,10 @@ func (m Model) updateStaleWorktreeCleanupMode(msg tea.KeyMsg) (tea.Model, tea.Cm
 		}
 		m.staleWorktreeCleanup = nil
 		m.status = "Stale worktree cleanup canceled; no worktrees were removed"
-	case "r":
+	case "w", "r":
+		if msg.String() == "w" {
+			dialog.WorkerMode = !dialog.WorkerMode
+		}
 		m.resetStaleWorktreeCleanupContext()
 		dialog.Loading = true
 		dialog.ErrorMessage = ""
@@ -556,8 +596,10 @@ func (m Model) updateStaleWorktreeCleanupMode(msg tea.KeyMsg) (tea.Model, tea.Cm
 	case " ":
 		if len(candidates) > 0 {
 			index := max(0, min(dialog.Selected, len(candidates)-1))
-			path := candidates[index].ProjectPath
-			dialog.Chosen[path] = !dialog.Chosen[path]
+			candidate := candidates[index]
+			if candidate.SkipReason == "" {
+				dialog.Chosen[candidate.ProjectPath] = !dialog.Chosen[candidate.ProjectPath]
+			}
 		}
 	case "enter":
 		dialog.Queue = selectedStaleWorktreeCleanupCandidates(dialog)
@@ -585,7 +627,7 @@ func selectedStaleWorktreeCleanupCandidates(dialog *staleWorktreeCleanupDialogSt
 	}
 	selected := make([]service.StaleWorktreeCleanupCandidate, 0, len(dialog.Audit.Candidates))
 	for _, candidate := range dialog.Audit.Candidates {
-		if dialog.Chosen[candidate.ProjectPath] {
+		if candidate.SkipReason == "" && dialog.Chosen[candidate.ProjectPath] {
 			selected = append(selected, candidate)
 		}
 	}
@@ -684,7 +726,7 @@ func (m Model) staleWorktreeCleanupCount(projects []model.ProjectSummary) int {
 }
 
 func staleWorktreeCleanupCandidateName(candidate service.StaleWorktreeCleanupCandidate) string {
-	return firstNonEmptyString(strings.TrimSpace(candidate.Branch), strings.TrimSpace(candidate.ProjectName), filepath.Base(candidate.ProjectPath), "worktree")
+	return firstNonEmptyString(candidate.WorkerTaskID, strings.TrimSpace(candidate.Branch), strings.TrimSpace(candidate.ProjectName), filepath.Base(candidate.ProjectPath), "worktree")
 }
 
 func staleWorktreeCleanupSummary(candidate service.StaleWorktreeCleanupCandidate, idleProvider codexapp.Provider, now time.Time) string {
@@ -768,8 +810,11 @@ func (m Model) renderStaleWorktreeCleanupContent(dialog *staleWorktreeCleanupDia
 		return clampDialogContent(renderStaleWorktreeCleanupProgressAt(dialog, width, m.spinnerFrame, m.currentTime()), max(12, bodyH-4), 4, detailMutedStyle.Render("… path clipped to fit terminal …"))
 	}
 
-	lines = append(lines, renderWrappedDialogTextLines(commandPaletteHintStyle, width,
-		"Eligible worktrees are present, unpinned, merged into their recorded parent, conflict-free, clean, and unused for more than 24 hours. Recorded sessions must be assessed done with a completed turn; worktrees without a recorded session use Git activity for their age. Active turns, runtimes, and Git actions are excluded; idle managed sessions close immediately before removal.")...)
+	policy := "Eligible worktrees are present, unpinned, merged into their recorded parent, conflict-free, clean, and unused for more than 24 hours. Recorded sessions must be assessed done with a completed turn; worktrees without a recorded session use Git activity for their age. Active turns, runtimes, and Git actions are excluded; idle managed sessions close immediately before removal."
+	if dialog.WorkerMode {
+		policy = "Select completed, accepted workers whose clean checkouts are integrated and idle. No worker is selected automatically."
+	}
+	lines = append(lines, renderWrappedDialogTextLines(commandPaletteHintStyle, width, policy)...)
 	lines = append(lines, "")
 	if dialog.Audit.RecoveryWarning != "" {
 		lines = append(lines, renderWrappedDialogTextLines(detailWarningStyle, width, "Existing archive list unavailable: "+dialog.Audit.RecoveryWarning)...)
@@ -785,21 +830,41 @@ func (m Model) renderStaleWorktreeCleanupContent(dialog *staleWorktreeCleanupDia
 
 	candidates := dialog.Audit.Candidates
 	selected := selectedStaleWorktreeCleanupCandidates(dialog)
+	eligible := 0
+	for _, candidate := range candidates {
+		if candidate.SkipReason == "" {
+			eligible++
+		}
+	}
 	lines = append(lines,
-		detailField("Audit", fmt.Sprintf("%d linked checked · %d eligible · %d live excluded", dialog.Audit.ScannedLinkedWorktrees, len(candidates), dialog.LiveExcluded)),
+		detailField("Audit", fmt.Sprintf("%d checked · %d eligible · %d live excluded", dialog.Audit.ScannedLinkedWorktrees, eligible, dialog.LiveExcluded)),
 		detailField("Selected", fmt.Sprintf("%d worktree%s", len(selected), pluralSuffix(len(selected)))),
 		"",
 	)
+	if dialog.WorkerMode {
+		lines[0] = commandPaletteTitleStyle.Render("Completed worker checkout review")
+		lines = append(lines, detailField("Workers", fmt.Sprintf("%d checked · %d private or unavailable", dialog.Audit.ScannedLinkedWorktrees, dialog.Audit.PrivateExcluded)))
+	}
 	if len(candidates) == 0 {
 		lines = append(lines,
 			detailMutedStyle.Render("No worktrees are currently eligible for stale cleanup."),
 			"",
 			renderDialogAction("s", "free Codex space", commitActionKeyStyle, commitActionTextStyle),
-			renderDialogAction("r", "audit again", navigateActionKeyStyle, navigateActionTextStyle)+"   "+renderDialogAction("Esc", "close", cancelActionKeyStyle, cancelActionTextStyle),
+			renderDialogAction("w", "switch checkout list", navigateActionKeyStyle, navigateActionTextStyle)+"   "+renderDialogAction("r", "audit again", navigateActionKeyStyle, navigateActionTextStyle)+"   "+renderDialogAction("Esc", "close", cancelActionKeyStyle, cancelActionTextStyle),
 		)
 		return strings.Join(lines, "\n")
 	}
 
+	if dialog.WorkerMode {
+		candidate := candidates[max(0, min(dialog.Selected, len(candidates)-1))]
+		detail := candidate.SkipReason
+		if detail == "" {
+			detail = "Eligible for this batch"
+		}
+		lines = append(lines, detailField("Task", candidate.WorkerTaskID))
+		lines = append(lines, renderWrappedDialogTextLines(detailMutedStyle, width, "Path: "+candidate.ProjectPath)...)
+		lines = append(lines, detailField("Cleanup", detail))
+	}
 	start, end := cleanupGroupWindow(dialog.Selected, len(candidates), bodyH)
 	if start > 0 {
 		lines = append(lines, commandPaletteHintStyle.Render(fmt.Sprintf("↑ %d more worktrees", start)))
@@ -811,7 +876,11 @@ func (m Model) renderStaleWorktreeCleanupContent(dialog *staleWorktreeCleanupDia
 			mark = "[x]"
 		}
 		_, idleProvider := m.staleWorktreeCleanupLiveState(candidate.ProjectPath, candidate.RootProjectPath)
-		row := fmt.Sprintf("%s %s · %s", mark, staleWorktreeCleanupCandidateName(candidate), staleWorktreeCleanupSummary(candidate, idleProvider, m.currentTime()))
+		summary := candidate.SkipReason
+		if summary == "" {
+			summary = staleWorktreeCleanupSummary(candidate, idleProvider, m.currentTime())
+		}
+		row := fmt.Sprintf("%s %s · %s", mark, staleWorktreeCleanupCandidateName(candidate), summary)
 		style := commandPaletteRowStyle
 		if index == dialog.Selected {
 			style = commandPaletteSelectStyle
@@ -822,26 +891,33 @@ func (m Model) renderStaleWorktreeCleanupContent(dialog *staleWorktreeCleanupDia
 		lines = append(lines, commandPaletteHintStyle.Render(fmt.Sprintf("↓ %d more worktrees", len(candidates)-end)))
 	}
 
-	candidate := candidates[max(0, min(dialog.Selected, len(candidates)-1))]
-	_, idleProvider := m.staleWorktreeCleanupLiveState(candidate.ProjectPath, candidate.RootProjectPath)
-	gitLine := staleWorktreeCleanupCandidateName(candidate) + " → " + firstNonEmptyString(candidate.ParentBranch, "parent unknown")
-	lines = append(lines,
-		"",
-		detailField("Path", candidate.ProjectPath),
-		detailField("Git", gitLine),
-		detailField("Cleanup", staleWorktreeCleanupDetail(candidate, idleProvider, m.currentTime())),
-	)
-	if candidate.LinkedTodoID > 0 {
-		lines = append(lines, detailField("TODO", fmt.Sprintf("#%d will be marked done before removal", candidate.LinkedTodoID)))
+	if !dialog.WorkerMode {
+		candidate := candidates[max(0, min(dialog.Selected, len(candidates)-1))]
+		_, idleProvider := m.staleWorktreeCleanupLiveState(candidate.ProjectPath, candidate.RootProjectPath)
+		gitLine := staleWorktreeCleanupCandidateName(candidate) + " → " + firstNonEmptyString(candidate.ParentBranch, "parent unknown")
+		lines = append(lines,
+			"",
+			detailField("Path", candidate.ProjectPath),
+			detailField("Git", gitLine),
+			detailField("Cleanup", staleWorktreeCleanupDetail(candidate, idleProvider, m.currentTime())),
+		)
+		if candidate.LinkedTodoID > 0 {
+			lines = append(lines, detailField("TODO", fmt.Sprintf("#%d will be marked done before removal", candidate.LinkedTodoID)))
+		}
 	}
 	lines = append(lines, "")
-	lines = append(lines, renderWrappedDialogTextLines(detailWarningStyle, width,
-		"Permanently deletes worktrees and eligible Codex conversations.")...)
-	lines = append(lines, renderWrappedDialogTextLines(commandPaletteHintStyle, width,
-		"Git branches are kept. Protected sessions are reported for follow-up.")...)
+	warning := "Permanently deletes worktrees and eligible Codex conversations."
+	hint := "Git branches are kept. Protected sessions are reported for follow-up."
+	if dialog.WorkerMode {
+		warning = "Permanently deletes selected worker checkouts and moves their completed tasks to Trash."
+		hint = "Keeps Git branches and conversation history. Each checkout is checked again."
+	}
+	lines = append(lines, renderWrappedDialogTextLines(detailWarningStyle, width, warning)...)
+	lines = append(lines, renderWrappedDialogTextLines(commandPaletteHintStyle, width, hint)...)
 	lines = append(lines, "",
 		renderDialogAction("Space", "toggle", navigateActionKeyStyle, navigateActionTextStyle)+"   "+
 			renderDialogAction("Enter", "delete selected", commitActionKeyStyle, commitActionTextStyle)+"   "+
+			renderDialogAction("w", "switch checkout list", navigateActionKeyStyle, navigateActionTextStyle)+"   "+
 			renderDialogAction("r", "audit again", navigateActionKeyStyle, navigateActionTextStyle)+"   "+
 			renderDialogAction("Esc", "cancel", cancelActionKeyStyle, cancelActionTextStyle),
 	)

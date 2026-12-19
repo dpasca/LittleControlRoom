@@ -481,3 +481,26 @@ func scanControlOperation(scanner controlOperationScanner) (control.Operation, e
 	}
 	return operation, nil
 }
+
+// WorkerCleanupHasPendingActivity checks typed task and checkout bindings.
+// No operation or conversation bodies are needed for the cleanup review.
+func (s *Store) WorkerCleanupHasPendingActivity(ctx context.Context, task model.AgentTask) (bool, error) {
+	var pending bool
+	err := s.db.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM control_operations
+			WHERE status IN ('proposed', 'waiting_for_confirmation', 'running')
+			AND (project_path = ?1 OR json_extract(args_json, '$.project_path') = ?1
+				OR json_extract(args_json, '$.worktree_path') = ?1
+				OR json_extract(args_json, '$.parent_path') = ?1
+				OR json_extract(args_json, '$.destination_path') = ?1
+				OR json_extract(args_json, '$.task_id') = ?2)
+		) OR EXISTS (
+			SELECT 1 FROM engineer_messages
+			WHERE state IN ('queued','delivering') AND (project_path = ?1 OR agent_task_id = ?2)
+		) OR EXISTS (
+			SELECT 1 FROM human_blocks WHERE resolved = 0
+			AND (project = ?1 OR (?3 <> '' AND session = ?3 AND provider = ?4))
+		)`, task.WorkspacePath, task.ID, task.SessionID, task.Provider).Scan(&pending)
+	return pending, err
+}

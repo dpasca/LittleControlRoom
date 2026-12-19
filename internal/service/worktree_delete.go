@@ -21,6 +21,10 @@ import (
 // deleteWorktree is an explicit destructive action, not an archive operation.
 // It never executes commands, hooks, or config from the directory being deleted.
 func (s *Service) deleteWorktree(ctx context.Context, path string, missingOnly bool) error {
+	return s.deleteWorktreeGuarded(ctx, path, missingOnly, nil)
+}
+
+func (s *Service) deleteWorktreeGuarded(ctx context.Context, path string, missingOnly bool, guard func(string) error) error {
 	if s == nil || s.store == nil {
 		return fmt.Errorf("service unavailable")
 	}
@@ -36,7 +40,7 @@ func (s *Service) deleteWorktree(ctx context.Context, path string, missingOnly b
 		return err
 	}
 	if errors.Is(err, sql.ErrNoRows) {
-		if _, statErr := os.Lstat(path); os.IsNotExist(statErr) {
+		if _, statErr := os.Lstat(path); os.IsNotExist(statErr) && guard == nil {
 			return nil
 		}
 	}
@@ -72,6 +76,11 @@ func (s *Service) deleteWorktree(ctx context.Context, path string, missingOnly b
 		return err
 	}
 	defer unlockGit()
+	if guard != nil {
+		if err := checkRemovalProcesses(ctx, target); err != nil {
+			return &WorkerCleanupSkippedError{"open process check: " + err.Error()}
+		}
+	}
 	if missingOnly {
 		inspection, err := s.InspectOrphanedWorktree(ctx, path)
 		if err != nil {
@@ -180,6 +189,15 @@ func (s *Service) deleteWorktree(ctx context.Context, path string, missingOnly b
 		if err != nil {
 			return err
 		}
+		if guard != nil {
+			if err := guard(root); err != nil {
+				return err
+			}
+			current, err := parentRoot.Lstat(name)
+			if err != nil || !os.SameFile(opened, current) {
+				return &WorkerCleanupSkippedError{"checkout changed before removal"}
+			}
+		}
 		var count int64
 		last := time.Time{}
 		err = walkDeletionTree(ctx, tree, dev, "", true, func(rel string, _ os.FileInfo) error {
@@ -203,6 +221,8 @@ func (s *Service) deleteWorktree(ctx context.Context, path string, missingOnly b
 		if err := parentRoot.Remove(name); err != nil {
 			return err
 		}
+	} else if guard != nil {
+		return &WorkerCleanupSkippedError{"checkout is no longer present"}
 	}
 	s.publishWorktreeRemovalProgress(path, "Removing this worktree's Git registration...")
 	for _, registration := range registrations {
@@ -276,11 +296,7 @@ func (s *Service) archiveAgentTasksForRemovedWorktree(ctx context.Context, workt
 	var errs []error
 	worktreePath = canonicalRepositoryPath(worktreePath)
 	for _, task := range tasks {
-		ownership := task
-		ownership.WorkspacePath = canonicalRepositoryPath(task.WorkspacePath)
-		ownership.OriginWorktreePath = canonicalRepositoryPath(task.OriginWorktreePath)
-		ownership.Repository.Root = canonicalRepositoryPath(task.Repository.Root)
-		if !model.AgentTaskMatchesRemovedWorktree(ownership, worktreePath) {
+		if !agentTaskMatchesCanonicalRemovedWorktree(task, worktreePath) {
 			continue
 		}
 		if _, err := s.ArchiveAgentTask(ctx, task.ID); err != nil {
@@ -290,6 +306,13 @@ func (s *Service) archiveAgentTasksForRemovedWorktree(ctx context.Context, workt
 		archived++
 	}
 	return archived, errors.Join(errs...)
+}
+
+func agentTaskMatchesCanonicalRemovedWorktree(task model.AgentTask, canonicalPath string) bool {
+	task.WorkspacePath = canonicalRepositoryPath(task.WorkspacePath)
+	task.OriginWorktreePath = canonicalRepositoryPath(task.OriginWorktreePath)
+	task.Repository.Root = canonicalRepositoryPath(task.Repository.Root)
+	return model.AgentTaskMatchesRemovedWorktree(task, canonicalPath)
 }
 
 // All traversal is anchored to directory descriptors. Symlinks are unlinked,

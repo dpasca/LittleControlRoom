@@ -658,3 +658,34 @@ func TestStaleWorktreeCleanupRetriesHistoryWithoutQueuingCheckoutRemoval(t *test
 		t.Fatalf("canceled history retry lost the previous receipt: %#v", got)
 	}
 }
+
+func TestWorkerCleanupBatchRequiresExplicitEligibleSelections(t *testing.T) {
+	m := Model{staleWorktreeCleanup: &staleWorktreeCleanupDialogState{Loading: true, WorkerMode: true}}
+	first := service.StaleWorktreeCleanupCandidate{ProjectPath: "/tmp/fixture-worker-first", WorkerTaskID: "first"}
+	skipped := service.StaleWorktreeCleanupCandidate{ProjectPath: "/tmp/fixture-worker-blocked", WorkerTaskID: "blocked", SkipReason: "pending approval"}
+	last := service.StaleWorktreeCleanupCandidate{ProjectPath: "/tmp/fixture-worker-last", WorkerTaskID: "last"}
+	updated, _ := m.applyStaleWorktreeCleanupAudit(staleWorktreeCleanupAuditMsg{
+		audit: service.StaleWorktreeCleanupAudit{Candidates: []service.StaleWorktreeCleanupCandidate{first, skipped, last}},
+	})
+	m = updated.(Model)
+	if got := selectedStaleWorktreeCleanupCandidates(m.staleWorktreeCleanup); len(got) != 0 {
+		t.Fatalf("worker review selected checkouts by default: %+v", got)
+	}
+	m.staleWorktreeCleanup.Selected = 1
+	rendered := m.renderStaleWorktreeCleanupContent(m.staleWorktreeCleanup, 76, 24)
+	for _, expected := range []string{skipped.ProjectPath, skipped.SkipReason, "delete selected"} {
+		if !strings.Contains(rendered, expected) {
+			t.Fatalf("compact worker review omitted %q: %s", expected, rendered)
+		}
+	}
+	for index := range m.staleWorktreeCleanup.Audit.Candidates {
+		m.staleWorktreeCleanup.Selected = index
+		updated, _ = m.updateStaleWorktreeCleanupMode(tea.KeyMsg{Type: tea.KeySpace})
+		m = updated.(Model)
+	}
+	updated, cmd := m.updateStaleWorktreeCleanupMode(tea.KeyMsg{Type: tea.KeyEnter})
+	queue := updated.(Model).staleWorktreeCleanup.Queue
+	if cmd == nil || len(queue) != 2 || queue[0].WorkerTaskID != "first" || queue[1].WorkerTaskID != "last" {
+		t.Fatalf("worker review queued wrong scope: %+v", queue)
+	}
+}

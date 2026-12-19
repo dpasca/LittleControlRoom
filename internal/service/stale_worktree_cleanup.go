@@ -14,6 +14,10 @@ const StaleWorktreeCleanupWindow = 24 * time.Hour
 
 type StaleWorktreeCleanupCandidate struct {
 	RecoveryResume    bool
+	WorkerTaskID      string
+	WorkerRevision    int64
+	WorkerHead        string
+	SkipReason        string
 	ProjectPath       string
 	ProjectName       string
 	RootProjectPath   string
@@ -27,6 +31,7 @@ type StaleWorktreeCleanupCandidate struct {
 
 type StaleWorktreeCleanupAudit struct {
 	Recoveries             []WorktreeRecovery
+	PrivateExcluded        int
 	RecoveryWarning        string
 	AuditedAt              time.Time
 	ScannedLinkedWorktrees int

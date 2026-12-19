@@ -169,6 +169,16 @@ and `/clean` opens a batch review with every safe candidate selected by default.
 Escape cancels cleanup and closes the dialog immediately; reopen `/clean` to
 review progress or results. Completed removals remain applied.
 
+For isolated worker checkouts, open `/clean` and press `w`. Review each task ID,
+exact checkout path and any skip reason. Select eligible rows with Space, then
+press Enter once to confirm the selected set. This view starts with nothing
+selected and rechecks each checkout before deletion. The worker's current result
+must be accepted, its checkout clean and integrated into the primary branch,
+and both the worker and checkout idle for 24 hours. Pending actions, loaded
+engineers, running processes, private checkouts, ignored contents and checkouts
+with submodules require separate handling. Removal moves the completed task to
+Trash and preserves Git branches and conversation history.
+
 | TODO list | Embedded session | Diff | Commit preview |
 | --- | --- | --- | --- |
 | [![TODO dialog](docs/screenshots/todo-dialog.png)](docs/screenshots/todo-dialog.png) | [![Embedded Codex conversation](docs/screenshots/codex-embedded.png)](docs/screenshots/codex-embedded.png) | [![Diff window](docs/screenshots/diff-view.png)](docs/screenshots/diff-view.png) | [![Commit preview](docs/screenshots/commit-preview.png)](docs/screenshots/commit-preview.png) |
