@@ -150,3 +150,62 @@ func TestInspectOrphanedWorktreeFindsRetainedArchivedAgentTask(t *testing.T) {
 		t.Fatalf("DeleteArchivedAgentTaskNow() deleted the preserved branch: %v", err)
 	}
 }
+
+func TestClearMissingWorktree(t *testing.T) {
+	for _, registered := range []bool{false, true} {
+		name := "unregistered"
+		if registered {
+			name = "stale registration"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			root := filepath.Join(dir, "repo")
+			path := filepath.Join(dir, "workspace")
+			initGitRepo(t, root)
+			if registered {
+				runGit(t, root, "git", "worktree", "add", "-b", "missing", path)
+				if err := os.RemoveAll(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg := config.Default()
+			cfg.DataDir = dir
+			st, err := store.Open(filepath.Join(dir, "test.sqlite"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			svc := New(cfg, st, events.NewBus(), nil)
+			if err := st.UpsertProjectState(ctx, model.ProjectState{
+				Path: path, Name: "workspace", Forgotten: true, PresentOnDisk: true,
+				WorktreeKind: model.WorktreeKindLinked, WorktreeRootPath: root,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			inspection, err := svc.InspectOrphanedWorktree(ctx, path)
+			if err != nil || inspection.Resolution != OrphanedWorktreeResolutionClearMissing || inspection.SizeError != "" {
+				t.Fatalf("inspect missing worktree: %#v, %v", inspection, err)
+			}
+			if err := os.Mkdir(path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := svc.ClearMissingWorktree(ctx, path); err == nil {
+				t.Fatal("clearing entry should fail if its folder reappeared")
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatalf("reappeared directory should still exist: %v", err)
+			}
+			if err := svc.ClearMissingWorktree(ctx, path); err != nil {
+				t.Fatal(err)
+			}
+			summary, err := st.GetTrackedProjectSummary(ctx, path)
+			if err != nil || summary.PresentOnDisk {
+				t.Fatalf("cleared entry: present=%v, err=%v", summary.PresentOnDisk, err)
+			}
+			if registered {
+				runGit(t, root, "git", "rev-parse", "--verify", "refs/heads/missing")
+			}
+		})
+	}
+}

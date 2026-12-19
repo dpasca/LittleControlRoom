@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 type OrphanedWorktreeResolution string
 
 const (
+	OrphanedWorktreeResolutionClearMissing          OrphanedWorktreeResolution = "clear_missing_workspace"
 	OrphanedWorktreeResolutionNone                  OrphanedWorktreeResolution = ""
 	OrphanedWorktreeResolutionClearResidue          OrphanedWorktreeResolution = "clear_residue"
 	OrphanedWorktreeResolutionRemoveRegistered      OrphanedWorktreeResolution = "remove_registered_worktree"
@@ -84,9 +86,13 @@ func (s *Service) InspectOrphanedWorktree(ctx context.Context, projectPath strin
 		Dirty:        summary.RepoDirty,
 		InspectedAt:  time.Now(),
 	}
-	inspection.RetainedBytes, err = retainedDirectoryBytes(ctx, projectPath)
-	if err != nil {
-		inspection.SizeError = err.Error()
+	_, pathErr := os.Lstat(projectPath)
+	missing := os.IsNotExist(pathErr)
+	if !missing {
+		inspection.RetainedBytes, err = retainedDirectoryBytes(ctx, projectPath)
+		if err != nil {
+			inspection.SizeError = err.Error()
+		}
 	}
 	registration := linkedWorktreeRegistrationUnknown
 	var registrationErr error
@@ -154,6 +160,12 @@ func (s *Service) InspectOrphanedWorktree(ctx context.Context, projectPath strin
 		inspection.Reason = "Git still registers this as a live linked worktree. It can be removed as a checkout; its branch will remain in the repository."
 		return inspection, nil
 	case linkedWorktreeRegistrationAbsent, linkedWorktreeRegistrationPrunable:
+		if missing {
+			inspection.Dirty = false
+			inspection.Resolution = OrphanedWorktreeResolutionClearMissing
+			inspection.Reason = "The workspace folder is already gone. Clear its saved entry and any stale Git registration for this path."
+			return inspection, nil
+		}
 		residual, inspectErr := s.inspectResidualWorktreeDirectory(ctx, rootPath, projectPath, summary, "")
 		if inspectErr != nil {
 			return OrphanedWorktreeInspection{}, fmt.Errorf("inspect remaining worktree files: %w", inspectErr)
@@ -287,4 +299,9 @@ func (s *Service) DeleteArchivedAgentTaskNow(ctx context.Context, taskID, expect
 	}
 	s.agentTaskCleanupErrors.Delete(taskID)
 	return nil
+}
+
+// ClearMissingWorktree clears a stale worktree entry without deleting checkout files.
+func (s *Service) ClearMissingWorktree(ctx context.Context, projectPath string) error {
+	return s.deleteWorktree(ctx, projectPath, true)
 }
