@@ -37,3 +37,31 @@ func TestEngineerCompletionUsesStructuredCodexToolReceipt(t *testing.T) {
 		t.Fatalf("invalid declaration: %+v, %v", invalid, err)
 	}
 }
+
+func TestEngineerCompletionToolReachesManagedClaudeCode(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		s    *Server
+		want bool
+	}{
+		{"claude legacy protocol", &Server{provider: "claude_code", sessionKey: "managed", protocolVersion: legacyProtocolVersion}, true},
+		{"claude unmanaged", &Server{provider: "claude_code", protocolVersion: legacyProtocolVersion}, false},
+		{"codex legacy protocol", &Server{provider: "codex", sessionKey: "managed", protocolVersion: legacyProtocolVersion}, false},
+		{"opencode", &Server{provider: "opencode", sessionKey: "managed", protocolVersion: structuredToolsProtocolVersion}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			found := false
+			for _, tool := range tc.s.tools() {
+				found = found || tool.Name == model.EngineerCompletionTool
+			}
+			if found != tc.want {
+				t.Fatalf("completion tool listed=%t, want %t", found, tc.want)
+			}
+			raw := json.RawMessage(`{"name":"` + model.EngineerCompletionTool + `","arguments":{"message_id":"dispatch","owner_attention":"none"}}`)
+			result, err := tc.s.handleToolCall(t.Context(), raw)
+			if err != nil || result.IsError == tc.want || len(result.Content) != 1 {
+				t.Fatalf("declaration = %+v, %v", result, err)
+			}
+		})
+	}
+}

@@ -108,7 +108,8 @@ func (s *Service) RouteEngineerTurnCompletion(ctx context.Context, completion En
 	clean := completion.OwnerBlock == nil && !completion.WaitingForInput && !completion.Interrupted &&
 		strings.TrimSpace(completion.Problem) == "" && strings.TrimSpace(completion.Summary) != ""
 	routineMessageID := ""
-	if clean && len(dispatches) == 1 && completion.Provider == model.SessionSourceCodex && dispatches[0].CallerProvider == model.SessionSourceCodex {
+	// Workers whose sessions cannot verify a declaration never report one.
+	if clean && len(dispatches) == 1 && dispatches[0].CallerProvider == model.SessionSourceCodex {
 		routineMessageID = completion.ConfirmedRoutineMessageID
 	}
 	var replies []model.EngineerDispatch

@@ -87,6 +87,7 @@ func buildClaudeMCPOptions(req LaunchRequest) (claudeMCPOptions, error) {
 			claudeRuntimeMCPGetControlTool,
 			claudeRuntimeMCPListProcessesTool,
 			claudeRuntimeMCPReadProcessOutputTool,
+			claudeRuntimeMCPConfirmCompletionTool,
 		)
 		if strings.TrimSpace(req.AppDBPath) != "" {
 			allowedTools = append(allowedTools, "mcp__lcr_runtime__"+projectbrief.ToolName)

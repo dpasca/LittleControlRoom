@@ -6,8 +6,19 @@ import (
 	"lcroom/internal/model"
 )
 
+// Codex verifies the structured receipt in its turn history; Claude Code
+// verifies the call's arguments and success on its live stream.
 func (s *Server) engineerCompletionToolAvailable() bool {
-	return s.supportsStructuredTools() && s.sessionKey != "" && model.NormalizeSessionSource(model.SessionSource(s.provider)) == model.SessionSourceCodex
+	if s == nil || s.sessionKey == "" {
+		return false
+	}
+	switch model.NormalizeSessionSource(model.SessionSource(s.provider)) {
+	case model.SessionSourceCodex:
+		return s.supportsStructuredTools()
+	case model.SessionSourceClaudeCode:
+		return true
+	}
+	return false
 }
 
 func engineerCompletionTool() mcpTool {
@@ -28,7 +39,7 @@ func engineerCompletionTool() mcpTool {
 func (s *Server) confirmEngineerCompletion(args json.RawMessage) (toolCallResult, error) {
 	var confirmation model.EngineerCompletionConfirmation
 	if !s.engineerCompletionToolAvailable() || decodeStrictToolArgs(args, &confirmation) != nil || !confirmation.Valid() {
-		return s.jsonToolResult(map[string]any{"error": "A managed Codex dispatch requires its message ID and owner_attention of none or required."}, true)
+		return s.jsonToolResult(map[string]any{"error": "A managed Codex or Claude Code dispatch requires its message ID and owner_attention of none or required."}, true)
 	}
 	// Codex records this structured receipt against the actual tool-call turn.
 	// The host verifies that turn and the dispatch before using the annotation.

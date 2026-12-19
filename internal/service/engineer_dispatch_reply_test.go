@@ -219,3 +219,20 @@ func TestDirectReportStaysExpandedWhenTheTurnNeedsAttention(t *testing.T) {
 		})
 	}
 }
+
+func TestClaudeWorkerConfirmedCompletionIsRoutine(t *testing.T) {
+	ctx := t.Context()
+	svc, st := newEngineerDispatchTestService(t)
+	bindReplyTestEndpoints(t, st)
+	request, _ := sendReplyTestMessage(t, st, "lcrop_claude_request", replyTestDirector, replyTestWorker, "Render the comparison.")
+	completion := replyTestCompletion(replyTestWorker, "Comparison rendered; nothing needs the owner.")
+	completion.ConfirmedRoutineMessageID = request.ID
+	dispatch, routed, err := routeSingleEngineerDispatch(t, svc, completion)
+	if err != nil || !routed || !dispatch.RoutineCompletion || dispatch.RoutineAfterDirectReport {
+		t.Fatalf("confirmed Claude Code report = %#v, routed=%t err=%v", dispatch, routed, err)
+	}
+	report, err := st.GetEngineerMessage(ctx, dispatch.ReplyMessageID)
+	if err != nil || report.CompletionSender != "game--todo-fly-1" || report.CompletionStatus != "" {
+		t.Fatalf("routine report = %#v, %v", report, err)
+	}
+}

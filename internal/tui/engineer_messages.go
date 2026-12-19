@@ -457,7 +457,8 @@ func (m Model) claimEngineerMessageCmd(messageID, targetSessionID string) tea.Cm
 		defer cancel()
 		message, claimed, err := svc.Store().ClaimEngineerMessage(ctx, messageID, targetSessionID)
 		reportable := false
-		if err == nil && claimed && message.Provider == control.ProviderCodex && message.AgentTaskID == "" &&
+		// Codex and Claude Code sessions can verify a routine-completion declaration.
+		if err == nil && claimed && (message.Provider == control.ProviderCodex || message.Provider == control.ProviderClaudeCode) && message.AgentTaskID == "" &&
 			control.IsExternalOperationID(message.OperationID) {
 			op, lookupErr := svc.Store().GetControlOperation(ctx, message.OperationID)
 			reportable = lookupErr == nil && op.Capability == control.CapabilityEngineerSendPrompt &&

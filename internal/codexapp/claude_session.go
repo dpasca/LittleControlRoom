@@ -78,6 +78,7 @@ const (
 
 type claudeCodeSession struct {
 	controlInput             ControlInputState
+	engineerCompletion       claudeEngineerCompletion
 	turnAdmission            func() (func(), error)
 	projectPath              string
 	preset                   codexcli.Preset
@@ -871,6 +872,11 @@ func (s *claudeCodeSession) submitInput(input Submission, mode claudeSubmissionM
 	}
 
 	submittedAt := time.Now()
+	// Only a dispatch prompt that opens an idle turn can be confirmed routine.
+	s.engineerCompletion = claudeEngineerCompletion{}
+	if mode == claudeSubmissionNormal && !s.busy && !s.externalTurnActive {
+		s.engineerCompletion.messageID = strings.TrimSpace(input.EngineerDispatchMessageID)
+	}
 	if s.busySince.IsZero() {
 		s.busySince = submittedAt
 	}
@@ -2336,6 +2342,9 @@ func (s *claudeCodeSession) handleClaudeAssistantLocked(raw json.RawMessage, env
 				kind = TranscriptError
 				s.lastError = text
 				displayText = claudeAPIErrorDisplayText(apiErrorCode, text)
+				s.engineerCompletion.invalid = true
+			} else {
+				s.engineerCompletion.observeText()
 			}
 			s.appendEntryLocked(TranscriptEntry{
 				ItemID:      msg.ID,
@@ -2378,6 +2387,7 @@ func (s *claudeCodeSession) handleClaudeAssistantLocked(raw json.RawMessage, env
 				ToolPath: toolPath,
 			})
 			s.observeClaudeToolUseLocked(block.ID, block.Name, block.Input)
+			s.engineerCompletion.observeToolUse(block.ID, block.Name, block.Input)
 			if block.ID != "" {
 				s.toolCalls[block.ID] = claudeToolCall{
 					Name:    block.Name,
@@ -2578,6 +2588,7 @@ func (s *claudeCodeSession) handleClaudeUserLocked(raw json.RawMessage) {
 		s.toolResults[toolUseID] = struct{}{}
 		call := s.toolCalls[toolUseID]
 		s.observeClaudeToolResultLocked(toolUseID, call, block.IsError, block.Content)
+		s.engineerCompletion.observeToolResult(toolUseID, block.IsError || claudeStructuredToolResultIsError(block.Content))
 		if !strings.EqualFold(call.Name, "Bash") {
 			continue
 		}

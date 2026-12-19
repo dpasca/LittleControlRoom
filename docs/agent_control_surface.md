@@ -438,6 +438,15 @@ input or owner block) reported to a Codex caller is then shown folded as
 `Turn ended · Report already sent`; the caller's model still receives the full
 report, and **alt+l** expands it in the pane.
 
+Codex and Claude Code workers that receive a request from a Codex caller are also
+offered `lcr_runtime/confirm_engineer_completion`. Calling it with the request's
+message ID and `owner_attention: none` as the turn's last tool call, followed only
+by the final message, lets the caller's pane fold that report as `Turn ended · No
+owner attention needed`. Codex verifies the receipt in its turn history; Claude
+Code verifies the call's arguments and success on its live stream. Any later tool
+call, input, error, pending interaction or `owner_attention: required` keeps the
+report expanded.
+
 Reports are request-scoped. The launch turn is armed. Each later
 `engineer.send_prompt` delivered to that exact worker re-arms the caller's exchange
 or creates one. When an armed worker turn settles, LCR stores a report with the

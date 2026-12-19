@@ -39,13 +39,18 @@ func queueInstructionTestMessage(t *testing.T, svc *service.Service, opID string
 	return message
 }
 
+// Claude Code workers can declare a routine completion; replies never ask for one.
 func TestCompletionInstructionOnlyAccompaniesRequests(t *testing.T) {
 	ctx := t.Context()
 	svc := newControlTestService(t)
 	director := instructionTestEndpoint{"/projects/pa", control.ProviderCodex, "director-key", "director-thread"}
-	worker := instructionTestEndpoint{"/projects/game--fx", control.ProviderCodex, "worker-key", "worker-thread"}
+	worker := instructionTestEndpoint{"/projects/game--fx", control.ProviderClaudeCode, "worker-key", "worker-thread"}
 	for _, endpoint := range []instructionTestEndpoint{director, worker} {
-		if err := svc.Store().BindEngineerSession(ctx, endpoint.path, model.SessionSource(endpoint.provider), endpoint.key, endpoint.session); err != nil {
+		source := model.SessionSourceCodex
+		if endpoint.provider == control.ProviderClaudeCode {
+			source = model.SessionSourceClaudeCode
+		}
+		if err := svc.Store().BindEngineerSession(ctx, endpoint.path, source, endpoint.key, endpoint.session); err != nil {
 			t.Fatal(err)
 		}
 	}

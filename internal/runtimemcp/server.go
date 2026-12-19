@@ -357,8 +357,11 @@ func (s *Server) handle(ctx context.Context, req rpcRequest) (rpcResponse, bool)
 
 func (s *Server) handleToolCall(ctx context.Context, raw json.RawMessage) (toolCallResult, error) {
 	result, err := s.handleToolCallBase(ctx, raw)
-	_, completionConfirmation := result.StructuredContent.(model.EngineerCompletionConfirmation)
-	if err != nil || s.stateStore == nil || completionConfirmation {
+	// The completion declaration must stay a bare receipt: the host checks it
+	// is the turn's last tool call, so it carries no pending-result notices.
+	var called toolCallParams
+	_ = json.Unmarshal(raw, &called)
+	if err != nil || s.stateStore == nil || strings.TrimSpace(called.Name) == model.EngineerCompletionTool {
 		return result, err
 	}
 	notices, noticeErr := s.stateStore.TakePendingAgentTaskNotices(ctx, s.projectPath, model.SessionSource(s.provider), s.sessionKey)
