@@ -432,16 +432,16 @@ func agentTaskResultCallbackPrompt(task model.AgentTask) string {
 		return fmt.Sprintf("Delegated task %s (%s) returned revision %d with outcome %s. Inspect work.agent_task_get (task_id and result_revision), review the actual diff and independently check its evidence. Worker claims are not host verification. Record agent_task.review_result for this exact revision: accept or changes_requested, with a short summary and your checks. Acceptance keeps the task visible. After changes_requested, an explicitly authorized agent_task.continue reopens the worker on the exact edits you reviewed; leave them in place rather than reverting or cleaning the checkout, or the correction is refused until the host captures a new baseline. This notice does not authorize commits, pushes or deletion.", task.ID, task.Title, task.Workflow.RunID, task.Workflow.Result.Outcome)
 	}
 	lines := []string{
-		"A delegated Little Control Room task you created is ready for review.",
+		taskResultReady,
 		"Task ID: " + strings.TrimSpace(task.ID),
 		"Title: " + strings.TrimSpace(task.Title),
 	}
 	if summary := strings.TrimSpace(task.Summary); summary != "" {
-		lines = append(lines, "", "Worker result:", summary)
+		lines = append(lines, "", taskResultLabel, summary)
 	}
 	lines = append(lines,
 		"",
-		"Inspect the durable task with work.agent_task_get before relying on this summary. Verify and integrate the result in the originating project/worktree. If the result is accepted, propose agent_task.close with status completed and close_session=true; this records consumption and keeps the completed task visible until the user explicitly moves it to Trash. Use status archived only when the user explicitly wants Trash, which deletes the task record and workspace after seven days. If more work is needed, use agent_task.continue instead.",
+		taskResultTrailer+"Verify and integrate the result in the originating project/worktree. If the result is accepted, propose agent_task.close with status completed and close_session=true; this records consumption and keeps the completed task visible until the user explicitly moves it to Trash. Use status archived only when the user explicitly wants Trash, which deletes the task record and workspace after seven days."+taskResultTrailerEnd,
 	)
 	return strings.Join(lines, "\n")
 }

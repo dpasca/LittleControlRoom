@@ -3333,7 +3333,7 @@ func (m Model) promptWithRuntimeContext(prompt string, contextLines []string) st
 	if prompt != "" {
 		lines = append(lines, prompt, "")
 	}
-	lines = append(lines, "Little Control Room testing context:")
+	lines = append(lines, service.RuntimeContextHeading)
 	lines = append(lines, contextLines...)
 	return strings.Join(lines, "\n")
 }

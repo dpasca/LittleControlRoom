@@ -340,6 +340,11 @@ func renderCodexTranscriptEntryWithOptions(entry codexapp.TranscriptEntry, width
 		divider := lipgloss.NewStyle().
 			Foreground(lipgloss.Color("238")).
 			Render(strings.Repeat("─", max(0, width)))
+		if !blockMode.full() {
+			if view, ok := service.CompactEngineerMessage(text, options.projectPath); ok {
+				return divider + "\n" + renderCompactEngineerMessage(view, width, options.projectPath)
+			}
+		}
 		text, reported := markEngineerReportHint(text)
 		block := renderCodexUserMessageBlockForProject(text, width, options.projectPath)
 		if reported {
@@ -370,6 +375,24 @@ func renderCodexTranscriptEntryWithOptions(entry codexapp.TranscriptEntry, width
 	default:
 		return renderCodexMessageBlockForProject("", text, lipgloss.Color("244"), lipgloss.Color("252"), width, options.projectPath)
 	}
+}
+
+// renderCompactEngineerMessage shows a mailbox prompt as one header line and
+// the sender's or worker's own words; alt+l restores the verbatim prompt.
+func renderCompactEngineerMessage(view service.EngineerMessageView, width int, projectPath string) string {
+	hint := " · alt+l expands"
+	if view.Report {
+		hint = " · " + relatedChatsKey + " opens" + hint
+		if width-ansi.StringWidth(hint) < 24 {
+			hint = " · " + relatedChatsKey + " · alt+l"
+		}
+	}
+	header := truncateText(sanitizeCodexRenderedText(view.Header), max(1, width-ansi.StringWidth(hint)))
+	line := lipgloss.NewStyle().Foreground(lipgloss.Color("81")).Render(truncateText(header+hint, max(1, width)))
+	if strings.TrimSpace(view.Body) == "" {
+		return line
+	}
+	return line + "\n" + renderCodexUserMessageBlockForProject(view.Body, width, projectPath)
 }
 
 // Codex error entries keep the provider's raw diagnostics in Text and a short

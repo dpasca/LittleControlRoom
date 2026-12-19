@@ -194,20 +194,20 @@ func (s *Service) QueuePendingEngineerDispatchReplies(ctx context.Context, limit
 
 func engineerDispatchReplyPrompt(dispatch model.EngineerDispatch, sessionID, branch string, completion EngineerTurnCompletion) string {
 	provider := agentTaskResultCallbackProvider(dispatch.WorkerProvider)
-	lines := []string{"An engineer you dispatched through Little Control Room finished the turn you requested."}
+	lines := []string{engineerReportFinished}
 	switch {
 	case completion.OwnerBlock != nil:
 		lines[0] = completion.OwnerBlock.Notice()
 		lines = append(lines, "The requested work is incomplete. Relay this block to your caller.")
 		completion.Summary = ""
 	case completion.WaitingForInput:
-		lines[0] = "An engineer you dispatched through Little Control Room is waiting for input on the turn you requested."
+		lines[0] = engineerReportWaiting
 		lines = append(lines, "Turn state: waiting for input. The worker needs an answer or approval to proceed.")
 	case strings.TrimSpace(completion.Problem) != "":
-		lines[0] = "An engineer you dispatched through Little Control Room reported a turn failure."
+		lines[0] = engineerReportFailed
 		lines = append(lines, "Turn state: failed. Inspect the reported error before continuing.")
 	case completion.Interrupted:
-		lines[0] = "An engineer you dispatched through Little Control Room stopped before normal turn completion."
+		lines[0] = engineerReportInterrupted
 		lines = append(lines, "Turn state: interrupted. The requested work was stopped before normal turn completion.")
 	default:
 		lines = append(lines, "Turn state: ended. The worker returned control; this does not establish task completion or an explicit pause. Read its final message for any remaining work or questions.")
@@ -236,7 +236,7 @@ func engineerDispatchReplyPrompt(dispatch model.EngineerDispatch, sessionID, bra
 	}
 	lines = append(lines, worker, "")
 	if summary := strings.TrimSpace(completion.Summary); summary != "" {
-		lines = append(lines, "Worker's final message:", summary)
+		lines = append(lines, engineerReportFinalLabel, summary)
 	} else {
 		ending := "The worker ended its turn without a final message LCR could summarize."
 		if problem := strings.TrimSpace(completion.Problem); problem != "" {
@@ -250,7 +250,7 @@ func engineerDispatchReplyPrompt(dispatch model.EngineerDispatch, sessionID, bra
 	}
 	lines = append(lines,
 		"",
-		"Inspect the worktree's commits and diff before relying on this summary. "+followUp+"; LCR reports that turn back to you as well. This notice does not authorize merges, pushes or worktree removal.",
+		engineerReportTrailer+followUp+"; LCR reports that turn back to you as well."+engineerReportTrailerEnd,
 	)
 	return strings.Join(lines, "\n")
 }

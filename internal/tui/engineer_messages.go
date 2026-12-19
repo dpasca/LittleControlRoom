@@ -148,7 +148,7 @@ func (m Model) createEngineerMessageCmd(inv control.Invocation, input control.En
 				message.CreatedAt = op.CreatedAt
 			}
 			if op.ConfirmationBy == control.ConfirmationProjectCollaboration {
-				message.Prompt = "LCR project collaboration is approved between " + op.ProjectPath + " and " + message.ProjectPath + ". Coordinate through engineer.send_prompt using exact session targets. Continue already-authorized work without new approval checkpoints; respect task limits and explicit stops. Do not send acknowledgment-only replies.\n\n" + message.Prompt
+				message.Prompt = service.CollaborationPreamble(op.ProjectPath, message.ProjectPath) + "\n\n" + message.Prompt
 			}
 		}
 		created, err := svc.Store().CreateEngineerMessage(ctx, message)
@@ -523,9 +523,7 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 	}
 	if msg.reportableDispatch {
 		options.dispatchMessageID = message.ID
-		options.prompt += "\n\nJust before giving your final report, you may call lcr_runtime's " +
-			model.EngineerCompletionTool + " with message_id " + message.ID +
-			" and owner_attention set to none only if your final report needs no owner attention. Use required for owner questions, approvals, blockers, errors or urgent risks. Give your full final report as usual."
+		options.prompt += "\n\n" + service.EngineerCompletionInstruction(message.ID)
 	}
 	if provider == codexapp.ProviderCodex && m.svc != nil && m.svc.Store() != nil {
 		st := m.svc.Store()
@@ -614,7 +612,7 @@ func engineerMessageDeliveryPrompt(message control.EngineerMessage) string {
 	if messageID == "" {
 		return prompt
 	}
-	return fmt.Sprintf(service.EngineerMessagePreamble+"%s (a host-restart retry may repeat this same message id).\n\n%s", messageID, prompt)
+	return service.EngineerMessageDeliveryPrompt(messageID, prompt)
 }
 
 func (m Model) engineerMessageDeliveryCmd(message control.EngineerMessage, cmd tea.Cmd) tea.Cmd {

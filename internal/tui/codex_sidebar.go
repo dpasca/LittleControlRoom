@@ -898,6 +898,9 @@ func embeddedSidebarRecentTurns(snapshot codexapp.Snapshot, limit int) []embedde
 		entry := entries[indices[(count-1-offset)%len(indices)]]
 		turnID := strings.TrimSpace(entry.TurnID)
 		label := strings.TrimSpace(firstNonEmptyString(entry.DisplayText, entry.Text))
+		if view, ok := service.CompactEngineerMessage(label, snapshot.ProjectPath); ok {
+			label = view.Header
+		}
 		label = strings.Join(strings.Fields(label), " ")
 		if label == "" {
 			label = "Turn " + shortID(turnID)

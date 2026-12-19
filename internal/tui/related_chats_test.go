@@ -256,7 +256,8 @@ func TestRelatedChatHintSitsOnReportLineAndSelectsItsChat(t *testing.T) {
 			codexapp.TranscriptEntry{Kind: codexapp.TranscriptUser, Text: engineerReportText(worker.path, worker.label, worker.session)},
 			codexapp.TranscriptEntry{Kind: codexapp.TranscriptAgent, Text: "Ask the store director's chat."})
 		view := ansi.Strip(shown.codexTranscriptCache.rendered)
-		if !strings.Contains(view, "Worker: "+worker.label+" session "+worker.session+" alt+j") || strings.Contains(view, "⁣") {
+		header := "Report · " + filepath.Base(worker.path) + " · " + worker.label + " · turn ended · alt+j opens"
+		if !strings.Contains(view, header) || strings.Contains(view, "⁣") || strings.Contains(view, "Worker: ") {
 			t.Fatalf("report line has no hint:\n%s", view)
 		}
 		if strings.Contains(view, "store director's chat. alt+j") || strings.Count(view, "alt+j") != 2 {
