@@ -675,6 +675,12 @@ func agentTaskOriginSummary(task model.AgentTask) string {
 // task never looks more autonomous than it is.
 func agentTaskSupervisionSummary(task model.AgentTask) string {
 	workflow := task.Workflow
+	if g := workflow.SerialFollowUps; g != nil {
+		if n := workflow.SerialFollowUpsRemaining(time.Now()); n > 0 {
+			return fmt.Sprintf("%d serial follow-ups available until %s", n, g.ExpiresAt.Local().Format("Jan 2 15:04"))
+		}
+		return "Serial follow-ups unavailable"
+	}
 	if workflow.ReviewedCorrection != nil {
 		if workflow.SupervisionRevoked || workflow.CallerStopped {
 			return "Reviewed corrections revoked"

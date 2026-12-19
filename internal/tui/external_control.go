@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ type externalControlProposalLoadedMsg struct {
 	workerCleanupEligible     bool
 	reviewedCorrectionPreview string
 	acceptedFollowUps         []store.AcceptedFollowUpItem
+	serialFollowUpPreview     string
 	workerDelegationEligible  bool
 	preflight                 externalControlPreflight
 	err                       error
@@ -53,6 +55,7 @@ type externalControlConfirmationState struct {
 	workerCleanupEligible     bool
 	reviewedCorrectionPreview string
 	acceptedFollowUps         []store.AcceptedFollowUpItem
+	serialFollowUpPreview     string
 	workerDelegationEligible  bool
 	reviewing                 bool
 	submitting                bool
@@ -129,6 +132,9 @@ func (m Model) loadExternalControlProposalCmd(operationID string) tea.Cmd {
 			operation, automatic, err = svc.Store().ConfirmDelegationSupervision(parent, operationID)
 			operation.Invocation = inspected
 		}
+		if err == nil && !automatic && preflight.refusal == nil && operation.Capability == control.CapabilityAgentTaskContinue && operation.Status == control.OperationWaitingForConfirmation {
+			operation, automatic, err = svc.Store().ConfirmSerialFollowUp(parent, operationID)
+		}
 		workerCleanupEligible := false
 		workerDelegationEligible := false
 		if err == nil && !automatic && operation.Status == control.OperationWaitingForConfirmation {
@@ -142,10 +148,14 @@ func (m Model) loadExternalControlProposalCmd(operationID string) tea.Cmd {
 			correctionPreview, err = svc.Store().ReviewedCorrectionPreview(parent, operation)
 		}
 		var accepted []store.AcceptedFollowUpItem
+		var serialPreview string
 		if err == nil && !automatic && operation.Capability == control.CapabilityAgentTaskContinue && operation.Status == control.OperationWaitingForConfirmation {
 			accepted, err = svc.Store().AcceptedFollowUpPreview(parent, operation)
+			if err == nil {
+				serialPreview, err = svc.Store().SerialFollowUpPreview(parent, operation)
+			}
 		}
-		return externalControlProposalLoadedMsg{operation: operation, automatic: automatic, workerDelegationEligible: workerDelegationEligible, workerCleanupEligible: workerCleanupEligible, reviewedCorrectionPreview: correctionPreview, acceptedFollowUps: accepted, preflight: preflight, err: err}
+		return externalControlProposalLoadedMsg{operation: operation, automatic: automatic, workerDelegationEligible: workerDelegationEligible, workerCleanupEligible: workerCleanupEligible, reviewedCorrectionPreview: correctionPreview, acceptedFollowUps: accepted, serialFollowUpPreview: serialPreview, preflight: preflight, err: err}
 	}
 }
 
@@ -206,10 +216,60 @@ func (m Model) applyExternalControlProposalLoaded(msg externalControlProposalLoa
 		workerCleanupEligible:     msg.workerCleanupEligible,
 		reviewedCorrectionPreview: msg.reviewedCorrectionPreview,
 		acceptedFollowUps:         msg.acceptedFollowUps,
+		serialFollowUpPreview:     msg.serialFollowUpPreview,
 		workerDelegationEligible:  msg.workerDelegationEligible,
 	}
 	m.status = "Agent request waiting; current input remains active until Ctrl+G opens review"
 	return m, nil
+}
+
+type acceptedFollowUpPreviewRefreshedMsg struct {
+	id    string
+	items []store.AcceptedFollowUpItem
+	err   error
+}
+
+func (m Model) refreshAcceptedFollowUpPreviewCmd(id string) tea.Cmd {
+	svc, parent := m.svc, m.ctx
+	if svc == nil || svc.Store() == nil {
+		return nil
+	}
+	if parent == nil {
+		parent = context.Background()
+	}
+	return func() tea.Msg {
+		timer := time.NewTimer(time.Second)
+		defer timer.Stop()
+		select {
+		case <-parent.Done():
+			return nil
+		case <-timer.C:
+		}
+		ctx, cancel := context.WithTimeout(parent, tuiQuickActionTimeout)
+		defer cancel()
+		op, err := svc.Store().GetControlOperation(ctx, id)
+		if err != nil {
+			return acceptedFollowUpPreviewRefreshedMsg{id: id, err: err}
+		}
+		items, err := svc.Store().AcceptedFollowUpPreview(ctx, op)
+		return acceptedFollowUpPreviewRefreshedMsg{id: id, items: items, err: err}
+	}
+}
+
+func (m Model) applyAcceptedFollowUpPreviewRefreshed(msg acceptedFollowUpPreviewRefreshedMsg) (tea.Model, tea.Cmd) {
+	state := m.externalControlConfirmation
+	if state == nil || !state.reviewing || state.operation.ID != msg.id {
+		return m, nil
+	}
+	if !state.submitting && msg.err == nil && !slices.Equal(state.acceptedFollowUps, msg.items) {
+		next := *state
+		next.acceptedFollowUps = msg.items
+		// If coverage changed, require a fresh selection and full review.
+		next.selected, next.scrollOffset = 0, 0
+		next.errorText = ""
+		m.externalControlConfirmation = &next
+	}
+	return m, m.refreshAcceptedFollowUpPreviewCmd(msg.id)
 }
 
 func (m Model) externalControlReviewActive() bool {
@@ -225,9 +285,13 @@ func (m Model) openExternalControlConfirmationReview() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	confirmation := *m.externalControlConfirmation
+	alreadyReviewing := confirmation.reviewing
 	confirmation.reviewing = true
 	m.externalControlConfirmation = &confirmation
 	m.status = "Review the embedded agent's control proposal"
+	if !alreadyReviewing && confirmation.operation.Capability == control.CapabilityAgentTaskContinue {
+		return m, m.refreshAcceptedFollowUpPreviewCmd(confirmation.operation.ID)
+	}
 	return m, nil
 }
 
@@ -283,7 +347,7 @@ func (m Model) updateExternalControlConfirmationMode(msg tea.KeyMsg) (tea.Model,
 		return m, nil
 	case "up", "down":
 		state := *m.externalControlConfirmation
-		last := len(bossui.PermissionChoices(state.operation, state.standingUnavailable, state.workerDelegationEligible, state.workerCleanupEligible, state.reviewedCorrectionPreview != "", len(state.acceptedFollowUps) > 0)) - 1
+		last := len(bossui.PermissionChoices(state.operation, state.standingUnavailable, state.workerDelegationEligible, state.workerCleanupEligible, state.reviewedCorrectionPreview != "", len(state.acceptedFollowUps) > 0, state.serialFollowUpPreview != "")) - 1
 		state.scrollOffset = 0
 		state.errorText = ""
 		if msg.String() == "up" {
@@ -294,7 +358,7 @@ func (m Model) updateExternalControlConfirmationMode(msg tea.KeyMsg) (tea.Model,
 		m.externalControlConfirmation = &state
 		return m, nil
 	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
-		choices := bossui.PermissionChoices(m.externalControlConfirmation.operation, m.externalControlConfirmation.standingUnavailable, m.externalControlConfirmation.workerDelegationEligible, m.externalControlConfirmation.workerCleanupEligible, m.externalControlConfirmation.reviewedCorrectionPreview != "", len(m.externalControlConfirmation.acceptedFollowUps) > 0)
+		choices := bossui.PermissionChoices(m.externalControlConfirmation.operation, m.externalControlConfirmation.standingUnavailable, m.externalControlConfirmation.workerDelegationEligible, m.externalControlConfirmation.workerCleanupEligible, m.externalControlConfirmation.reviewedCorrectionPreview != "", len(m.externalControlConfirmation.acceptedFollowUps) > 0, m.externalControlConfirmation.serialFollowUpPreview != "")
 		index := int(msg.String()[0] - '1')
 		if len(choices) < 2 || index >= len(choices) {
 			return m, nil
@@ -304,14 +368,14 @@ func (m Model) updateExternalControlConfirmationMode(msg tea.KeyMsg) (tea.Model,
 		state.scrollOffset = 0
 		state.errorText = ""
 		m.externalControlConfirmation = &state
-		if choices[index] == bossui.PermissionAllowAcceptedFollowUps {
+		if choices[index] == bossui.PermissionAllowAcceptedFollowUps || choices[index] == bossui.PermissionAllowSerialFollowUps {
 			return m, nil // Show the exact batch before Enter can authorize it.
 		}
 		return m.confirmExternalControlChoice(choices[index])
 	case "enter":
-		choices := bossui.PermissionChoices(m.externalControlConfirmation.operation, m.externalControlConfirmation.standingUnavailable, m.externalControlConfirmation.workerDelegationEligible, m.externalControlConfirmation.workerCleanupEligible, m.externalControlConfirmation.reviewedCorrectionPreview != "", len(m.externalControlConfirmation.acceptedFollowUps) > 0)
+		choices := bossui.PermissionChoices(m.externalControlConfirmation.operation, m.externalControlConfirmation.standingUnavailable, m.externalControlConfirmation.workerDelegationEligible, m.externalControlConfirmation.workerCleanupEligible, m.externalControlConfirmation.reviewedCorrectionPreview != "", len(m.externalControlConfirmation.acceptedFollowUps) > 0, m.externalControlConfirmation.serialFollowUpPreview != "")
 		choice := choices[max(0, min(m.externalControlConfirmation.selected, len(choices)-1))]
-		if choice == bossui.PermissionAllowAcceptedFollowUps {
+		if choice == bossui.PermissionAllowAcceptedFollowUps || choice == bossui.PermissionAllowSerialFollowUps {
 			layout := m.bodyLayout()
 			width, height := layout.width, layout.height
 			if m.codexVisible() && m.diffView == nil {
@@ -344,7 +408,7 @@ func (m Model) updateExternalControlConfirmationMode(msg tea.KeyMsg) (tea.Model,
 func (m Model) confirmExternalControlChoice(choice bossui.PermissionChoice) (tea.Model, tea.Cmd) {
 	state := *m.externalControlConfirmation
 	switch choice {
-	case bossui.PermissionAllowSession, bossui.PermissionAllowAlways, bossui.PermissionAllowSessionWorkers, bossui.PermissionAllowSessionWorkerCleanup, bossui.PermissionAllowExactMessage, bossui.PermissionAllowReviewedCorrections, bossui.PermissionAllowAcceptedFollowUps:
+	case bossui.PermissionAllowSession, bossui.PermissionAllowAlways, bossui.PermissionAllowSessionWorkers, bossui.PermissionAllowSessionWorkerCleanup, bossui.PermissionAllowExactMessage, bossui.PermissionAllowReviewedCorrections, bossui.PermissionAllowAcceptedFollowUps, bossui.PermissionAllowSerialFollowUps:
 		state.submitting = true
 		state.errorText = ""
 		m.externalControlConfirmation = &state
@@ -386,6 +450,7 @@ func (m Model) externalControlConfirmationPanel(bodyW, bodyH int) (string, int, 
 		WorkerDelegationEligible:  confirmation.workerDelegationEligible,
 		ReviewedCorrectionPreview: confirmation.reviewedCorrectionPreview,
 		AcceptedFollowUpPreview:   acceptedFollowUpApprovalText(confirmation.operation, confirmation.acceptedFollowUps),
+		SerialFollowUpPreview:     confirmation.serialFollowUpPreview,
 	}, bodyW, bodyH)
 }
 

@@ -63,6 +63,9 @@ func (m Model) applyProjectCollaborationApproved(msg projectCollaborationApprove
 	if msg.scoped {
 		m.status = "LCR permission saved; matching operations within its limits are automatic"
 	}
+	if msg.operation.ConfirmationBy == control.ConfirmationSerialFollowUp {
+		m.status = "Approved this continuation and up to five future local follow-ups for this worker"
+	}
 	if msg.operation.ConfirmationBy == control.ConfirmationAcceptedFollowUp {
 		m.status = "Approved listed follow-ups; queued work remains limited to the reviewed batch"
 	}
@@ -260,10 +263,11 @@ func (m Model) renderProjectCollaborations(body string, width, height int) strin
 
 func (m Model) approveControlPermissionCmd(id string, choice bossui.PermissionChoice) tea.Cmd {
 	svc, ctx := m.svc, m.ctx
-	var correctionPreview string
+	var correctionPreview, serialPreview string
 	var followUps []store.AcceptedFollowUpItem
 	if m.externalControlConfirmation != nil {
 		followUps = m.externalControlConfirmation.acceptedFollowUps
+		serialPreview = m.externalControlConfirmation.serialFollowUpPreview
 	}
 	if choice == bossui.PermissionAllowReviewedCorrections && m.externalControlConfirmation != nil {
 		correctionPreview = m.externalControlConfirmation.reviewedCorrectionPreview
@@ -278,6 +282,8 @@ func (m Model) approveControlPermissionCmd(id string, choice bossui.PermissionCh
 		var op control.Operation
 		var err error
 		switch choice {
+		case bossui.PermissionAllowSerialFollowUps:
+			op, err = svc.Store().ApproveSerialFollowUps(ctx, id, serialPreview)
 		case bossui.PermissionAllowAcceptedFollowUps:
 			err = svc.Store().ApproveAcceptedFollowUpPlan(ctx, id, followUps)
 			if err == nil {

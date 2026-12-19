@@ -132,11 +132,13 @@ func (s *Store) RevokeAgentTaskSupervision(ctx context.Context, taskID string) (
 	if err != nil {
 		return task, err
 	}
-	if task.Workflow.SupervisionRevoked {
+	if task.Workflow.SupervisionRevoked && task.Workflow.SerialFollowUpsBlocked {
 		return task, nil
 	}
 	next := task.Workflow
 	next.SupervisionRevoked = true
+	next.CorrectionEndedOnAcceptance = false
+	next.SerialFollowUpsBlocked = true
 	raw, err := s.db.ExecContext(ctx, `UPDATE agent_tasks SET workflow_json = ?, updated_at = ? WHERE id = ? AND workflow_json = ?`,
 		encodeTaskWorkflow(next), time.Now().Unix(), task.ID, encodeTaskWorkflow(task.Workflow))
 	if err != nil {

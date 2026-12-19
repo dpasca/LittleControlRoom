@@ -37,7 +37,7 @@ func (s *Store) acceptedFollowUpItem(ctx context.Context, op control.Operation) 
 		return AcceptedFollowUpItem{}, err
 	}
 	w := task.Workflow
-	if !w.Enabled || !w.Handoff || w.CallerStopped || w.Phase != "completed" ||
+	if !w.Enabled || !w.Handoff || w.CallerStopped || w.SerialFollowUpsBlocked || w.Phase != "completed" ||
 		w.Review == nil || w.Review.Decision != "accept" || w.Review.Revision != w.RunID ||
 		w.Result == nil || w.Result.Outcome != "ready_for_review" || task.Status != model.AgentTaskStatusCompleted ||
 		task.Repository.State != "released" || task.Repository.Error != "" || !task.Repository.Isolated || !task.Repository.Write ||
@@ -288,7 +288,7 @@ func (s *Store) RevokeAcceptedFollowUpPlan(ctx context.Context, origin string, i
 // FailInterruptedAcceptedFollowUps reports uncertainty rather than replaying a
 // continuation whose provider submission may already have started.
 func (s *Store) FailInterruptedAcceptedFollowUps(ctx context.Context) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM control_operations WHERE status='running' AND confirmation_by=?`, control.ConfirmationAcceptedFollowUp)
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM control_operations WHERE status='running' AND confirmation_by IN (?,?)`, control.ConfirmationAcceptedFollowUp, control.ConfirmationSerialFollowUp)
 	if err != nil {
 		return err
 	}

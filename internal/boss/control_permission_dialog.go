@@ -30,6 +30,7 @@ type PermissionConfirmationOptions struct {
 	WorkerCleanupEligible     bool
 	ReviewedCorrectionPreview string
 	AcceptedFollowUpPreview   string
+	SerialFollowUpPreview     string
 }
 
 // PermissionChoice is one approval scope offered by the permission dialog.
@@ -45,6 +46,7 @@ const (
 	PermissionAllowExactMessage
 	PermissionAllowReviewedCorrections
 	PermissionAllowAcceptedFollowUps
+	PermissionAllowSerialFollowUps
 )
 
 // PermissionChoices lists approval scopes, starting with a single use. When a
@@ -81,6 +83,9 @@ func PermissionChoices(op control.Operation, standingUnavailable string, workerD
 	if len(reviewedCorrection) > 1 && reviewedCorrection[1] && standingUnavailable == "" {
 		choices = append(choices, PermissionAllowAcceptedFollowUps)
 	}
+	if len(reviewedCorrection) > 2 && reviewedCorrection[2] && standingUnavailable == "" {
+		choices = append(choices, PermissionAllowSerialFollowUps)
+	}
 	return choices
 }
 
@@ -107,6 +112,8 @@ func permissionChoiceLabel(op control.Operation, choice PermissionChoice) string
 			target = filepath.Base(input.ProjectPath)
 		}
 		return "Always, messages both ways: " + filepath.Base(op.ProjectPath) + " ↔ " + target
+	case PermissionAllowSerialFollowUps:
+		return "This worker + next 5 local follow-ups • 24 hours"
 	case PermissionAllowAcceptedFollowUps:
 		return "Approve these listed follow-ups • 30 minutes"
 	case PermissionAllowReviewedCorrections:
@@ -143,6 +150,8 @@ func permissionChoiceHint(op control.Operation, choice PermissionChoice, limit i
 		return "Matching requests from this and future " + permissionProviderLabel(op) + " sessions in this project run without asking." + same
 	case PermissionAllowPair:
 		return "Messages between these two projects, in either direction and from any session, are delivered without asking. Revoke with /collab."
+	case PermissionAllowSerialFollowUps:
+		return "Future prompts can differ. Same caller, worker, checkout, model and task scope only. Revoke in task actions."
 	case PermissionAllowAcceptedFollowUps:
 		return "Only the listed requests can run. Scroll to review every prompt. Revoke queued requests in /collab."
 	case PermissionAllowReviewedCorrections:
@@ -169,7 +178,7 @@ func RenderPermissionConfirmationDialog(op control.Operation, options Permission
 		return "", 0, err
 	}
 	p, eligible := control.PermissionForOperation(op)
-	choices := PermissionChoices(op, options.StandingUnavailable, options.WorkerDelegationEligible, options.WorkerCleanupEligible, options.ReviewedCorrectionPreview != "", options.AcceptedFollowUpPreview != "")
+	choices := PermissionChoices(op, options.StandingUnavailable, options.WorkerDelegationEligible, options.WorkerCleanupEligible, options.ReviewedCorrectionPreview != "", options.AcceptedFollowUpPreview != "", options.SerialFollowUpPreview != "")
 	selected := maxInt(0, minInt(options.Selected, len(choices)-1))
 	panelW := minInt(bodyW-4, 96)
 	width := bossPanelInnerWidth(panelW)
@@ -203,6 +212,9 @@ func RenderPermissionConfirmationDialog(op control.Operation, options Permission
 			}
 			lines = append(lines, string(runes))
 		}
+	}
+	if choices[selected] == PermissionAllowSerialFollowUps {
+		lines = append(lines, wrappedBlockLines(options.SerialFollowUpPreview, width)...)
 	}
 	if choices[selected] == PermissionAllowReviewedCorrections {
 		lines = append(lines, wrappedBlockLines(options.ReviewedCorrectionPreview, width)...)

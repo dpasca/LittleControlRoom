@@ -231,3 +231,32 @@ For rollback from this candidate, revoke any accepted follow-up plans in
 `/collab` and wait for listed requests to reach terminal receipts before
 quitting. Retain the preceding candidate and use the same TUI arguments
 from the candidate activation section.
+
+### Serial scope for one worker
+
+On a qualifying accepted result, use `ctrl+g` and choose **This worker + next
+5 local follow-ups • 24 hours**. Review the exact caller, task, worker session,
+checkout, and saved model. This is an explicit approval of the displayed
+continuation plus up to five future local prompts, which can differ. Each new
+turn still needs an independently accepted result and the exact approved Git
+handoff at admission. Creation, cleanup, closing workers, other models and
+external actions receive no authority from this option. Revoke through the
+worker's task actions to refuse queued admissions. Use normal task stop for
+work already running. Revoke and wait for terminal receipts before rollback.
+
+The store now records when acceptance alone retired a previous correction
+allowance. An explicit revoke or stop blocks the serial scope. An older
+revoked flag with unknown provenance remains ineligible, including after
+further ordinary work. This release does not reinterpret any historical
+flags or change live authority.
+
+A five-use, 24-hour simulation across the 39 matching historical accepted
+follow-ups found 29 hypothetical avoided confirmations in eight exact
+caller/worker groups. All 39 rows relate to tasks with a legacy revoked flag
+in the current database, so none of that historical cohort is provably
+eligible today. Future tasks and workflows with a recorded safe provenance
+can use the option without changing the default approval behavior.
+
+The batch chooser refreshes while its review is open. A late eligible request
+can add the batch option. Any scope change resets selection and scrolling
+before the operator can approve it.

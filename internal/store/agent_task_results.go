@@ -70,8 +70,13 @@ func (s *Store) BeginStructuredTaskRun(ctx context.Context, task model.AgentTask
 	}
 	// A new run resets result metadata without refilling the correction grant.
 	next := model.AgentTaskWorkflow{Enabled: true, RunID: task.Workflow.RunID + 1, WorkerKey: key, Phase: "working",
-		MaxCorrections: task.Workflow.MaxCorrections, CorrectionsUsed: task.Workflow.CorrectionsUsed, SupervisionRevoked: task.Workflow.SupervisionRevoked, ReviewedCorrection: task.Workflow.ReviewedCorrection}
+		MaxCorrections: task.Workflow.MaxCorrections, CorrectionsUsed: task.Workflow.CorrectionsUsed, SupervisionRevoked: task.Workflow.SupervisionRevoked, ReviewedCorrection: task.Workflow.ReviewedCorrection,
+		CorrectionEndedOnAcceptance: task.Workflow.CorrectionEndedOnAcceptance, SerialFollowUpsBlocked: task.Workflow.SerialFollowUpsBlocked,
+		SerialFollowUps: task.Workflow.SerialFollowUps}
 	if task.Workflow.Review != nil && task.Workflow.Review.Decision == "accept" {
+		if !next.SupervisionRevoked && !next.SerialFollowUpsBlocked {
+			next.CorrectionEndedOnAcceptance = true
+		}
 		next.SupervisionRevoked = true // New work does not inherit the accepted run's correction grant.
 	}
 	return s.workflowTransaction(ctx, task, next, model.AgentTaskStatusActive, func(tx *sql.Tx) error {
@@ -332,18 +337,13 @@ func (s *Store) StopStructuredTask(ctx context.Context, task model.AgentTask, ca
 	if !task.Workflow.Enabled {
 		return nil
 	}
-	if task.Workflow.Review != nil {
-		// The run is already settled, so there is no result lifecycle left to
-		// stop. An explicit stop must still end automatic corrections.
-		if task.Workflow.CorrectionsRemaining() < 1 {
-			return nil
-		}
-		next := task.Workflow
-		next.SupervisionRevoked = true
-		return s.workflowTransaction(ctx, task, next, task.Status, nil)
-	}
 	next := task.Workflow
 	next.SupervisionRevoked = true
+	next.CorrectionEndedOnAcceptance = false
+	next.SerialFollowUpsBlocked = true
+	if task.Workflow.Review != nil {
+		return s.workflowTransaction(ctx, task, next, task.Status, nil)
+	}
 	if caller {
 		next.CallerStopped = true
 	} else {

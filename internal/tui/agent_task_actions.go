@@ -32,6 +32,7 @@ type agentTaskActionConfirmState struct {
 	// this worker without asking the operator again.
 	Revoke          bool
 	RevokeRemaining int
+	RevokeSerial    bool
 }
 
 func agentTaskOffersSupervisionRevoke(task model.AgentTask) bool {
@@ -40,7 +41,11 @@ func agentTaskOffersSupervisionRevoke(task model.AgentTask) bool {
 	g := w.ReviewedCorrection
 	queued := g != nil && !w.SupervisionRevoked && !w.CallerStopped && now.Before(g.ExpiresAt) &&
 		w.Phase == "changes_requested" && g.Revision == w.RunID
-	return w.CorrectionsRemaining() > 0 || w.ReviewedCorrectionsRemaining(now) > 0 || queued
+	serial := w.SerialFollowUps
+	serialQueued := serial != nil && w.SerialFollowUpsAllowed() && now.Before(serial.ExpiresAt) &&
+		w.Phase == "completed" && serial.Revision == w.RunID
+	return w.CorrectionsRemaining() > 0 || w.ReviewedCorrectionsRemaining(now) > 0 || queued ||
+		w.SerialFollowUpsRemaining(now) > 0 || serialQueued
 }
 
 // agentTaskOffersCorrectionCapture reads cached task state only.
@@ -106,7 +111,8 @@ func (m *Model) openAgentTaskActionConfirmForSelection() tea.Cmd {
 		Capture:         agentTaskOffersCorrectionCapture(task),
 		CaptureRevision: task.Workflow.RunID,
 		Revoke:          agentTaskOffersSupervisionRevoke(task),
-		RevokeRemaining: task.Workflow.CorrectionsRemaining() + task.Workflow.ReviewedCorrectionsRemaining(time.Now()),
+		RevokeSerial:    task.Workflow.SerialFollowUps != nil,
+		RevokeRemaining: task.Workflow.CorrectionsRemaining() + task.Workflow.ReviewedCorrectionsRemaining(time.Now()) + task.Workflow.SerialFollowUpsRemaining(time.Now()),
 	}
 	m.status = "Agent task actions open"
 	return nil
@@ -241,7 +247,7 @@ func (m Model) revokeSupervisionCmd(taskID, projectPath string) tea.Cmd {
 			task:        task,
 			projectPath: projectPath,
 			selectPath:  projectPath,
-			status:      "Correction grant revoked; further corrections ask for confirmation",
+			status:      "Follow-up and correction grants revoked",
 			err:         err,
 		}
 	}
@@ -286,7 +292,9 @@ func (m Model) renderAgentTaskActionOverlay(body string, bodyW, bodyH int) strin
 			detailMutedStyle.Render("The worker, its session and its edits are untouched. Later corrections still work; they ask for confirmation."),
 			detailMutedStyle.Render(m.displayPathWithHomeTilde(confirm.ProjectPath)),
 		}
-		if confirm.RevokeRemaining == 0 {
+		if confirm.RevokeSerial {
+			messageLines[0] = detailValueStyle.Render("Revoke serial follow-ups and any correction allowance. Queued launches will be refused.")
+		} else if confirm.RevokeRemaining == 0 {
 			messageLines[0] = detailValueStyle.Render("Revoke the approved correction before the worker starts.")
 		}
 	}

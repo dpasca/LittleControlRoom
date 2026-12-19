@@ -532,3 +532,78 @@ func TestAcceptedFollowUpPreviewPreservesCompleteSafePrompt(t *testing.T) {
 		t.Fatal("untrusted prompt emitted a terminal escape")
 	}
 }
+
+func TestAcceptedFollowUpDialogRefreshesWhenAnotherProposalArrives(t *testing.T) {
+	ctx := t.Context()
+	cfg := config.Default()
+	cfg.DataDir = t.TempDir()
+	cfg.DBPath = filepath.Join(cfg.DataDir, "refresh.sqlite")
+	st, err := store.Open(cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	caller := model.AgentTaskActor{ProjectPath: "/director", Provider: model.SessionSourceCodex, SessionKey: "caller"}
+	makeRequest := func(id string) control.Operation {
+		t.Helper()
+		workspace := "/workers/" + id
+		task, err := st.CreateAgentTask(ctx, model.CreateAgentTaskInput{Title: id, Provider: model.SessionSourceCodex,
+			WorkspacePath: workspace, OriginProjectPath: caller.ProjectPath, OriginProvider: caller.Provider, OriginSessionKey: caller.SessionKey,
+			Workflow: model.AgentTaskWorkflow{Enabled: true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		workerID := id + "-thread"
+		saved := model.AgentTaskModelSelection{Provider: model.SessionSourceCodex, Model: "fixture-model"}
+		repo := model.AgentTaskRepository{Root: workspace, Write: true, Isolated: true, State: "released", HandoffFingerprint: "fixture-baseline"}
+		task, err = st.UpdateAgentTask(ctx, model.UpdateAgentTaskInput{ID: task.ID, ModelSelection: &saved, Repository: &repo, SessionID: &workerID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.BeginStructuredTaskRun(ctx, task, "worker", false); err != nil {
+			t.Fatal(err)
+		}
+		savedTask, err := st.SubmitAgentTaskResult(ctx, model.AgentTaskActor{ProjectPath: workspace, Provider: task.Provider, SessionKey: "worker"},
+			control.AgentTaskSubmitResultInput{TaskID: task.ID, RunID: 1, AgentTaskResultPayload: model.AgentTaskResultPayload{Outcome: "ready_for_review", Summary: "tested"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.FinalizeStructuredTask(ctx, savedTask); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.ReviewAgentTaskResult(ctx, caller, control.AgentTaskReviewResultInput{
+			TaskID: task.ID, Revision: 1, Decision: "accept", Summary: "accepted",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		inv := controlInvocationRawForTest(t, control.CapabilityAgentTaskContinue, control.AgentTaskContinueInput{
+			TaskID: task.ID, Provider: control.ProviderCodex, SessionMode: control.SessionModeResumeOrNew, Prompt: "Follow-up for " + id,
+		})
+		inv.RequestID = id
+		op, err := st.CreateControlOperation(ctx, control.Operation{ID: id, Invocation: inv, Source: "mcp",
+			ProjectPath: caller.ProjectPath, Provider: string(caller.Provider), SessionKey: caller.SessionKey})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return op
+	}
+	first := makeRequest("lcrop_refresh_first")
+	claim, found, err := st.ClaimNextControlOperation(ctx)
+	if err != nil || !found || claim.ID != first.ID {
+		t.Fatalf("claim: %s %v %v", claim.ID, found, err)
+	}
+	m := Model{ctx: ctx, svc: service.New(cfg, st, events.NewBus(), nil), externalControlConfirmation: &externalControlConfirmationState{operation: claim}}
+	opened, tick := m.openExternalControlConfirmationReview()
+	m = opened.(Model)
+	if tick == nil || len(m.externalControlConfirmation.acceptedFollowUps) > 0 {
+		t.Fatal("expected an open unbatched review with a refresh")
+	}
+	second := makeRequest("lcrop_refresh_second")
+	refreshed := tick().(acceptedFollowUpPreviewRefreshedMsg)
+	got, _ := m.applyAcceptedFollowUpPreviewRefreshed(refreshed)
+	m = got.(Model)
+	items := m.externalControlConfirmation.acceptedFollowUps
+	if refreshed.err != nil || len(items) != 2 || items[0].OperationID != first.ID || items[1].OperationID != second.ID || m.externalControlConfirmation.selected != 0 {
+		t.Fatalf("late request did not safely refresh the open review: %+v %v", items, refreshed.err)
+	}
+}

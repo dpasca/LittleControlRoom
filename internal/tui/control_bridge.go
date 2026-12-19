@@ -1345,6 +1345,9 @@ func (m Model) loadBossAgentTaskContinueCmd(inv control.Invocation, input contro
 			} else if op.ConfirmationBy == control.ConfirmationAcceptedFollowUp {
 				msg.reviewedOperationID = op.ID
 				_, msg.err = svc.Store().ValidateAcceptedFollowUpLaunch(ctx, op)
+			} else if op.ConfirmationBy == control.ConfirmationSerialFollowUp {
+				msg.reviewedOperationID = op.ID
+				_, msg.err = svc.Store().ValidateSerialFollowUpLaunch(ctx, op)
 			}
 		}
 		if msg.err == nil {

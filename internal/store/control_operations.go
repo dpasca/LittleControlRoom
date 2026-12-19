@@ -261,6 +261,12 @@ func (s *Store) ClaimNextControlOperation(ctx context.Context) (control.Operatio
 				return control.Operation{}, false, checkErr
 			}
 		}
+		if !allowed && waiting && candidate.Capability == control.CapabilityAgentTaskContinue {
+			allowed, checkErr = s.SerialFollowUpAvailable(ctx, candidate)
+			if checkErr != nil {
+				return control.Operation{}, false, checkErr
+			}
+		}
 		if allowed || !waiting {
 			id = candidate.ID
 			break

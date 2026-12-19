@@ -154,6 +154,12 @@ func (s *Service) BeginConfirmedTaskTurn(expected model.AgentTask, sessionKey st
 			if err == nil && approved.ID != expected.ID {
 				err = fmt.Errorf("the accepted follow-up targets a different task")
 			}
+		} else if err == nil && op.ConfirmationBy == control.ConfirmationSerialFollowUp {
+			var approved model.AgentTask
+			approved, err = s.store.ValidateSerialFollowUpLaunch(ctx, op)
+			if err == nil && approved.ID != expected.ID {
+				err = fmt.Errorf("the serial follow-up targets a different task")
+			}
 		} else if err == nil {
 			err = s.store.ValidateReviewedCorrectionLaunch(ctx, op)
 		}

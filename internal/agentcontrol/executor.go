@@ -376,6 +376,19 @@ func (e *Executor) operationReport(ctx context.Context, operation control.Operat
 			report["requires_new_user_turn"] = false
 			report["message"] = "A saved LCR permission covers this operation. LCR will execute it automatically through its durable queue. Continue independent authorized work without asking for approval; check get_control_operation for delivery. Queued does not mean delivered. Do not create acknowledgment-only reply loops."
 		}
+		if !allowed && operation.Capability == control.CapabilityAgentTaskContinue {
+			serial, err := e.store.SerialFollowUpAvailable(ctx, operation)
+			if err != nil {
+				return nil, err
+			}
+			if serial {
+				allowed = true
+				report["automatic_delivery"] = true
+				report["operator_confirmation"] = false
+				report["requires_new_user_turn"] = false
+				report["message"] = "The operator's serial follow-up grant covers this exact worker and caller. LCR will recheck the scope and accepted Git boundary before launch."
+			}
+		}
 		if !allowed {
 			granted, err := e.store.SupervisionAllowsOperation(ctx, operation)
 			if err != nil {

@@ -58,6 +58,33 @@ type AgentTaskWorkflow struct {
 	CorrectionsUsed    int                      `json:"corrections_used,omitempty"`
 	SupervisionRevoked bool                     `json:"supervision_revoked,omitempty"`
 	ReviewedCorrection *ReviewedCorrectionGrant `json:"reviewed_correction,omitempty"`
+	// Only an observed acceptance transition can establish this provenance.
+	CorrectionEndedOnAcceptance bool                 `json:"correction_ended_on_acceptance,omitempty"`
+	SerialFollowUpsBlocked      bool                 `json:"serial_follow_ups_blocked,omitempty"`
+	SerialFollowUps             *SerialFollowUpGrant `json:"serial_follow_ups,omitempty"`
+}
+
+// SerialFollowUpGrant is a separate operator decision for future local work on
+// one accepted worker. A consumed operation remains bound to its exact run.
+type SerialFollowUpGrant struct {
+	ExpiresAt   time.Time
+	Remaining   int
+	Scope       string
+	Revision    int64
+	OperationID string
+	Boundary    string
+}
+
+func (w AgentTaskWorkflow) SerialFollowUpsAllowed() bool {
+	return w.Enabled && !w.CallerStopped && !w.SerialFollowUpsBlocked &&
+		(!w.SupervisionRevoked || w.CorrectionEndedOnAcceptance)
+}
+
+func (w AgentTaskWorkflow) SerialFollowUpsRemaining(now time.Time) int {
+	if !w.SerialFollowUpsAllowed() || w.SerialFollowUps == nil || !now.Before(w.SerialFollowUps.ExpiresAt) {
+		return 0
+	}
+	return w.SerialFollowUps.Remaining
 }
 
 // ReviewedCorrectionGrant authorizes later reviewed corrections for one saved

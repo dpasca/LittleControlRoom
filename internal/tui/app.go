@@ -1728,6 +1728,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if msg, ok := msg.(acceptedFollowUpPreviewRefreshedMsg); ok {
+		return m.applyAcceptedFollowUpPreviewRefreshed(msg)
+	}
 	if msg, ok := msg.(externalControlProposalLoadedMsg); ok {
 		return m.applyExternalControlProposalLoaded(msg)
 	}

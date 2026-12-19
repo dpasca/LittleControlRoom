@@ -12,6 +12,9 @@ const MaxSupervisedCorrections = 3
 
 const ConfirmationDelegationSupervision = "delegation_supervision"
 const ConfirmationReviewedCorrection = "reviewed_correction"
+const ConfirmationSerialFollowUp = "serial_follow_up"
+const SerialFollowUpLimit = 5
+
 const ConfirmationAcceptedFollowUp = "accepted_followup_plan"
 
 const ReviewedCorrectionFollowUps = 2
