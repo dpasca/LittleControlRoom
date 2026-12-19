@@ -675,6 +675,16 @@ func agentTaskOriginSummary(task model.AgentTask) string {
 // task never looks more autonomous than it is.
 func agentTaskSupervisionSummary(task model.AgentTask) string {
 	workflow := task.Workflow
+	if workflow.ReviewedCorrection != nil {
+		if workflow.SupervisionRevoked || workflow.CallerStopped {
+			return "Reviewed corrections revoked"
+		}
+		remaining := workflow.ReviewedCorrectionsRemaining(time.Now())
+		if remaining > 0 {
+			return fmt.Sprintf("%d reviewed corrections available until %s", remaining, workflow.ReviewedCorrection.ExpiresAt.Local().Format("Jan 2 15:04"))
+		}
+		return "Reviewed correction allowance spent or expired"
+	}
 	if !workflow.Enabled || workflow.MaxCorrections < 1 {
 		return ""
 	}

@@ -195,3 +195,25 @@ func TestExactMessageScopeAppearsOnlyForAnExplicitRecipient(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewedCorrectionChoiceShowsVerifiedScope(t *testing.T) {
+	inv := validatedControlInvocationForTest(t, control.CapabilityAgentTaskContinue, control.AgentTaskContinueInput{
+		TaskID: "agt_fixture", Provider: control.ProviderCodex, SessionMode: control.SessionModeResumeOrNew, Prompt: "Fix review findings",
+	})
+	op := control.Operation{Capability: inv.Capability, Invocation: inv}
+	if choices := PermissionChoices(op, "", false, false); len(choices) != 1 {
+		t.Fatalf("host had not verified a correction: %+v", choices)
+	}
+	view, _, err := RenderPermissionConfirmationDialog(op, PermissionConfirmationOptions{
+		Selected: 1, ReviewedCorrectionPreview: "Exact worker fixture-session, model fixture-model, revision 1.",
+	}, 92, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := strings.Join(strings.Fields(ansi.Strip(view)), " ")
+	for _, want := range []string{"fixture-session", "fixture-model", "two reviewed corrections", "24 hours", "Revoke in task actions"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("review missing %q: %s", want, plain)
+		}
+	}
+}

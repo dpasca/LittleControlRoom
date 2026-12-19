@@ -166,3 +166,25 @@ in `/collab` and let the candidate record terminal receipts for queued
 sends before rolling back to a binary that predates this option. Then quit
 normally and launch the previous executable with the same arguments. The
 database change adds permission expiry metadata and a receipt binding table.
+
+### Reviewed correction approval
+
+On a qualifying rejected revision, the operator can choose **Continue and allow
+two reviewed corrections • 24 hours** at `ctrl+g`. This approves the displayed
+continuation plus two future changes-requested reviews of that task. It binds
+the original caller, exact existing worker, saved model and task authority.
+The caller can name the saved provider or use Auto, and must leave model
+overrides and reveal off. The saved worker and the exact reviewed or captured
+Git baseline must still match at admission. In the task actions, revoke
+supervision to end the allowance, or use the normal task stop to stop the
+worker. Before rolling back, revoke new allowances and drain their confirmed
+continuations to terminal receipts.
+
+In the previous seven days, 47 continuations had operator confirmation. Forty-six
+had a compatible provider and no model override and matched the recorded caller
+and checkout. Of those, 39 followed an accepted result and 7 followed a
+changes-requested review. The latter formed one repeating group, with at most
+one later prompt in the 24-hour window under a two-follow-up allowance. That is
+an opportunity estimate from persisted metadata. It does not establish that the
+historical worker, repository boundary, and hold state would all have qualified.
+Accepted results still require explicit authorization for new work.

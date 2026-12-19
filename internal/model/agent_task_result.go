@@ -54,9 +54,35 @@ type AgentTaskWorkflow struct {
 	// Supervision is the operator's bounded correction grant, agreed once when
 	// the task is confirmed. It survives new runs; it is never widened by a
 	// worker, a caller or a callback prompt.
-	MaxCorrections     int  `json:"max_corrections,omitempty"`
-	CorrectionsUsed    int  `json:"corrections_used,omitempty"`
-	SupervisionRevoked bool `json:"supervision_revoked,omitempty"`
+	MaxCorrections     int                      `json:"max_corrections,omitempty"`
+	CorrectionsUsed    int                      `json:"corrections_used,omitempty"`
+	SupervisionRevoked bool                     `json:"supervision_revoked,omitempty"`
+	ReviewedCorrection *ReviewedCorrectionGrant `json:"reviewed_correction,omitempty"`
+}
+
+// ReviewedCorrectionGrant authorizes later reviewed corrections for one saved
+// worker and model. An admitted operation also binds the exact review revision.
+type ReviewedCorrectionGrant struct {
+	ExpiresAt          time.Time
+	Remaining          int
+	CallerKey          string
+	WorkerKey          string
+	SessionID          string
+	Workspace          string
+	Model              AgentTaskModelSelection
+	Revision           int64
+	OperationID        string
+	HandoffFingerprint string
+	CorrectionBaseline string
+	CorrectionRevision int64
+	ScopeFingerprint   string
+}
+
+func (w AgentTaskWorkflow) ReviewedCorrectionsRemaining(now time.Time) int {
+	if !w.Enabled || w.SupervisionRevoked || w.CallerStopped || w.ReviewedCorrection == nil || !now.Before(w.ReviewedCorrection.ExpiresAt) {
+		return 0
+	}
+	return w.ReviewedCorrection.Remaining
 }
 
 // CorrectionsRemaining reports the unused part of the grant. A revoked or

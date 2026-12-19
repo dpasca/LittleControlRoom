@@ -249,6 +249,12 @@ func (s *Store) ClaimNextControlOperation(ctx context.Context) (control.Operatio
 			}
 			allowed = permissionID != 0
 		}
+		if !allowed && waiting && candidate.Capability == control.CapabilityAgentTaskContinue {
+			allowed, checkErr = s.SupervisionAllowsOperation(ctx, candidate)
+			if checkErr != nil {
+				return control.Operation{}, false, checkErr
+			}
+		}
 		if allowed || !waiting {
 			id = candidate.ID
 			break

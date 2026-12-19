@@ -56,7 +56,11 @@ func (s *Store) supervisedCorrection(ctx context.Context, op control.Operation) 
 // proposal back to the proposing agent. It consumes nothing.
 func (s *Store) SupervisionAllowsOperation(ctx context.Context, op control.Operation) (bool, error) {
 	_, allowed, err := s.supervisedCorrection(ctx, op)
-	return allowed, err
+	if err != nil || allowed {
+		return allowed, err
+	}
+	task, eligible, err := s.reviewedCorrectionTask(ctx, op)
+	return eligible && matchingReviewedCorrection(task, op, time.Now()), err
 }
 
 // ConfirmDelegationSupervision rechecks the grant immediately before host
@@ -73,11 +77,18 @@ func (s *Store) ConfirmDelegationSupervision(ctx context.Context, id string) (co
 		return op, false, nil
 	}
 	task, allowed, err := s.supervisedCorrection(ctx, op)
-	if err != nil || !allowed {
+	if err == nil && !allowed {
+		return s.confirmReviewedCorrection(ctx, op, "")
+	}
+	if err != nil {
 		return op, false, err
 	}
 	next := task.Workflow
 	next.CorrectionsUsed++
+	return s.recordCorrectionAuthorization(ctx, op, task, next, control.ConfirmationDelegationSupervision)
+}
+
+func (s *Store) recordCorrectionAuthorization(ctx context.Context, op control.Operation, task model.AgentTask, next model.AgentTaskWorkflow, confirmation string) (control.Operation, bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return control.Operation{}, false, err
@@ -98,7 +109,7 @@ func (s *Store) ConfirmDelegationSupervision(ctx context.Context, id string) (co
 	}
 	now := time.Now().Unix()
 	result, err = tx.ExecContext(ctx, `UPDATE control_operations SET status = ?, confirmed = 1, confirmation_by = ?, started_at = ?, updated_at = ? WHERE id = ? AND status = ?`,
-		string(control.OperationRunning), control.ConfirmationDelegationSupervision, now, now, id, string(control.OperationWaitingForConfirmation))
+		string(control.OperationRunning), confirmation, now, now, op.ID, string(control.OperationWaitingForConfirmation))
 	if err != nil {
 		return control.Operation{}, false, err
 	}
@@ -110,7 +121,7 @@ func (s *Store) ConfirmDelegationSupervision(ctx context.Context, id string) (co
 	if err = tx.Commit(); err != nil {
 		return control.Operation{}, false, err
 	}
-	op, err = s.GetControlOperation(ctx, id)
+	op, err = s.GetControlOperation(ctx, op.ID)
 	return op, true, err
 }
 

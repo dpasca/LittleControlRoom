@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -548,5 +549,93 @@ func TestSubmittedTaskExplainsItIsAwaitingReviewInsteadOfDirtyCheckout(t *testin
 	task.Workflow.Review = &model.AgentTaskReview{Revision: 3, Decision: "accept"}
 	if err := dirtyTaskBoundary(task, "worker", "observed"); err == nil || !strings.Contains(err.Error(), "accepted") {
 		t.Fatalf("accepted task not explained: %v", err)
+	}
+}
+
+func TestReviewedCorrectionAdmissionsUseTheReviewedGitBoundary(t *testing.T) {
+	for _, cleanBeforeLaunch := range []bool{false, true} {
+		name := "one-confirmation-for-three-runs"
+		if cleanBeforeLaunch {
+			name = "cleaned-checkout-is-refused"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newCorrectionFixture(t)
+			ctx := t.Context()
+			st := f.svc.Store()
+			saved := model.AgentTaskModelSelection{Provider: model.SessionSourceCodex, Model: "fixture-model", ReasoningEffort: "medium"}
+			if _, err := st.UpdateAgentTask(ctx, model.UpdateAgentTaskInput{ID: f.task.ID, ModelSelection: &saved}); err != nil {
+				t.Fatal(err)
+			}
+			f.reload(t)
+			path := filepath.Join(f.task.WorkspacePath, "reviewed.txt")
+			f.runWorker(t, 1, func() {
+				if err := os.WriteFile(path, []byte("keep the reviewed edits"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}, ready("Initial work"))
+			f.review(t, "changes_requested")
+			for n, id := range []string{"lcrop_reviewed_first", "lcrop_reviewed_second", "lcrop_reviewed_third"} {
+				args, err := json.Marshal(control.AgentTaskContinueInput{TaskID: f.task.ID, Provider: control.ProviderCodex,
+					SessionMode: control.SessionModeResumeOrNew, Prompt: "Address the recorded review"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = st.CreateControlOperation(ctx, control.Operation{ID: id, ProjectPath: f.root, Provider: "codex",
+					SessionKey: "caller", Source: "mcp", Invocation: control.Invocation{Capability: control.CapabilityAgentTaskContinue, Args: args}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				op, ok, err := st.ClaimNextControlOperation(ctx)
+				if err != nil || !ok || op.ID != id {
+					t.Fatalf("claim: %s %v %v", op.ID, ok, err)
+				}
+				if n == 0 {
+					preview, previewErr := st.ReviewedCorrectionPreview(ctx, op)
+					if previewErr != nil || preview == "" {
+						t.Fatalf("preview: %q %v", preview, previewErr)
+					}
+					op, err = st.ApproveReviewedCorrection(ctx, id, preview)
+				} else {
+					op, ok, err = st.ConfirmDelegationSupervision(ctx, id)
+					if !ok {
+						t.Fatalf("round %d asked again: %v", n, err)
+					}
+				}
+				if err != nil || op.ConfirmationBy != control.ConfirmationReviewedCorrection {
+					t.Fatalf("authorize: %v %s", err, op.ConfirmationBy)
+				}
+				if cleanBeforeLaunch {
+					if err := os.Remove(path); err != nil {
+						t.Fatal(err)
+					}
+				}
+				unlock, err := f.svc.BeginConfirmedTaskTurn(f.reload(t), "worker", true, id)
+				if cleanBeforeLaunch {
+					if unlock != nil {
+						unlock()
+					}
+					if err == nil || !strings.Contains(err.Error(), "no longer matches the approved correction baseline") {
+						t.Fatalf("cleaned checkout admission: %v", err)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				unlock()
+				actor := model.AgentTaskActor{ProjectPath: f.task.WorkspacePath, Provider: f.task.Provider, SessionKey: "worker"}
+				task, err := st.SubmitAgentTaskResult(ctx, actor, control.AgentTaskSubmitResultInput{
+					TaskID: f.task.ID, RunID: int64(n + 2), AgentTaskResultPayload: ready("Completed one correction"),
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.task, err = f.svc.settleStructuredTask(ctx, task)
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.review(t, "changes_requested")
+			}
+		})
 	}
 }

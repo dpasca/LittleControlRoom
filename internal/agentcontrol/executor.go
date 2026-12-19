@@ -417,6 +417,9 @@ func OperationReport(operation control.Operation, idempotentReplay bool) map[str
 	if operation.ConfirmationBy == control.ConfirmationProjectCollaboration && operation.Status == control.OperationRunning {
 		message = "Project collaboration authorized this message. Little Control Room is executing it or waiting to deliver it to the exact session."
 	}
+	if operation.ConfirmationBy == control.ConfirmationReviewedCorrection && operation.Status == control.OperationRunning {
+		message = "LCR authorized this continuation for the reviewed worker, saved model and checkout. Wait for the next result revision; do not resend."
+	}
 	if operation.ConfirmationBy == control.ConfirmationDelegationSupervision && operation.Status == control.OperationRunning {
 		message = "This task's correction grant authorized the continuation and consumed one round. Little Control Room is reopening the same worker on the edits you reviewed. Wait for the next result revision; do not resend."
 	}

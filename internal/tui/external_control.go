@@ -17,12 +17,13 @@ import (
 )
 
 type externalControlProposalLoadedMsg struct {
-	operation                control.Operation
-	automatic                bool
-	workerCleanupEligible    bool
-	workerDelegationEligible bool
-	preflight                externalControlPreflight
-	err                      error
+	operation                 control.Operation
+	automatic                 bool
+	workerCleanupEligible     bool
+	reviewedCorrectionPreview string
+	workerDelegationEligible  bool
+	preflight                 externalControlPreflight
+	err                       error
 }
 
 type externalControlConfirmationRecordedMsg struct {
@@ -45,14 +46,15 @@ type externalControlConfirmationState struct {
 	preview   string
 	// standingUnavailable is set when the arguments could be saved as a standing
 	// permission but the live repository state does not qualify.
-	standingUnavailable      string
-	workerCleanupEligible    bool
-	workerDelegationEligible bool
-	reviewing                bool
-	submitting               bool
-	errorText                string
-	scrollOffset             int
-	showDetails              bool
+	standingUnavailable       string
+	workerCleanupEligible     bool
+	reviewedCorrectionPreview string
+	workerDelegationEligible  bool
+	reviewing                 bool
+	submitting                bool
+	errorText                 string
+	scrollOffset              int
+	showDetails               bool
 	// selected indexes bossui.PermissionChoices for this operation.
 	selected int
 }
@@ -122,7 +124,11 @@ func (m Model) loadExternalControlProposalCmd(operationID string) tea.Cmd {
 		if err == nil && !automatic && operation.Status == control.OperationWaitingForConfirmation {
 			workerDelegationEligible, err = svc.Store().WorkerDelegationEligible(parent, operation)
 		}
-		return externalControlProposalLoadedMsg{operation: operation, automatic: automatic, workerDelegationEligible: workerDelegationEligible, workerCleanupEligible: workerCleanupEligible, preflight: preflight, err: err}
+		var correctionPreview string
+		if err == nil && !automatic && operation.Status == control.OperationWaitingForConfirmation && preflight.allowsStandingPermission() {
+			correctionPreview, err = svc.Store().ReviewedCorrectionPreview(parent, operation)
+		}
+		return externalControlProposalLoadedMsg{operation: operation, automatic: automatic, workerDelegationEligible: workerDelegationEligible, workerCleanupEligible: workerCleanupEligible, reviewedCorrectionPreview: correctionPreview, preflight: preflight, err: err}
 	}
 }
 
@@ -177,11 +183,12 @@ func (m Model) applyExternalControlProposalLoaded(msg externalControlProposalLoa
 		preview = msg.preflight.preview
 	}
 	m.externalControlConfirmation = &externalControlConfirmationState{
-		operation:                msg.operation,
-		preview:                  preview,
-		standingUnavailable:      msg.preflight.standingNote,
-		workerCleanupEligible:    msg.workerCleanupEligible,
-		workerDelegationEligible: msg.workerDelegationEligible,
+		operation:                 msg.operation,
+		preview:                   preview,
+		standingUnavailable:       msg.preflight.standingNote,
+		workerCleanupEligible:     msg.workerCleanupEligible,
+		reviewedCorrectionPreview: msg.reviewedCorrectionPreview,
+		workerDelegationEligible:  msg.workerDelegationEligible,
 	}
 	m.status = "Agent request waiting; current input remains active until Ctrl+G opens review"
 	return m, nil
@@ -258,7 +265,7 @@ func (m Model) updateExternalControlConfirmationMode(msg tea.KeyMsg) (tea.Model,
 		return m, nil
 	case "up", "down":
 		state := *m.externalControlConfirmation
-		last := len(bossui.PermissionChoices(state.operation, state.standingUnavailable, state.workerDelegationEligible, state.workerCleanupEligible)) - 1
+		last := len(bossui.PermissionChoices(state.operation, state.standingUnavailable, state.workerDelegationEligible, state.workerCleanupEligible, state.reviewedCorrectionPreview != "")) - 1
 		if msg.String() == "up" {
 			state.selected = max(0, state.selected-1)
 		} else {
@@ -267,7 +274,7 @@ func (m Model) updateExternalControlConfirmationMode(msg tea.KeyMsg) (tea.Model,
 		m.externalControlConfirmation = &state
 		return m, nil
 	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
-		choices := bossui.PermissionChoices(m.externalControlConfirmation.operation, m.externalControlConfirmation.standingUnavailable, m.externalControlConfirmation.workerDelegationEligible, m.externalControlConfirmation.workerCleanupEligible)
+		choices := bossui.PermissionChoices(m.externalControlConfirmation.operation, m.externalControlConfirmation.standingUnavailable, m.externalControlConfirmation.workerDelegationEligible, m.externalControlConfirmation.workerCleanupEligible, m.externalControlConfirmation.reviewedCorrectionPreview != "")
 		index := int(msg.String()[0] - '1')
 		if len(choices) < 2 || index >= len(choices) {
 			return m, nil
@@ -277,7 +284,7 @@ func (m Model) updateExternalControlConfirmationMode(msg tea.KeyMsg) (tea.Model,
 		m.externalControlConfirmation = &state
 		return m.confirmExternalControlChoice(choices[index])
 	case "enter":
-		choices := bossui.PermissionChoices(m.externalControlConfirmation.operation, m.externalControlConfirmation.standingUnavailable, m.externalControlConfirmation.workerDelegationEligible, m.externalControlConfirmation.workerCleanupEligible)
+		choices := bossui.PermissionChoices(m.externalControlConfirmation.operation, m.externalControlConfirmation.standingUnavailable, m.externalControlConfirmation.workerDelegationEligible, m.externalControlConfirmation.workerCleanupEligible, m.externalControlConfirmation.reviewedCorrectionPreview != "")
 		return m.confirmExternalControlChoice(choices[max(0, min(m.externalControlConfirmation.selected, len(choices)-1))])
 	case "esc", "ctrl+c":
 		m.externalControlConfirmation = nil
@@ -298,7 +305,7 @@ func (m Model) updateExternalControlConfirmationMode(msg tea.KeyMsg) (tea.Model,
 func (m Model) confirmExternalControlChoice(choice bossui.PermissionChoice) (tea.Model, tea.Cmd) {
 	state := *m.externalControlConfirmation
 	switch choice {
-	case bossui.PermissionAllowSession, bossui.PermissionAllowAlways, bossui.PermissionAllowSessionWorkers, bossui.PermissionAllowSessionWorkerCleanup, bossui.PermissionAllowExactMessage:
+	case bossui.PermissionAllowSession, bossui.PermissionAllowAlways, bossui.PermissionAllowSessionWorkers, bossui.PermissionAllowSessionWorkerCleanup, bossui.PermissionAllowExactMessage, bossui.PermissionAllowReviewedCorrections:
 		state.submitting = true
 		state.errorText = ""
 		m.externalControlConfirmation = &state
@@ -323,9 +330,10 @@ func (m Model) externalControlConfirmationPanel(bodyW, bodyH int) (string, int, 
 		Preview: confirmation.preview, Busy: confirmation.submitting,
 		ErrorText: confirmation.errorText, ScrollOffset: confirmation.scrollOffset,
 		ShowDetails: confirmation.showDetails, Selected: confirmation.selected,
-		StandingUnavailable:      confirmation.standingUnavailable,
-		WorkerCleanupEligible:    confirmation.workerCleanupEligible,
-		WorkerDelegationEligible: confirmation.workerDelegationEligible,
+		StandingUnavailable:       confirmation.standingUnavailable,
+		WorkerCleanupEligible:     confirmation.workerCleanupEligible,
+		WorkerDelegationEligible:  confirmation.workerDelegationEligible,
+		ReviewedCorrectionPreview: confirmation.reviewedCorrectionPreview,
 	}, bodyW, bodyH)
 }
 

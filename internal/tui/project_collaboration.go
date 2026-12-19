@@ -62,6 +62,9 @@ func (m Model) applyProjectCollaborationApproved(msg projectCollaborationApprove
 	if msg.scoped {
 		m.status = "LCR permission saved; matching operations within its limits are automatic"
 	}
+	if msg.operation.ConfirmationBy == control.ConfirmationReviewedCorrection {
+		m.status = "Correction approved; two further reviewed corrections can run within 24 hours"
+	}
 	return m, func() tea.Msg {
 		return bossui.ControlInvocationConfirmedMsg{Invocation: msg.operation.Invocation, OperationRecorded: true}
 	}
@@ -234,6 +237,10 @@ func (m Model) renderProjectCollaborations(body string, width, height int) strin
 
 func (m Model) approveControlPermissionCmd(id string, choice bossui.PermissionChoice) tea.Cmd {
 	svc, ctx := m.svc, m.ctx
+	var correctionPreview string
+	if choice == bossui.PermissionAllowReviewedCorrections && m.externalControlConfirmation != nil {
+		correctionPreview = m.externalControlConfirmation.reviewedCorrectionPreview
+	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -244,6 +251,8 @@ func (m Model) approveControlPermissionCmd(id string, choice bossui.PermissionCh
 		var op control.Operation
 		var err error
 		switch choice {
+		case bossui.PermissionAllowReviewedCorrections:
+			op, err = svc.Store().ApproveReviewedCorrection(ctx, id, correctionPreview)
 		case bossui.PermissionAllowExactMessage:
 			op, err = svc.Store().ApproveExactMessagePermission(ctx, id)
 		case bossui.PermissionAllowSessionWorkers:

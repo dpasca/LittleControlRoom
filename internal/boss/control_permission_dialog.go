@@ -27,7 +27,8 @@ type PermissionConfirmationOptions struct {
 	// WorkerDelegationEligible is host-verified persisted parent-task ownership.
 	WorkerDelegationEligible bool
 	// WorkerCleanupEligible is host-verified persisted task ownership.
-	WorkerCleanupEligible bool
+	WorkerCleanupEligible     bool
+	ReviewedCorrectionPreview string
 }
 
 // PermissionChoice is one approval scope offered by the permission dialog.
@@ -41,12 +42,13 @@ const (
 	PermissionAllowSessionWorkers
 	PermissionAllowSessionWorkerCleanup
 	PermissionAllowExactMessage
+	PermissionAllowReviewedCorrections
 )
 
 // PermissionChoices lists approval scopes, starting with a single use. When a
 // two-way message grant is available it replaces the one-way standing
 // permission, so the dialog never offers two different kinds of "always".
-func PermissionChoices(op control.Operation, standingUnavailable string, workerDelegationEligible, workerCleanupEligible bool) []PermissionChoice {
+func PermissionChoices(op control.Operation, standingUnavailable string, workerDelegationEligible, workerCleanupEligible bool, reviewedCorrection ...bool) []PermissionChoice {
 	choices := []PermissionChoice{PermissionAllowOnce}
 	_, standing := control.PermissionForOperation(op)
 	standing = standing && standingUnavailable == ""
@@ -70,6 +72,9 @@ func PermissionChoices(op control.Operation, standingUnavailable string, workerD
 	}
 	if _, ok := control.ExactMessagePermissionForOperation(op); ok && standingUnavailable == "" {
 		choices = append(choices, PermissionAllowExactMessage)
+	}
+	if len(reviewedCorrection) > 0 && reviewedCorrection[0] && standingUnavailable == "" {
+		choices = append(choices, PermissionAllowReviewedCorrections)
 	}
 	return choices
 }
@@ -97,6 +102,8 @@ func permissionChoiceLabel(op control.Operation, choice PermissionChoice) string
 			target = filepath.Base(input.ProjectPath)
 		}
 		return "Always, messages both ways: " + filepath.Base(op.ProjectPath) + " ↔ " + target
+	case PermissionAllowReviewedCorrections:
+		return "Continue and allow two reviewed corrections • 24 hours"
 	case PermissionAllowExactMessage:
 		return "These two exact sessions • 24 hours"
 	case PermissionAllowSessionWorkers:
@@ -129,6 +136,8 @@ func permissionChoiceHint(op control.Operation, choice PermissionChoice, limit i
 		return "Matching requests from this and future " + permissionProviderLabel(op) + " sessions in this project run without asking." + same
 	case PermissionAllowPair:
 		return "Messages between these two projects, in either direction and from any session, are delivered without asking. Revoke with /collab."
+	case PermissionAllowReviewedCorrections:
+		return "Same caller, task, worker session and saved model. Each follow-up requires a recorded changes-requested review. Revoke in task actions."
 	case PermissionAllowExactMessage:
 		input, _ := engineerSendPromptInputFromInvocation(op.Invocation)
 		return "Messages only, from this calling session to " + input.Provider.Label() + " " + input.TargetSessionID +
@@ -151,7 +160,7 @@ func RenderPermissionConfirmationDialog(op control.Operation, options Permission
 		return "", 0, err
 	}
 	p, eligible := control.PermissionForOperation(op)
-	choices := PermissionChoices(op, options.StandingUnavailable, options.WorkerDelegationEligible, options.WorkerCleanupEligible)
+	choices := PermissionChoices(op, options.StandingUnavailable, options.WorkerDelegationEligible, options.WorkerCleanupEligible, options.ReviewedCorrectionPreview != "")
 	selected := maxInt(0, minInt(options.Selected, len(choices)-1))
 	panelW := minInt(bodyW-4, 96)
 	width := bossPanelInnerWidth(panelW)
@@ -175,6 +184,9 @@ func RenderPermissionConfirmationDialog(op control.Operation, options Permission
 	}
 	if eligible && options.StandingUnavailable != "" {
 		lines = append(lines, wrappedBlockLines("Can't be saved as a permission: "+options.StandingUnavailable, width)...)
+	}
+	if choices[selected] == PermissionAllowReviewedCorrections {
+		lines = append(lines, wrappedBlockLines(options.ReviewedCorrectionPreview, width)...)
 	}
 	if choices[selected] == PermissionAllowExactMessage {
 		lines = append(lines, renderBossControlPath("Caller control session", op.SessionKey, width))

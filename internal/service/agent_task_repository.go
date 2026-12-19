@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"lcroom/internal/codexapp"
+	"lcroom/internal/control"
 	"lcroom/internal/model"
 	"lcroom/internal/projectrun"
 	"lcroom/internal/store"
@@ -136,7 +137,7 @@ func (s *Service) beginRepositoryTurn(projectPath, sessionKey string, operator b
 // inspected. A stop or intervening result invalidates queued launches. Explicit
 // continuation may start new work over an accepted, unchanged handoff; ordinary
 // messages retain the review boundary.
-func (s *Service) BeginConfirmedTaskTurn(expected model.AgentTask, sessionKey string, followUp bool) (func(), error) {
+func (s *Service) BeginConfirmedTaskTurn(expected model.AgentTask, sessionKey string, followUp bool, reviewedOperationID ...string) (func(), error) {
 	s.repositoryMu.Lock()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -144,18 +145,42 @@ func (s *Service) BeginConfirmedTaskTurn(expected model.AgentTask, sessionKey st
 	if err == nil && (task.Status == model.AgentTaskStatusArchived || task.Status != expected.Status || task.WorkspacePath != expected.WorkspacePath || !reflect.DeepEqual(task.Workflow, expected.Workflow)) {
 		err = fmt.Errorf("task changed or was stopped before launch; inspect its current state before continuing")
 	}
+	if err == nil && len(reviewedOperationID) > 0 && reviewedOperationID[0] != "" {
+		var op control.Operation
+		op, err = s.store.GetControlOperation(ctx, reviewedOperationID[0])
+		if err == nil {
+			err = s.store.ValidateReviewedCorrectionLaunch(ctx, op)
+		}
+		if err == nil && (expected.SessionID != task.SessionID || expected.ModelSelection != task.ModelSelection || expected.Provider != task.Provider) {
+			err = fmt.Errorf("reviewed correction worker or model changed before launch")
+		}
+	}
+	var reviewedFingerprint string
+	if err == nil && len(reviewedOperationID) > 0 && reviewedOperationID[0] != "" {
+		reviewedFingerprint = task.Repository.HandoffFingerprint
+		if task.Repository.CorrectionRevision == task.Workflow.RunID && task.Repository.CorrectionBaseline != "" {
+			reviewedFingerprint = task.Repository.CorrectionBaseline
+		}
+	}
 	var revision int64
 	if err == nil && followUp && task.Workflow.Review != nil && task.Workflow.Review.Decision == "accept" && task.Workflow.Review.Revision == task.Workflow.RunID {
 		revision = task.Workflow.RunID
 	}
 	if err == nil {
-		err = s.beginRepositoryTurnLocked(ctx, task.WorkspacePath, sessionKey, false, revision)
+		err = s.beginRepositoryTurnLocked(ctx, task.WorkspacePath, sessionKey, false, revision, reviewedFingerprint)
 	}
 	if err != nil {
 		s.repositoryMu.Unlock()
 		return nil, err
 	}
 	return s.repositoryMu.Unlock, nil
+}
+
+// RevokeAgentTaskSupervision serializes revocation with worker admission.
+func (s *Service) RevokeAgentTaskSupervision(ctx context.Context, id string) (model.AgentTask, error) {
+	s.repositoryMu.Lock()
+	defer s.repositoryMu.Unlock()
+	return s.store.RevokeAgentTaskSupervision(ctx, id)
 }
 
 // CancelAgentTaskRun reads the current run under the same lock as launch
@@ -283,7 +308,7 @@ func (s *Service) BeginOperatorTaskHandoff(projectPath string, source codexapp.S
 	return s.repositoryMu.Unlock, nil
 }
 
-func (s *Service) beginRepositoryTurnLocked(ctx context.Context, projectPath, sessionKey string, operator bool, acceptedRevision int64) error {
+func (s *Service) beginRepositoryTurnLocked(ctx context.Context, projectPath, sessionKey string, operator bool, acceptedRevision int64, reviewedFingerprint ...string) error {
 	task, isTask, err := s.store.AgentTaskForWorkspace(ctx, projectPath)
 	if err == nil {
 		target := projectPath
@@ -292,7 +317,7 @@ func (s *Service) beginRepositoryTurnLocked(ctx context.Context, projectPath, se
 		}
 		err = s.checkRepositoryOwner(ctx, target, task.ID, sessionKey)
 		if err == nil && isTask && task.Repository.Write {
-			err = s.acquireTaskRepository(ctx, task, sessionKey, operator && task.Repository.Isolated, acceptedRevision)
+			err = s.acquireTaskRepository(ctx, task, sessionKey, operator && task.Repository.Isolated, acceptedRevision, reviewedFingerprint...)
 		}
 		if err == nil && isTask && task.Workflow.Enabled {
 			active := false
@@ -335,7 +360,7 @@ func (s *Service) checkRepositoryOwner(ctx context.Context, target, taskID, sess
 	return nil
 }
 
-func (s *Service) acquireTaskRepository(ctx context.Context, task model.AgentTask, sessionKey string, allowExistingEdits bool, acceptedRevision int64) error {
+func (s *Service) acquireTaskRepository(ctx context.Context, task model.AgentTask, sessionKey string, allowExistingEdits bool, acceptedRevision int64, reviewedFingerprint ...string) error {
 	if task.Repository.State == "held" {
 		if task.Repository.SessionKey != sessionKey || sessionKey == "" {
 			return fmt.Errorf("task repository lease belongs to another session; inspect and close the stopped task before continuing")
@@ -383,6 +408,9 @@ func (s *Service) acquireTaskRepository(ctx context.Context, task model.AgentTas
 	baseline, err := inspectTaskRepository(ctx, task.Repository.Root)
 	if err != nil {
 		return err
+	}
+	if len(reviewedFingerprint) > 0 && reviewedFingerprint[0] != "" && baseline.fingerprint != reviewedFingerprint[0] {
+		return fmt.Errorf("checkout no longer matches the approved correction baseline for revision %d", task.Workflow.RunID)
 	}
 	dirtyBoundary := false
 	if baseline.changes != "" {

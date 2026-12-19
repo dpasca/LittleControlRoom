@@ -70,7 +70,7 @@ func (s *Store) BeginStructuredTaskRun(ctx context.Context, task model.AgentTask
 	}
 	// A new run resets result metadata without refilling the correction grant.
 	next := model.AgentTaskWorkflow{Enabled: true, RunID: task.Workflow.RunID + 1, WorkerKey: key, Phase: "working",
-		MaxCorrections: task.Workflow.MaxCorrections, CorrectionsUsed: task.Workflow.CorrectionsUsed, SupervisionRevoked: task.Workflow.SupervisionRevoked}
+		MaxCorrections: task.Workflow.MaxCorrections, CorrectionsUsed: task.Workflow.CorrectionsUsed, SupervisionRevoked: task.Workflow.SupervisionRevoked, ReviewedCorrection: task.Workflow.ReviewedCorrection}
 	if task.Workflow.Review != nil && task.Workflow.Review.Decision == "accept" {
 		next.SupervisionRevoked = true // New work does not inherit the accepted run's correction grant.
 	}

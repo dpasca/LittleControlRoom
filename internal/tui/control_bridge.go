@@ -82,10 +82,11 @@ type bossAgentTaskCreatedMsg struct {
 }
 
 type bossAgentTaskContinueLoadedMsg struct {
-	inv   control.Invocation
-	input control.AgentTaskContinueInput
-	task  model.AgentTask
-	err   error
+	reviewedOperationID string
+	inv                 control.Invocation
+	input               control.AgentTaskContinueInput
+	task                model.AgentTask
+	err                 error
 }
 
 type bossAgentTaskCloseLoadedMsg struct {
@@ -1334,6 +1335,15 @@ func (m Model) loadBossAgentTaskContinueCmd(inv control.Invocation, input contro
 		ctx, cancel := context.WithTimeout(parent, tuiQuickActionTimeout)
 		defer cancel()
 		msg.task, msg.err = svc.GetAgentTask(ctx, input.TaskID)
+		if msg.err == nil && control.IsExternalOperationID(inv.RequestID) {
+			op, err := svc.Store().GetControlOperation(ctx, inv.RequestID)
+			if err != nil {
+				msg.err = err
+			} else if op.ConfirmationBy == control.ConfirmationReviewedCorrection {
+				msg.reviewedOperationID = op.ID
+				msg.err = svc.Store().ValidateReviewedCorrectionLaunch(ctx, op)
+			}
+		}
 		if msg.err == nil {
 			provider, err := m.resolveAgentTaskControlProvider(input.Provider, msg.task)
 			if err == nil {
@@ -1409,12 +1419,13 @@ func (m Model) applyBossAgentTaskContinueLoaded(msg bossAgentTaskContinueLoadedM
 		Provider:         provider,
 	})
 	updated, cmd := m.launchEmbeddedForProjectWithOptions(project, provider, embeddedLaunchOptions{
-		taskAdmission:  confirmedTaskTurnAdmission(m.svc, task, true),
-		modelSelection: input.EngineerModelSelection,
-		forceNew:       input.SessionMode == control.SessionModeNew,
-		prompt:         prompt,
-		reveal:         input.Reveal,
-		resumeID:       resumeID,
+		taskAdmission:   confirmedTaskTurnAdmission(m.svc, task, true, msg.reviewedOperationID),
+		requireResumeID: msg.reviewedOperationID != "",
+		modelSelection:  input.EngineerModelSelection,
+		forceNew:        input.SessionMode == control.SessionModeNew,
+		prompt:          prompt,
+		reveal:          input.Reveal,
+		resumeID:        resumeID,
 	})
 	m = normalizeUpdateModel(updated)
 	if cmd == nil {
@@ -1429,11 +1440,11 @@ func (m Model) applyBossAgentTaskContinueLoaded(msg bossAgentTaskContinueLoadedM
 	return m, bossControlExecutionCmd(msg.inv, m.agentTaskLaunchTrackingCmd(task, cmd, bossAgentTaskHandoffStatus(task)))
 }
 
-func confirmedTaskTurnAdmission(svc *service.Service, task model.AgentTask, followUp bool) codexapp.TurnAdmission {
+func confirmedTaskTurnAdmission(svc *service.Service, task model.AgentTask, followUp bool, reviewedOperationID ...string) codexapp.TurnAdmission {
 	var first atomic.Bool
 	return func(path, key string) (func(), error) {
 		if first.CompareAndSwap(false, true) {
-			return svc.BeginConfirmedTaskTurn(task, key, followUp)
+			return svc.BeginConfirmedTaskTurn(task, key, followUp, reviewedOperationID...)
 		}
 		return svc.BeginRepositoryTurn(path, key)
 	}
