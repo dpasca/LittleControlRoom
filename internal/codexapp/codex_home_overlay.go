@@ -126,7 +126,7 @@ A handoff document can carry detailed context, but it is not the delivery mechan
 
 ## Engineer model selection
 
-For ` + "`engineer.send_prompt`" + `, ` + control.EngineerSendPromptModelGuidance + `
+` + control.EngineerSendPromptModelGuidance + `
 
 Before choosing a model for any engineer launch, worktree launch, delegation, or
 model change, query engineer.models for the explicit provider. Use a returned

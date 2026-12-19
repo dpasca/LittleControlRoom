@@ -8,7 +8,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"lcroom/internal/browserctl"
 	"lcroom/internal/codexapp"
-	"lcroom/internal/control"
 	"lcroom/internal/model"
 	"path/filepath"
 	"strconv"
@@ -108,24 +107,16 @@ func (m Model) pollHumanBlocks() tea.Cmd {
 				return humanBlocksLoaded{err: err}
 			}
 		}
+		if err := st.ReconcileControlHumanBlocks(ctx); err != nil {
+			return humanBlocksLoaded{err: err}
+		}
 		blocks, err := st.HumanBlocks(ctx)
 		if err != nil {
 			return humanBlocksLoaded{err: err}
 		}
 		pending := blocks[:0]
 		for _, b := range blocks {
-			if strings.HasPrefix(b.Request, "control:") {
-				op, err := st.GetControlOperation(ctx, strings.TrimPrefix(b.Request, "control:"))
-				if err != nil {
-					return humanBlocksLoaded{err: err}
-				}
-				if op.Status != control.OperationWaitingForConfirmation {
-					if err := st.ResolveHumanBlock(ctx, b.ID); err != nil {
-						return humanBlocksLoaded{err: err}
-					}
-					continue
-				}
-			} else if b.SessionID != "" && live[b.Project] == b.SessionID && (!strings.HasPrefix(b.Request, "browser:") || liveTurn[b.Project].After(b.Since)) {
+			if !strings.HasPrefix(b.Request, "control:") && b.SessionID != "" && live[b.Project] == b.SessionID && (!strings.HasPrefix(b.Request, "browser:") || liveTurn[b.Project].After(b.Since)) {
 				// A browser handoff is settled once the requesting session has
 				// moved on to a later turn (the operator replied after acting)
 				// and no longer reports the same request.

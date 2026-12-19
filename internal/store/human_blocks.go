@@ -52,7 +52,10 @@ func humanBlockValues(b model.HumanBlock) []any {
 func (s *Store) HumanBlocks(ctx context.Context) ([]model.HumanBlock, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT h.id,h.project,h.provider,h.owner,h.control_key,h.request,coalesce(nullif(h.session,''),binding.provider_session_id,''),h.message,h.url,h.since
  FROM human_blocks h LEFT JOIN engineer_session_bindings binding ON binding.project_path=h.project AND binding.provider=h.provider AND binding.control_session_key=h.control_key
- WHERE h.resolved=0 ORDER BY h.since,h.id`)
+ WHERE h.resolved=0
+ AND (substr(h.request,1,8)<>'control:' OR EXISTS (
+   SELECT 1 FROM control_operations op WHERE op.id=substr(h.request,9) AND op.status=?
+ )) ORDER BY h.since,h.id`, control.OperationWaitingForConfirmation)
 	if err != nil {
 		return nil, err
 	}
@@ -71,6 +74,26 @@ func (s *Store) HumanBlocks(ctx context.Context) ([]model.HumanBlock, error) {
 	}
 	return blocks, rows.Err()
 }
+
+// ReconcileControlHumanBlocks retires attention records once their operation
+// can no longer need confirmation. Proposed operations keep their record while
+// the relay reclaims them after restart or another dialog releases the queue.
+func (s *Store) ReconcileControlHumanBlocks(ctx context.Context) error {
+	const staleControlBlock = `resolved=0 AND substr(request,1,8)='control:' AND NOT EXISTS (
+	   SELECT 1 FROM control_operations op
+	   WHERE op.id=substr(human_blocks.request,9) AND op.status IN (?,?)
+	 )`
+	var stale bool
+	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM human_blocks WHERE "+staleControlBlock+")",
+		control.OperationProposed, control.OperationWaitingForConfirmation).Scan(&stale)
+	if err != nil || !stale {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, "UPDATE human_blocks SET resolved=1 WHERE "+staleControlBlock,
+		control.OperationProposed, control.OperationWaitingForConfirmation)
+	return err
+}
+
 func (s *Store) ResolveHumanBlock(ctx context.Context, id int64) error {
 	result, err := s.db.ExecContext(ctx, `UPDATE human_blocks SET resolved=1 WHERE id=? AND resolved=0`, id)
 	if err != nil {

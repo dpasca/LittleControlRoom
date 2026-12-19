@@ -1,6 +1,7 @@
 package store
 
 import (
+	"lcroom/internal/control"
 	"lcroom/internal/model"
 	"path/filepath"
 	"strings"
@@ -123,5 +124,78 @@ func TestHumanBlockOverridesTaskResult(t *testing.T) {
 	result, err = st.GetAgentTaskResult(ctx, task.ID, task.Workflow.RunID)
 	if err != nil || result["outcome"] != "needs_owner" || result["summary"] != legacy {
 		t.Fatal(result, err)
+	}
+}
+
+func TestControlHumanBlocksDoNotReplayCompletedApprovalAfterRestart(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "state.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { st.Close() }()
+	for _, id := range []string{"finished", "pending"} {
+		op, err := st.CreateControlOperation(ctx, control.Operation{
+			ID: id, ProjectPath: "/worker", Provider: "codex", SessionKey: "host-key",
+			Invocation: control.Invocation{Capability: control.CapabilityTodoAdd, Args: []byte(`{"project_path":"/worker","text":"test"}`)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		claimed, found, err := st.ClaimNextControlOperation(ctx)
+		if err != nil || !found || claimed.ID != id {
+			t.Fatalf("initial claim: %s, %v, %v", claimed.ID, found, err)
+		}
+		block := model.HumanBlock{Project: op.ProjectPath, Provider: op.Provider, Key: op.SessionKey, Request: "control:" + id, Since: time.Now()}
+		for range 2 {
+			if err := st.RecordHumanBlock(ctx, block); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if id == "finished" {
+			if _, err := st.UpdateControlOperationStatus(ctx, id, control.OperationRunning, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.UpdateControlOperationStatus(ctx, id, control.OperationCompleted, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertPending := func(want string) {
+		t.Helper()
+		blocks, err := st.HumanBlocks(ctx)
+		if err != nil || len(blocks) > 1 || (want == "" && len(blocks) != 0) ||
+			(want != "" && (len(blocks) != 1 || blocks[0].Request != want)) {
+			t.Fatalf("attention after reopening: %v, %v, wanted %q", blocks, err, want)
+		}
+	}
+	assertPending("control:pending")
+	if err := st.RequeueWaitingControlOperations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	assertPending("")
+	if err := st.ReconcileControlHumanBlocks(ctx); err != nil {
+		t.Fatal(err)
+	}
+	claimed, found, err := st.ClaimNextControlOperation(ctx)
+	if err != nil || !found || claimed.ID != "pending" {
+		t.Fatalf("restart claim: %s, %v, %v", claimed.ID, found, err)
+	}
+	assertPending("control:pending")
+	var resolved bool
+	if err := st.db.QueryRowContext(ctx, "SELECT resolved FROM human_blocks WHERE request='control:finished'").Scan(&resolved); err != nil || !resolved {
+		t.Fatalf("stale attention record was not retired: resolved=%v, %v", resolved, err)
+	}
+	finished, err := st.GetControlOperation(ctx, "finished")
+	if err != nil || !finished.Confirmed || finished.Status != control.OperationCompleted {
+		t.Fatalf("completed approval changed: %+v, %v", finished, err)
 	}
 }
