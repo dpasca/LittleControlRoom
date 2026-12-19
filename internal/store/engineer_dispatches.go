@@ -199,40 +199,118 @@ func (s *Store) EngineerDispatchIDsAwaitingCaller(ctx context.Context, callerPro
 	return ids, rows.Err()
 }
 
+// Delivery notices reuse the dispatch outbox; they are not requests.
+const engineerDispatchRequestRows = `origin_operation_id NOT LIKE 'engineer-message-notice:%'
+	AND origin_operation_id NOT LIKE 'control-operation-notice:%'`
+
+type dispatchQueryer interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// engineerMessageSender is the embedded session that proposed a delivered
+// engineer.send_prompt. SessionID is empty until that session announced it.
+type engineerMessageSender struct {
+	projectPath string
+	provider    model.SessionSource
+	key         string
+	sessionID   string
+}
+
+// resolveEngineerMessageSender reports false for operator messages, LCR
+// callbacks and other capabilities: none of them can arm a return address.
+func resolveEngineerMessageSender(ctx context.Context, q dispatchQueryer, message control.EngineerMessage) (engineerMessageSender, bool, error) {
+	if strings.TrimSpace(message.AgentTaskID) != "" || !control.IsExternalOperationID(message.OperationID) {
+		return engineerMessageSender{}, false, nil
+	}
+	var provider, key, projectPath, capability string
+	err := q.QueryRowContext(ctx, `SELECT provider, session_key, project_path, capability FROM control_operations WHERE id = ?`, message.OperationID).
+		Scan(&provider, &key, &projectPath, &capability)
+	if errors.Is(err, sql.ErrNoRows) {
+		return engineerMessageSender{}, false, nil
+	}
+	if err != nil {
+		return engineerMessageSender{}, false, fmt.Errorf("load engineer message caller: %w", err)
+	}
+	sender := engineerMessageSender{
+		projectPath: cleanDispatchPath(projectPath),
+		provider:    sessionSourceFromControlProvider(control.NormalizeProvider(provider)),
+		key:         strings.TrimSpace(key),
+	}
+	if sender.key == "" || sender.projectPath == "" || sender.provider == model.SessionSourceUnknown || control.CapabilityName(capability) != control.CapabilityEngineerSendPrompt {
+		return engineerMessageSender{}, false, nil
+	}
+	err = q.QueryRowContext(ctx, `SELECT provider_session_id FROM engineer_session_bindings
+		WHERE project_path = ? AND provider = ? AND control_session_key = ?`, sender.projectPath, string(sender.provider), sender.key).Scan(&sender.sessionID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return engineerMessageSender{}, false, fmt.Errorf("resolve engineer message caller: %w", err)
+	}
+	sender.sessionID = strings.TrimSpace(sender.sessionID)
+	return sender, true, nil
+}
+
+// repliesToDispatcher reports whether the sender is the worker of an exchange
+// its recipient started. Such a message is a report or question for the
+// dispatcher, not a request, so the dispatcher's next turn is not reported
+// back. When legacy rows exist in both directions, the older one names the
+// dispatcher. Unknown session identities keep the request behaviour.
+func repliesToDispatcher(ctx context.Context, q dispatchQueryer, sender engineerMessageSender, message control.EngineerMessage) (bool, error) {
+	recipientPath := cleanDispatchPath(message.ProjectPath)
+	recipientProvider := string(sessionSourceFromControlProvider(message.Provider))
+	recipientSessionID := strings.TrimSpace(message.TargetSessionID)
+	if sender.sessionID == "" || recipientSessionID == "" {
+		return false, nil
+	}
+	var reverse, forward sql.NullInt64
+	err := q.QueryRowContext(ctx, `SELECT
+		(SELECT MIN(id) FROM engineer_dispatches
+			WHERE worker_project_path = ? AND worker_provider = ? AND worker_session_id IN ('', ?)
+			  AND caller_project_path = ? AND caller_provider = ? AND caller_session_id = ?
+			  AND `+engineerDispatchRequestRows+`),
+		(SELECT MIN(id) FROM engineer_dispatches
+			WHERE caller_project_path = ? AND caller_provider = ? AND (caller_session_id = ? OR caller_session_key = ?)
+			  AND worker_project_path = ? AND worker_provider = ? AND worker_session_id IN ('', ?)
+			  AND `+engineerDispatchRequestRows+`)`,
+		sender.projectPath, string(sender.provider), sender.sessionID, recipientPath, recipientProvider, recipientSessionID,
+		sender.projectPath, string(sender.provider), sender.sessionID, sender.key, recipientPath, recipientProvider, recipientSessionID,
+	).Scan(&reverse, &forward)
+	if err != nil {
+		return false, fmt.Errorf("classify engineer message reply: %w", err)
+	}
+	return reverse.Valid && (!forward.Valid || reverse.Int64 < forward.Int64), nil
+}
+
+// EngineerMessageRepliesToDispatcher reports whether delivering this message
+// would answer the recipient's own earlier request rather than arm a new one.
+func (s *Store) EngineerMessageRepliesToDispatcher(ctx context.Context, message control.EngineerMessage) (bool, error) {
+	if s == nil || s.db == nil {
+		return false, errors.New("store unavailable")
+	}
+	sender, ok, err := resolveEngineerMessageSender(ctx, s.db, message)
+	if err != nil || !ok {
+		return false, err
+	}
+	return repliesToDispatcher(ctx, s.db, sender, message)
+}
+
 // armEngineerDispatchForDelivery records the return address of a delivered
 // embedded-session request, even when the caller did not launch the worker.
 // Receipt retries are idempotent in the surrounding message transaction.
-// Operator messages and LCR callbacks do not create return addresses.
+// Operator messages, LCR callbacks and replies to a dispatcher do not create
+// return addresses.
 func armEngineerDispatchForDelivery(ctx context.Context, tx *sql.Tx, message control.EngineerMessage, now time.Time) error {
-	if strings.TrimSpace(message.AgentTaskID) != "" || !control.IsExternalOperationID(message.OperationID) {
-		return nil
+	sender, ok, err := resolveEngineerMessageSender(ctx, tx, message)
+	if err != nil || !ok {
+		return err
 	}
-	var provider, key, projectPath, capability string
-	err := tx.QueryRowContext(ctx, `SELECT provider, session_key, project_path, capability FROM control_operations WHERE id = ?`, message.OperationID).
-		Scan(&provider, &key, &projectPath, &capability)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("load engineer message caller: %w", err)
-	}
-	key = strings.TrimSpace(key)
-	projectPath = cleanDispatchPath(projectPath)
-	callerProvider := sessionSourceFromControlProvider(control.NormalizeProvider(provider))
-	if key == "" || projectPath == "" || callerProvider == model.SessionSourceUnknown || control.CapabilityName(capability) != control.CapabilityEngineerSendPrompt {
-		return nil
-	}
+	projectPath, callerProvider, key, callerSessionID := sender.projectPath, sender.provider, sender.key, sender.sessionID
 	workerPath := cleanDispatchPath(message.ProjectPath)
 	workerProvider := sessionSourceFromControlProvider(message.Provider)
 	targetSessionID := strings.TrimSpace(message.TargetSessionID)
-	var callerSessionID string
-	err = tx.QueryRowContext(ctx, `SELECT provider_session_id FROM engineer_session_bindings
-		WHERE project_path = ? AND provider = ? AND control_session_key = ?`, projectPath, string(callerProvider), key).Scan(&callerSessionID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("resolve engineer message caller: %w", err)
-	}
 	if projectPath == workerPath && callerProvider == workerProvider && callerSessionID != "" && callerSessionID == targetSessionID {
 		return nil
+	}
+	if reply, err := repliesToDispatcher(ctx, tx, sender, message); err != nil || reply {
+		return err
 	}
 	// Reuse only this caller's exact worker exchange. A stored report waiting
 	// for caller identity must survive a later request, as must other sessions'
@@ -248,8 +326,7 @@ func armEngineerDispatchForDelivery(ctx context.Context, tx *sql.Tx, message con
 			WHERE worker_project_path = ? AND worker_provider = ?
 			  AND (worker_session_id = '' OR worker_session_id = ?)
 			  AND caller_project_path = ? AND caller_provider = ? AND caller_session_key = ?
-			  AND origin_operation_id NOT LIKE 'engineer-message-notice:%'
-			  AND origin_operation_id NOT LIKE 'control-operation-notice:%'
+			  AND `+engineerDispatchRequestRows+`
 			  AND reply_state IN (?, ?)
 			ORDER BY updated_at DESC, id DESC LIMIT 1
 		)

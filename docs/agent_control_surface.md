@@ -423,6 +423,14 @@ also records a return address, including messages to existing sessions the calle
 did not launch and requests from a resumed caller with a new control key. This
 lets one session hand out work across several worktrees and hear back without polling.
 
+A message from a worker to the session that dispatched it is a reply, not a new
+request: it arms no report back to the worker, so a director reading a worker's
+report does not bounce its own turn back to that worker. For each pair of
+sessions the earliest recorded exchange names the dispatcher; rows that older
+versions recorded in both directions keep reporting in that direction only. When
+either session identity is not yet known, the message keeps the request
+behaviour.
+
 Reports are request-scoped. The launch turn is armed. Each later
 `engineer.send_prompt` delivered to that exact worker re-arms the caller's exchange
 or creates one. When an armed worker turn settles, LCR stores a report with the

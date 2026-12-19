@@ -462,6 +462,11 @@ func (m Model) claimEngineerMessageCmd(messageID, targetSessionID string) tea.Cm
 			op, lookupErr := svc.Store().GetControlOperation(ctx, message.OperationID)
 			reportable = lookupErr == nil && op.Capability == control.CapabilityEngineerSendPrompt &&
 				op.ProjectPath != "" && op.SessionKey != ""
+			if reportable {
+				// A worker answering its dispatcher arms no report back.
+				reply, replyErr := svc.Store().EngineerMessageRepliesToDispatcher(ctx, message)
+				reportable = replyErr == nil && !reply
+			}
 		}
 		return engineerMessageClaimedMsg{messageID: messageID, message: message, claimed: claimed, err: err, reportableDispatch: reportable}
 	}
