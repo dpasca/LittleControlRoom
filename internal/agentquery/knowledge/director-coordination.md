@@ -91,6 +91,21 @@ Before doing anything else after a restart, resume or `/handoff`:
 5. Choose structure from explicit fields, exact choice values and IDs. Do not
    infer who to interrupt or what is approved from keywords or names.
 
+## New or moved owner boards
+
+The owning director coordinates with the personal assistant (PA) on the shared
+host config and ensures each new or moved board has exactly one `owner_boards`
+entry. Use the exact checkout path, the board's HTTP root on a numeric loopback
+address with an explicit port, and the same stable board ID as its native
+review watch. Update the existing entry when a board moves. See
+`docs/owner_boards.md` for registration and inventory details.
+
+Check the board inventory and separately verify the director's own native review
+watch and any existing delivery receipts you can observe. Report unknown or
+blocked status when evidence is unavailable. Respect operator confirmations.
+Never submit a fake owner answer, create a duplicate watch, or restart LCR just
+to verify.
+
 ## What cannot be guaranteed
 
 - Native durable click-to-wake exists for boards that append the typed
