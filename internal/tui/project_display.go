@@ -186,14 +186,14 @@ func projectAssessmentRepoFallback(project model.ProjectSummary) string {
 	if project.RepoConflict {
 		return "unmerged files"
 	}
-	if project.WorktreeBranchChanged() {
-		return "branch changed"
-	}
 	if project.RepoDirty {
 		return "dirty worktree"
 	}
 	if projectHasSubmoduleAttention(project) {
 		return repoSubmoduleAttentionPlainText(project)
+	}
+	if project.WorktreeBranchChanged() {
+		return "branch changed"
 	}
 	if project.WorktreePrivate {
 		return "do not merge or push"
@@ -982,9 +982,6 @@ func repoSyncDetailLine(project model.ProjectSummary) string {
 
 func (m Model) repoCombinedDetailValue(project model.ProjectSummary) string {
 	var parts []string
-	if project.WorktreeBranchChanged() {
-		parts = append(parts, detailWarningStyle.Render("branch changed"))
-	}
 	if op, ok := m.pendingGitOperation(project.Path); ok {
 		parts = append(parts, detailValueStyle.Render(op.summaryText()))
 	} else if project.RepoConflict {
@@ -1103,7 +1100,7 @@ func projectShowsRemoteSyncStatus(project model.ProjectSummary) bool {
 	if !projectUsesRepoUI(project) {
 		return false
 	}
-	return project.WorktreeKind != model.WorktreeKindLinked
+	return project.WorktreeKind != model.WorktreeKindLinked || project.WorktreeBranchChanged()
 }
 
 func repoSyncDetailStyle(status model.RepoSyncStatus) lipgloss.Style {

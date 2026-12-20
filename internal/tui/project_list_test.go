@@ -1849,3 +1849,40 @@ func TestRenderFooterDetailOmitsScrollHint(t *testing.T) {
 		t.Fatalf("renderFooter() should not advertise detail scrolling in the footer: %q", rendered)
 	}
 }
+
+func TestBranchChangedFlagKeepsRepositoryWarningsAndExplainsLegend(t *testing.T) {
+	child := model.ProjectSummary{
+		Name: "lane", Path: "/tmp/fixture-lane", WorktreeKind: model.WorktreeKindLinked,
+		WorktreeInitialBranch: "original", RepoBranch: "repurposed", WorktreeParentBranch: "master",
+		RepoSyncStatus: model.RepoSyncNoUpstream, PresentOnDisk: true,
+	}
+	m := Model{projects: []model.ProjectSummary{child}}
+	plain := func(project model.ProjectSummary) string {
+		return ansi.Strip(m.projectRepoWarningIndicator(project, 0) + projectBranchChangedIndicator(project))
+	}
+	if got := plain(child); got != " B" {
+		t.Fatalf("clean branch change and no upstream: %q", got)
+	}
+	child.WorktreeMergeStatus = model.WorktreeMergeStatusNotMerged
+	if got := plain(child); got != "MB" {
+		t.Fatalf("recorded-parent integration and branch change: %q", got)
+	}
+	child.RepoSyncStatus = model.RepoSyncBehind
+	if got := plain(child); got != "!B" {
+		t.Fatalf("sync and branch change: %q", got)
+	}
+	child.RepoDirty, child.RepoBehindCount = true, 2
+	if got := plain(child); got != "!B" {
+		t.Fatalf("dirty checkout and branch change: %q", got)
+	}
+	detail := ansi.Strip(m.repoCombinedDetailValue(child))
+	if !strings.Contains(detail, "dirty") || !strings.Contains(detail, "behind 2") {
+		t.Fatalf("detail hid repository state: %q", detail)
+	}
+	list := ansi.Strip(m.renderProjectList(110, 8))
+	for _, text := range []string{"B branch changed", "! repo warning", "M pending integration", "u unread"} {
+		if !strings.Contains(list, text) {
+			t.Fatalf("list missing %q: %q", text, list)
+		}
+	}
+}

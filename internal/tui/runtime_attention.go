@@ -232,6 +232,13 @@ func projectAttentionLabel(project model.ProjectSummary) string {
 	return projectAttentionLabelForScore(project.AttentionScore)
 }
 
+func projectBranchChangedIndicator(project model.ProjectSummary) string {
+	if project.WorktreeBranchChanged() {
+		return detailWarningStyle.Render("B")
+	}
+	return " "
+}
+
 // projectRepoWarningIndicator returns a styled repo-state indicator.
 // Resolver/git work → cyan spinner, resolver attention → warning,
 // conflict → pulsing violet "!", dirty worktree → red "!",
@@ -269,9 +276,6 @@ func (m Model) projectRepoWarningIndicator(project model.ProjectSummary, spinner
 	if state, ok := m.repositoryIntegrityStateForProject(project.Path); ok && state.Displaced && model.NormalizeRepositoryIntegrityMode(state.Mode) != model.RepositoryIntegrityModeOff {
 		return detailWarningStyle.Render("!")
 	}
-	if project.WorktreeBranchChanged() {
-		return detailWarningStyle.Render("!")
-	}
 	if project.RepoDirty {
 		return detailDangerStyle.Render("!")
 	}
@@ -279,6 +283,9 @@ func (m Model) projectRepoWarningIndicator(project model.ProjectSummary, spinner
 		return detailWarningStyle.Render("!")
 	}
 	if projectIsOrphanedWorktree(project) {
+		return detailWarningStyle.Render("!")
+	}
+	if project.WorktreeBranchChanged() && project.RepoSyncStatus != model.RepoSyncNoUpstream && repoSyncWarning(project.RepoSyncStatus) {
 		return detailWarningStyle.Render("!")
 	}
 	if worktreeHasPendingIntegration(project) {
@@ -290,7 +297,7 @@ func (m Model) projectRepoWarningIndicator(project model.ProjectSummary, spinner
 	if projectIsWorktreeRoot(project) && m.orphanedWorktreeCount(projectWorktreeRootPath(project)) > 0 {
 		return detailWarningStyle.Render("!")
 	}
-	if projectShowsRemoteSyncStatus(project) && repoSyncWarning(project.RepoSyncStatus) {
+	if project.WorktreeKind != model.WorktreeKindLinked && projectShowsRemoteSyncStatus(project) && repoSyncWarning(project.RepoSyncStatus) {
 		return detailWarningStyle.Render("!")
 	}
 	return " "

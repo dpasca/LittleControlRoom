@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -1090,6 +1091,7 @@ func (m Model) renderProjectList(width, height int) string {
 		return message
 	}
 
+	showBranchLegend := slices.ContainsFunc(m.projects, model.ProjectSummary.WorktreeBranchChanged)
 	headerRows := 1
 	if tabs != "" {
 		headerRows++
@@ -1098,6 +1100,9 @@ func (m Model) renderProjectList(width, height int) string {
 		height = headerRows + 2
 	}
 	visible := height - headerRows
+	if showBranchLegend {
+		visible--
+	}
 	if visible < 1 {
 		visible = 1
 	}
@@ -1236,7 +1241,12 @@ func (m Model) renderProjectList(width, height int) string {
 		}
 		last := formatListActivityTime(now, p.LastActivity)
 		flagIndicators := m.projectRepoWarningIndicator(p, m.spinnerFrame) + projectUnreadIndicator(p, now, stallThreshold)
-		attention := projectAttentionLabelForScore(m.projectAttentionScore(p))
+		flagWidth := 4
+		if showBranchLegend {
+			flagIndicators += projectBranchChangedIndicator(p)
+			flagWidth--
+		}
+		attention := strings.TrimSpace(projectAttentionLabelForScore(m.projectAttentionScore(p)))
 		namePrefix := ""
 		nameLabel := projectListName(p, p.Name)
 		statusText := projectListStatusAt(p, now, stallThreshold)
@@ -1466,7 +1476,7 @@ func (m Model) renderProjectList(width, height int) string {
 		row := lipgloss.JoinHorizontal(
 			lipgloss.Top,
 			cellStyle(selectionMarkerStyle).Render(selectionMarker),
-			flagIndicators+cellStyle(lipgloss.NewStyle().Width(4).Align(lipgloss.Right).Bold(selectedRow)).Render(attention),
+			flagIndicators+cellStyle(lipgloss.NewStyle().Width(flagWidth).Align(lipgloss.Right).Bold(selectedRow)).Render(attention),
 			" ",
 			cellStyle(statusStyle.Width(8)).Render(statusText),
 			" ",
@@ -1493,6 +1503,9 @@ func (m Model) renderProjectList(width, height int) string {
 			row = rowStyle.Render(row)
 		}
 		rows = append(rows, row)
+	}
+	if showBranchLegend {
+		rows = append(rows, detailMutedStyle.Render(truncateText("B branch changed · ! repo warning · M pending integration · u unread", width)))
 	}
 	if end < len(m.projects) {
 		rows = append(rows, fmt.Sprintf("... %d more rows", len(m.projects)-end))

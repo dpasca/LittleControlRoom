@@ -490,7 +490,7 @@ func BuildProjectDetailOverview(project model.ProjectSummary, options BuildOptio
 		surface.WrappedField(
 			"Worktree warning",
 			fmt.Sprintf(
-				"Branch changed from %s to %s. The checkout may have been repurposed; its folder and origin TODO can still describe the original task.",
+				"B · Branch changed from %s to %s. The checkout may have been repurposed. Its folder and origin TODO can still describe the original task. This flag describes branch identity.",
 				strings.TrimSpace(project.WorktreeInitialBranch),
 				strings.TrimSpace(project.RepoBranch),
 			),
