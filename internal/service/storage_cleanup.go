@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"lcroom/internal/browserctl"
-	"lcroom/internal/codexstate"
 	"lcroom/internal/events"
 	"lcroom/internal/model"
 
@@ -127,9 +126,13 @@ func (s *Service) RunStorageCleanup(ctx context.Context) {
 	}
 	pressured := make(map[uint64]bool)
 	lastIssue := ""
+	incidents := make(map[uint64]storagePressureLevel)
+	lastPressureIssue := false
 	var lastDiagnosticCleanup time.Time
 	for ctx.Err() == nil {
-		s.sampleCodexDiskSpace()
+		sampleCtx, cancelSample := context.WithTimeout(ctx, storageCleanupTimeout)
+		s.sampleStorageHeadroom(sampleCtx, incidents)
+		cancelSample()
 		if now := time.Now(); now.Sub(lastDiagnosticCleanup) >= 24*time.Hour {
 			lastDiagnosticCleanup = now
 			pass, cancel := context.WithTimeout(ctx, storageCleanupTimeout)
@@ -145,10 +148,11 @@ func (s *Service) RunStorageCleanup(ctx context.Context) {
 		pass, cancel := context.WithTimeout(ctx, storageCleanupTimeout)
 		issue := s.reclaimWorktreeOutputs(pass, pressured, DiskSpaceAt)
 		cancel()
-		if issue != lastIssue && issue != "" && ctx.Err() == nil {
+		pressureIssue := strings.HasPrefix(issue, "Disk pressure persists (")
+		if issue != "" && ctx.Err() == nil && ((pressureIssue && !lastPressureIssue) || (!pressureIssue && issue != lastIssue)) {
 			log.Print(issue)
 		}
-		lastIssue = issue
+		lastIssue, lastPressureIssue = issue, pressureIssue
 		timer := time.NewTimer(storageCleanupInterval)
 		select {
 		case <-ctx.Done():
@@ -157,24 +161,6 @@ func (s *Service) RunStorageCleanup(ctx context.Context) {
 		case <-timer.C:
 		}
 	}
-}
-
-func (s *Service) sampleCodexDiskSpace() {
-	space, err := DiskSpaceAt(codexstate.ResolveHomeRoot(s.Config().CodexHome))
-	if err != nil {
-		s.codexDiskSpace.Store(nil)
-		return
-	}
-	s.codexDiskSpace.Store(&space)
-}
-
-func (s *Service) CachedCodexDiskSpace() (DiskSpace, bool) {
-	if s != nil {
-		if space := s.codexDiskSpace.Load(); space != nil {
-			return *space, true
-		}
-	}
-	return DiskSpace{}, false
 }
 
 func (s *Service) reclaimWorktreeOutputs(ctx context.Context, pressured map[uint64]bool, spaceAt func(string) (DiskSpace, error)) string {

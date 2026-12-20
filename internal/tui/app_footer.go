@@ -337,8 +337,15 @@ func (m Model) dashboardStorageAction(width int) string {
 			action = footerNavAction("Storage", "Codex orphans · "+formatCodexCleanupBytes(size)+" ›").render()
 		}
 	}
-	if space, known := m.svc.CachedCodexDiskSpace(); known && space.Available < space.Low && width >= 36 {
-		return renderFooterAlert(fmt.Sprintf("Disk %.1f GiB free", float64(space.Available)/(1<<30))) + "  " + action
+	if headroom, alert := m.svc.CachedStorageHeadroom(); alert && width >= 36 {
+		label := fmt.Sprintf("%s · %.1f GiB free", headroom.Label(), float64(headroom.Space.Available)/(1<<30))
+		if width >= 85 {
+			label += " · " + headroom.Area
+			if headroom.ReviewCandidates > 0 && !m.privacyMode {
+				label += fmt.Sprintf(" · check %s (%d candidates)", headroom.ReviewWorkspace, headroom.ReviewCandidates)
+			}
+		}
+		return renderFooterAlert(truncateText(label, max(1, width-lipgloss.Width(action)-2))) + "  " + action
 	}
 	return action
 }

@@ -133,7 +133,7 @@ type Service struct {
 	codexCleanupAuditMu     sync.RWMutex
 	codexCleanupAuditLatest CodexCleanupAuditSnapshot
 	codexCleanupAuditEvery  time.Duration
-	codexDiskSpace          atomic.Pointer[DiskSpace]
+	storageHeadroom         atomic.Pointer[StorageHeadroom]
 	codexOrphanBytes        atomic.Int64
 	codexReviewAfter        atomic.Int64
 }
