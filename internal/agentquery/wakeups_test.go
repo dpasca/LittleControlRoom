@@ -171,3 +171,35 @@ func TestEngineerBoardWatchStatusExactWatchIDIsScopedAndUncapped(t *testing.T) {
 		t.Fatalf("list included history: %s", text)
 	}
 }
+
+func TestManagerScheduleListRespectsRoleAudienceAndRevision(t *testing.T) {
+	f := newResponsibilityFixture(t)
+	role := f.designate("integration_manager", f.manager, 14, control.ResponsibilityAudience{
+		Kind: control.ResponsibilityAudienceProjects, ProjectPaths: []string{f.caller},
+	})
+	spec := control.ManagerScheduleInput{
+		Role: role.Role, ProjectPath: f.manager, Revision: role.Revision, Provider: control.ProviderClaudeCode,
+		SessionID: "resources-session", Duty: "Read Git refs", LocalTime: "09:00", Timezone: "Asia/Tokyo", Days: 7,
+	}
+	if err := f.db.CreateManagerSchedule(t.Context(), "approved", spec, f.now); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := json.Marshal(map[string]string{"project_path": f.manager})
+	assertVisible := func(origin string, want bool) {
+		t.Helper()
+		got, err := f.executor(origin, "").Execute(t.Context(), QueryEngineerWakeupList, args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(got["manager_schedules"])
+		if strings.Contains(string(raw), spec.SessionID) != want {
+			t.Fatalf("schedule visibility for %s = %s, want %t", origin, raw, want)
+		}
+	}
+	assertVisible(f.manager, true)
+	assertVisible(f.caller, true)
+	assertVisible(f.outsider, false)
+	f.revoke(role.Role)
+	assertVisible(f.caller, false)
+	assertVisible(f.manager, true)
+}

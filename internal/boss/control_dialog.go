@@ -143,7 +143,7 @@ func (m Model) renderControlConfirmationDialog(bodyW, bodyH int) string {
 
 func scrollableTodoConfirmation(inv control.Invocation) bool {
 	switch inv.Capability {
-	case control.CapabilityTodoAdd, control.CapabilityTodoCreateWorktreeAndStartEngineer, control.CapabilityTodoRepairOwner:
+	case control.CapabilityTodoAdd, control.CapabilityTodoCreateWorktreeAndStartEngineer, control.CapabilityTodoRepairOwner, control.CapabilityManagerSchedule, control.CapabilityManagerScheduleStop:
 		return true
 	case control.CapabilityEngineerSendPrompt:
 		input, err := engineerSendPromptInputFromInvocation(inv)
@@ -158,6 +158,10 @@ func (m Model) controlConfirmationTitle() string {
 		return "Control Action"
 	}
 	switch m.pendingControl.Invocation.Capability {
+	case control.CapabilityManagerSchedule:
+		return "Recurring Manager Check"
+	case control.CapabilityManagerScheduleStop:
+		return "Stop Recurring Manager Check"
 	case control.CapabilityWorktreeRemove:
 		return "Delete Worktree"
 	case control.CapabilityEngineerSendPrompt:
@@ -281,6 +285,25 @@ func (m Model) renderStructuredControlConfirmationContent(width int) string {
 		return ""
 	}
 	switch m.pendingControl.Invocation.Capability {
+	case control.CapabilityManagerSchedule:
+		var input control.ManagerScheduleInput
+		if json.Unmarshal(m.pendingControl.Invocation.Args, &input) == nil {
+			lines := []string{
+				renderBossControlPath("Manager checkout", input.ProjectPath, width),
+				renderBossControlPath("Role revision", fmt.Sprintf("%s / %d", input.Role, input.Revision), width),
+				renderBossControlPath("Exact session", input.Provider.Label()+" / "+input.SessionID, width),
+				renderBossControlPath("Cadence", fmt.Sprintf("Daily %s %s for %d days, ending earlier if the designation expires", input.LocalTime, input.Timezone, input.Days), width),
+			}
+			lines = append(lines, wrappedBlockLines("Read-only duty. No tool approvals, fallback session, or catch-up after the 15-minute grace window.", width)...)
+			lines = append(lines, bossControlSectionStyle.Render("Duty"))
+			lines = append(lines, wrappedBlockLines(input.Duty, width)...)
+			return strings.Join(lines, "\n")
+		}
+	case control.CapabilityManagerScheduleStop:
+		var input control.ManagerScheduleStopInput
+		if json.Unmarshal(m.pendingControl.Invocation.Args, &input) == nil {
+			return renderBossControlDetail("Schedule", input.ID, width) + "\n" + renderBossControlDetail("Action", input.Action, width)
+		}
 	case control.CapabilityAgentTaskCreate:
 		var input control.AgentTaskCreateInput
 		if err := json.Unmarshal(m.pendingControl.Invocation.Args, &input); err == nil {

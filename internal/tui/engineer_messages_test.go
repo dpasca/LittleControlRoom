@@ -300,3 +300,42 @@ func TestStructuredReviewResumesDormantCallerAndWaitsForBusyOne(t *testing.T) {
 		t.Fatalf("changed caller accepted: %+v", d)
 	}
 }
+
+func TestManagerScheduleWaitsForExactIdleSession(t *testing.T) {
+	path := t.TempDir()
+	live := &fakeCodexSession{projectPath: path, snapshot: codexapp.Snapshot{
+		Provider: codexapp.ProviderClaudeCode, ThreadID: "director", Started: true,
+		Busy: true, Phase: codexapp.SessionPhaseRunning, BackgroundInputSupported: true,
+		BackgroundTasks: []codexapp.BackgroundTaskSnapshot{{ID: "worker"}},
+	}}
+	launches := 0
+	manager := codexapp.NewManagerWithFactory(func(codexapp.LaunchRequest, func()) (codexapp.Session, error) {
+		launches++
+		return live, nil
+	})
+	m := Model{codexManager: manager, allProjects: []model.ProjectSummary{{Path: path, PresentOnDisk: true}}}
+	message := control.EngineerMessage{
+		OperationID: control.ManagerOccurrenceOperation("schedule", time.Now()),
+		ProjectPath: path, Provider: control.ProviderClaudeCode, TargetSessionID: "director",
+		SessionMode: control.SessionModeResumeOrNew,
+	}
+	if got := m.engineerMessageDisposition(message); !got.wait || got.deliver || launches != 0 {
+		t.Fatalf("unopened session must wait without launching: %+v, launches=%d", got, launches)
+	}
+	if _, _, err := manager.Open(codexapp.LaunchRequest{ProjectPath: path, Provider: codexapp.ProviderClaudeCode}); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.engineerMessageDisposition(message); !got.wait || got.deliver || got.waitReason != "recipient-busy" {
+		t.Fatalf("busy session must wait without steering: %+v", got)
+	}
+	live.snapshot.Busy = false
+	live.snapshot.Phase = codexapp.SessionPhaseIdle
+	live.snapshot.BackgroundTasks = nil
+	if got := m.engineerMessageDisposition(message); !got.deliver || got.bindSessionID != "director" || launches != 1 {
+		t.Fatalf("idle exact session was not selected: %+v, launches=%d", got, launches)
+	}
+	live.snapshot.ThreadID = "replacement"
+	if got := m.engineerMessageDisposition(message); got.failure == nil || got.deliver {
+		t.Fatalf("replacement session was accepted: %+v", got)
+	}
+}

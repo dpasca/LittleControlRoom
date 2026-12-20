@@ -336,7 +336,10 @@ func (s *Store) RequeueDeliveringEngineerMessages(ctx context.Context) error {
 	}
 	_, err := s.db.ExecContext(ctx, `
 		UPDATE engineer_messages
-		SET state = ?, last_error = ?, updated_at = ?, submission_uncertain = 1
+		SET state = CASE WHEN operation_id LIKE 'manager-check:%' THEN 'failed' ELSE ? END,
+		    last_error = CASE WHEN operation_id LIKE 'manager-check:%'
+		      THEN 'Recurring check may have been submitted before restart; refusing replay.' ELSE ? END,
+		    updated_at = ?, submission_uncertain = 1
 		WHERE state = ?
 	`, string(control.EngineerMessageQueued), "Delivery was interrupted by an LCR restart; retrying.", time.Now().Unix(), string(control.EngineerMessageDelivering))
 	if err != nil {
@@ -399,6 +402,10 @@ func (s *Store) RequeueStaleDeliveringTaskCallbacks(ctx context.Context, olderTh
 }
 
 func (s *Store) ClaimEngineerMessage(ctx context.Context, id, targetSessionID string) (control.EngineerMessage, bool, error) {
+	return s.claimEngineerMessageAt(ctx, id, targetSessionID, time.Now())
+}
+
+func (s *Store) claimEngineerMessageAt(ctx context.Context, id, targetSessionID string, now time.Time) (control.EngineerMessage, bool, error) {
 	if s == nil || s.db == nil {
 		return control.EngineerMessage{}, false, errors.New("store unavailable")
 	}
@@ -421,7 +428,7 @@ func (s *Store) ClaimEngineerMessage(ctx context.Context, id, targetSessionID st
 			updated_at = ?
 		WHERE id = ? AND state = ? AND (follow_current_session = 0 OR ? <> '') AND deliver_at <= ?
 		  AND (expires_at = 0 OR expires_at >= ?) AND `+engineerMessageTargetNotReplaced+`
-	`, string(control.EngineerMessageDelivering), targetSessionID, time.Now().Unix(), id, string(control.EngineerMessageQueued), targetSessionID, time.Now().Unix(), time.Now().Unix())
+	`, string(control.EngineerMessageDelivering), targetSessionID, now.Unix(), id, string(control.EngineerMessageQueued), targetSessionID, now.Unix(), now.Unix())
 	if err != nil {
 		return control.EngineerMessage{}, false, fmt.Errorf("claim engineer message: %w", err)
 	}
@@ -514,6 +521,11 @@ func (s *Store) recordEngineerMessageState(ctx context.Context, id string, state
 	`, string(state), clearTarget, targetSessionID, targetSessionID, errText, now.Unix(), deliveredAt, id)
 	if err != nil {
 		return control.EngineerMessage{}, fmt.Errorf("record engineer message state: %w", err)
+	}
+	if errors.Is(stateErr, errManagerOccurrenceMissed) {
+		if _, err := tx.ExecContext(ctx, "UPDATE manager_schedule_runs SET outcome='missed' WHERE message_id=?", id); err != nil {
+			return control.EngineerMessage{}, err
+		}
 	}
 	current.State = state
 	if clearTarget || targetSessionID != "" {
@@ -691,7 +703,7 @@ func (s *Store) ListScheduledEngineerMessages(ctx context.Context, limit int) ([
 		limit = 50
 	}
 	rows, err := s.db.QueryContext(ctx, engineerMessageSelect+`
-		WHERE state IN (?, ?) AND deliver_at > 0
+		WHERE state IN (?, ?) AND deliver_at > 0 AND operation_id NOT LIKE 'manager-check:%'
 		ORDER BY deliver_at ASC, id ASC LIMIT ?
 	`, string(control.EngineerMessageQueued), string(control.EngineerMessageDelivering), limit)
 	if err != nil {
@@ -750,7 +762,11 @@ func (s *Store) ExpireOverdueEngineerMessages(ctx context.Context, now time.Time
 		if message.ExpiresAt.IsZero() || !message.ExpiresAt.Before(now) {
 			reason = ErrExactMessagePermissionEnded.Error()
 		}
-		updated, err := s.recordEngineerMessageState(ctx, message.ID, control.EngineerMessageFailed, "", reason, errors.New(reason), "", true)
+		stateErr := errors.New(reason)
+		if control.IsManagerOccurrence(message.OperationID) {
+			stateErr = fmt.Errorf("%s: %w", reason, errManagerOccurrenceMissed)
+		}
+		updated, err := s.recordEngineerMessageState(ctx, message.ID, control.EngineerMessageFailed, "", reason, stateErr, "", true)
 		if err != nil {
 			return expired, err
 		}
@@ -771,7 +787,7 @@ func (s *Store) CancelScheduledEngineerMessage(ctx context.Context, id string) (
 	if err != nil {
 		return control.EngineerMessage{}, false, err
 	}
-	if !message.Scheduled() || message.State != control.EngineerMessageQueued {
+	if !message.Scheduled() || message.State != control.EngineerMessageQueued || control.IsManagerOccurrence(message.OperationID) {
 		return message, false, nil
 	}
 	reason := "Wakeup canceled by the operator."

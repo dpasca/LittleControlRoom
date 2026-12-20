@@ -13,7 +13,7 @@ const wakeupScanLimit = 200
 
 func engineerWakeupListCapability() Capability {
 	return collectionCapability(QueryEngineerWakeupList, DomainEngineer, ScopeProject,
-		"List scheduled wakeups for one visible project that have not been delivered, soonest first, with their target session, missed-after time, and unattended grant. Check this before scheduling to avoid duplicates. Pass a wakeup_id to engineer.cancel_wakeup to withdraw one this session scheduled.",
+		"List undelivered one-off wakeups for one visible project, plus visible recurring manager schedules with their next run and delivery outcomes. Use engineer.cancel_wakeup for a one-off and responsibility.schedule_stop for a recurring schedule.",
 		SensitivityContent,
 		pagedSchema(map[string]any{
 			"project_path": stringProperty("Exact project path. Defaults to the originating project.", 1),
@@ -56,6 +56,33 @@ func (e *Executor) engineerWakeupList(ctx context.Context, raw json.RawMessage) 
 		return nil, err
 	}
 	result["project"] = projectReference(project)
+	if reader, ok := e.reader.(interface {
+		ListManagerSchedules(context.Context, string) ([]control.ManagerSchedule, error)
+	}); ok {
+		schedules, err := reader.ListManagerSchedules(ctx, path)
+		if err != nil {
+			return nil, err
+		}
+		visible := make([]control.ManagerSchedule, 0, len(schedules))
+		if e.originProjectPath == "" && e.disclosure == DisclosureHost || e.originProjectPath == path {
+			visible = schedules
+		} else if registry, ok := e.reader.(responsibilityReader); ok && len(schedules) != 0 {
+			roles, err := registry.ListResponsibilities(ctx)
+			if err != nil {
+				return nil, err
+			}
+			for _, schedule := range schedules {
+				for _, role := range roles {
+					if role.Role == schedule.Role && role.ProjectPath == path && role.Revision == schedule.Revision &&
+						role.RevokedAt.IsZero() && role.ExpiresAt.After(now) && role.Audience.Includes(e.originProjectPath, path) {
+						visible = append(visible, schedule)
+						break
+					}
+				}
+			}
+		}
+		result["manager_schedules"] = visible
+	}
 	return result, nil
 }
 

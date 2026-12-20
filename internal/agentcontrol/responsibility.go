@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"lcroom/internal/control"
 )
@@ -98,4 +99,36 @@ func (e *Executor) responsibilityProjectVisible(ctx context.Context, path string
 		return false
 	}
 	return !project.CategoryPrivate || sameCheckoutPath(project.Path, e.originProjectPath) || e.scope == control.AuthorityScopeHost
+}
+
+func (e *Executor) preflightManagerSchedule(ctx context.Context, invocation control.Invocation) error {
+	var path, role string
+	var revision int64
+	var create control.ManagerScheduleInput
+	if invocation.Capability == control.CapabilityManagerScheduleStop {
+		var input control.ManagerScheduleStopInput
+		if err := json.Unmarshal(invocation.Args, &input); err != nil {
+			return err
+		}
+		schedule, err := e.store.ManagerSchedule(ctx, input.ID)
+		if err != nil {
+			return errResponsibilityNotVisible
+		}
+		path, role, revision = schedule.ProjectPath, schedule.Role, schedule.Revision
+	} else {
+		if err := json.Unmarshal(invocation.Args, &create); err != nil {
+			return err
+		}
+		path, role, revision = create.ProjectPath, create.Role, create.Revision
+	}
+	record, err := e.store.GetResponsibility(ctx, role)
+	if err != nil || record.ProjectPath != path || record.Revision != revision ||
+		!e.responsibilityProjectVisible(ctx, path) ||
+		(e.scope != control.AuthorityScopeHost && !record.Audience.Includes(e.originProjectPath, path)) {
+		return errResponsibilityNotVisible
+	}
+	if invocation.Capability == control.CapabilityManagerSchedule {
+		return e.store.ValidateManagerScheduleTarget(ctx, create, time.Now())
+	}
+	return nil
 }

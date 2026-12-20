@@ -203,6 +203,7 @@ func (m Model) loadEngineerMessagesCmd(recoverDeliveries bool) tea.Cmd {
 			}
 		}
 		expired, expireErr := svc.Store().ExpireOverdueEngineerMessages(ctx, time.Now())
+		expireErr = errors.Join(expireErr, svc.Store().ManagerScheduleTick(ctx, time.Now()))
 		requeued, requeueErr := svc.Store().RequeueStaleDeliveringTaskCallbacks(ctx, time.Now().Add(-engineerMessageStaleDeliveryAfter))
 		expireErr = errors.Join(expireErr, requeueErr)
 		noticeErr := svc.QueuePendingEngineerDispatchReplies(ctx, engineerMessagePollLimit)
@@ -310,6 +311,21 @@ func (m Model) engineerMessageDisposition(message control.EngineerMessage) engin
 		return engineerMessageDisposition{project: project, failure: errors.New("engineer message provider is unavailable")}
 	}
 	snapshot, live := m.liveEmbeddedSnapshotForProject(project.Path, provider)
+	if control.IsManagerOccurrence(message.OperationID) {
+		if message.SubmissionUncertain {
+			return engineerMessageDisposition{project: project, failure: errors.New("recurring check submission was interrupted; refusing to replay")}
+		}
+		if !live || !snapshot.Started {
+			return engineerMessageDisposition{project: project, wait: true, waitReason: "recipient-unavailable", waitStatus: "Recurring check waits for the exact existing session."}
+		}
+		if snapshot.ThreadID != message.TargetSessionID {
+			return engineerMessageDisposition{project: project, failure: errors.New("recurring check target session changed")}
+		}
+		if embeddedSessionBlocksProviderSwitch(snapshot) || snapshot.Compacting || len(snapshot.BackgroundTasks) != 0 {
+			return engineerMessageDisposition{project: project, wait: true, waitReason: "recipient-busy", waitStatus: "Recurring check waits for the exact session to become idle."}
+		}
+		return engineerMessageDisposition{project: project, deliver: true, bindSessionID: message.TargetSessionID}
+	}
 	forceNew := message.SessionMode == control.SessionModeNew || startIfClosed && !live
 	if !forceNew && !live && message.FollowCurrentSession {
 		status := fmt.Sprintf("Message is waiting for an open %s session.", provider.Label())
@@ -488,6 +504,15 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 		return m, m.requestEngineerMessagesPollCmd()
 	}
 	message := msg.message
+	if control.IsManagerOccurrence(message.OperationID) {
+		disposition := m.engineerMessageDisposition(message)
+		if disposition.failure != nil {
+			return m, m.recordEngineerMessageStateCmd(message, control.EngineerMessageFailed, "", disposition.failure.Error(), disposition.failure)
+		}
+		if !disposition.deliver {
+			return m, m.recordEngineerMessageWaitingCmd(message, disposition)
+		}
+	}
 	project, err := m.resolveControlProjectRef(message.ProjectPath, "")
 	if err != nil {
 		return m, m.recordEngineerMessageWaitingCmd(message, engineerMessageDisposition{
@@ -507,13 +532,17 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 		return m, m.recordEngineerMessageWaitingCmd(message, engineerMessageProviderBlocked(project, block))
 	}
 	options := embeddedLaunchOptions{
-		requireLiveIdle:      message.AgentTaskRevision > 0,
-		requireLiveSession:   message.FollowCurrentSession || startIfClosed && !forceNew,
-		requireNoLiveSession: startIfClosed && forceNew,
-		keepExistingProvider: true,
+		requireLiveIdle:         message.AgentTaskRevision > 0 || control.IsManagerOccurrence(message.OperationID),
+		requireLiveSession:      message.FollowCurrentSession || startIfClosed && !forceNew || control.IsManagerOccurrence(message.OperationID),
+		requireExactLiveSession: control.IsManagerOccurrence(message.OperationID),
+		requireNoLiveSession:    startIfClosed && forceNew,
+		keepExistingProvider:    true,
 		submissionCheck: func() error {
 			ctx, cancel := context.WithTimeout(context.Background(), engineerMessageStoreTimeout)
 			defer cancel()
+			if control.IsManagerOccurrence(message.OperationID) {
+				return m.svc.Store().ValidateManagerOccurrence(ctx, message, time.Now())
+			}
 			if message.AgentTaskRevision > 0 {
 				return m.svc.Store().ValidateTaskReviewDelivery(ctx, message)
 			}
@@ -557,7 +586,9 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 		return m, m.recordEngineerMessageStateCmd(message, control.EngineerMessageQueued, targetSessionID, status, nil)
 	}
 	cmd = m.todoEngineerLaunchTrackingCmd(message.ProjectPath, message.TodoID, cmd)
-	m.registerWakeupGrant(message)
+	if !control.IsManagerOccurrence(message.OperationID) {
+		m.registerWakeupGrant(message)
+	}
 	return m, m.engineerMessageDeliveryCmd(message, cmd)
 }
 
@@ -656,7 +687,11 @@ func (m Model) engineerMessageDeliveryCmd(message control.EngineerMessage, cmd t
 			targetSessionID = strings.TrimSpace(opened.snapshot.ThreadID)
 		}
 		startIfClosed := message.SessionMode == control.SessionModeStartIfClosed
-		if (message.FollowCurrentSession || startIfClosed) && !message.SubmissionUncertain && errors.Is(stateErr, codexapp.ErrCurrentSessionUnavailable) {
+		if control.IsManagerOccurrence(message.OperationID) && errors.Is(stateErr, codexapp.ErrCurrentSessionUnavailable) {
+			state, stateErr = control.EngineerMessageQueued, nil
+			status = "Recurring check waits for its exact session before the deadline."
+			opened.deliveryDeferred = true
+		} else if (message.FollowCurrentSession || startIfClosed) && !message.SubmissionUncertain && errors.Is(stateErr, codexapp.ErrCurrentSessionUnavailable) {
 			state = control.EngineerMessageQueued
 			stateErr = nil
 			targetSessionID = ""

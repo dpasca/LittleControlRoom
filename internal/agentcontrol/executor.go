@@ -151,6 +151,11 @@ func (e *Executor) Propose(ctx context.Context, capabilityName string, arguments
 		}
 		invocation.Args, _ = json.Marshal(args)
 	}
+	if !finishedReplay && (capability.Name == control.CapabilityManagerSchedule || capability.Name == control.CapabilityManagerScheduleStop) {
+		if err := e.preflightManagerSchedule(ctx, invocation); err != nil {
+			return nil, err
+		}
+	}
 	if capability.Name == control.CapabilityEngineerCancelWakeup {
 		if len(resumeOnSuccess) > 0 && resumeOnSuccess[0] {
 			return nil, errors.New("wakeup cancellation is immediate and does not support resume_on_success")

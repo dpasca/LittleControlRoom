@@ -115,3 +115,31 @@ prompt. The normal confirmation and collaboration rules apply.
 A provider session or MCP server started from an LCR build without these
 capabilities does not list them. Resume or reopen it after the update.
 Nothing is injected into existing conversations.
+
+## Optional recurring checks
+
+For an operator-requested recurring check, look up the active responsibility
+and inspect the exact manager session. Propose `responsibility.schedule` with
+the role, current revision, manager checkout, exact provider and session ID,
+read-only duty, local `HH:MM`, IANA timezone, and a duration of 1–30 days.
+For example, an Integration Manager may report on Git status daily at 09:00
+in `Asia/Tokyo` for seven days. The operator approves that exact schedule once.
+These checks add no tool approvals. The duty is an instruction to the manager.
+The selected provider still applies the session's existing permissions.
+
+Use `/wakeups` or `engineer.wakeup_list` for the next slot and outcomes. Pause
+or cancel with `/wakeups` or the operator-confirmed
+`responsibility.schedule_stop`. Pause is a stop: resume by proposing a fresh
+schedule. A check waits up to 15 minutes for the exact existing session to be
+idle. It cannot open or replace a session. Downtime beyond the grace window
+is reported as missed. A delivered wakeup means the prompt was submitted.
+Inspect the manager's report separately for completion.
+The LCR TUI host must be running, and the manager session must be open there
+at the scheduled time or during the grace window. Following a restart, reopen
+the same manager conversation if it has not been restored. An uncertain
+submission is recorded as failed and is never replayed.
+
+Before rolling back to a build that predates recurring checks, cancel the
+schedules in `/wakeups` and verify that no occurrence is still delivering.
+Earlier LCR builds can read queued mailbox rows but lack the recurring checks'
+delivery safeguards.

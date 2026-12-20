@@ -266,6 +266,8 @@ func (m Model) executeValidatedControlInvocation(normalized control.Invocation) 
 		return m.executeCancelWakeupControl(normalized)
 	case control.CapabilityEngineerBoardWatchRegister, control.CapabilityEngineerBoardWatchUnregister:
 		return m.executeBoardWatchControl(normalized)
+	case control.CapabilityManagerSchedule, control.CapabilityManagerScheduleStop:
+		return m.executeManagerSchedule(normalized)
 	case control.CapabilityResponsibilityDesignate, control.CapabilityResponsibilityRevoke:
 		return m.executeResponsibilityControl(normalized)
 	case control.CapabilityAgentTaskClose:

@@ -2441,7 +2441,11 @@ func (m Model) interruptVisibleCodexCmd() tea.Cmd {
 	stopTasksCmd := m.codexSessionCmd(projectPath, nil, func(session codexapp.Session) tea.Msg {
 		snapshot := session.Snapshot()
 		ctx, cancel := m.actionContext(tuiQuickActionTimeout)
-		err := m.svc.StopStructuredTasksForEngineer(ctx, projectPath, embeddedSessionSource(snapshot.Provider), snapshot.ControlSessionKey, snapshot.ThreadID)
+		var scheduleErr error
+		if m.svc.Store() != nil {
+			scheduleErr = m.svc.Store().PauseManagerSchedulesForSession(ctx, projectPath, snapshot.ThreadID)
+		}
+		err := errors.Join(scheduleErr, m.svc.StopStructuredTasksForEngineer(ctx, projectPath, embeddedSessionSource(snapshot.Provider), snapshot.ControlSessionKey, snapshot.ThreadID))
 		cancel()
 		if err != nil {
 			return codexActionMsg{projectPath: projectPath, err: fmt.Errorf("stopping structured tasks: %w", err)}
@@ -2466,7 +2470,13 @@ func (m Model) closeVisibleCodexCmd() tea.Cmd {
 	return func() tea.Msg {
 		if m.svc != nil {
 			ctx, cancel := m.actionContext(tuiQuickActionTimeout)
-			err := m.svc.StopStructuredTasksForEngineer(ctx, projectPath, embeddedSessionSource(closedSnapshot.Provider), closedSnapshot.ControlSessionKey, closedSnapshot.ThreadID)
+			var err error
+			if m.svc.Store() != nil {
+				err = m.svc.Store().PauseManagerSchedulesForSession(ctx, projectPath, closedSnapshot.ThreadID)
+			}
+			if err == nil {
+				err = m.svc.StopStructuredTasksForEngineer(ctx, projectPath, embeddedSessionSource(closedSnapshot.Provider), closedSnapshot.ControlSessionKey, closedSnapshot.ThreadID)
+			}
 			cancel()
 			if err != nil {
 				return codexActionMsg{projectPath: projectPath, err: err}

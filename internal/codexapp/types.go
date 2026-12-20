@@ -781,6 +781,8 @@ type LaunchRequest struct {
 	// RequireLiveSession prevents a project-directed message from launching or
 	// replacing a conversation if its selected recipient disappears.
 	RequireLiveSession bool
+	// RequireExactLiveSession excludes resume aliases for an already open target.
+	RequireExactLiveSession bool
 	// RequireNoLiveSession prevents a conditional fresh launch from replacing
 	// a session that opened after the mailbox selected its delivery route.
 	RequireNoLiveSession bool
@@ -913,6 +915,9 @@ type WorkspaceExcursionHandler func(WorkspaceExcursion)
 func (r LaunchRequest) Validate() error {
 	if strings.TrimSpace(r.ProjectPath) == "" {
 		return fmt.Errorf("project path required")
+	}
+	if r.RequireExactLiveSession && !r.RequireLiveSession {
+		return fmt.Errorf("exact live session requires an already open target")
 	}
 	if r.RequireLiveSession && !r.RequireResumeID {
 		return fmt.Errorf("live session delivery requires an exact session id")
@@ -1250,6 +1255,13 @@ func (m *Manager) Open(req LaunchRequest) (Session, bool, error) {
 	}
 	if req.RequireLiveSession && (!ok || existingState.Provider.Normalized() != req.Provider.Normalized() ||
 		!sessionMatchesResumeID(existing, existingState, req.ResumeID)) {
+		return nil, false, ErrCurrentSessionUnavailable
+	}
+	if req.RequireExactLiveSession && existingState.ThreadID != req.ResumeID {
+		return nil, false, ErrSessionChanged
+	}
+	if req.RequireExactLiveSession && (!existingState.Started || existingState.Compacting ||
+		existingState.PendingElicitation != nil || len(existingState.BackgroundTasks) != 0) {
 		return nil, false, ErrCurrentSessionUnavailable
 	}
 	if req.RequireNoLiveSession && ok {

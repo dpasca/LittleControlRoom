@@ -21,16 +21,18 @@ const wakeupsListLimit = 50
 type wakeupsDialog struct {
 	project   string
 	items     []control.EngineerMessage
+	schedules []control.ManagerSchedule
 	selected  int
 	busy      bool
 	errorText string
 }
 
 type wakeupsLoadedMsg struct {
-	project  string
-	items    []control.EngineerMessage
-	canceled *control.EngineerMessage
-	err      error
+	project   string
+	items     []control.EngineerMessage
+	schedules []control.ManagerSchedule
+	canceled  *control.EngineerMessage
+	err       error
 }
 
 // wakeupCanceledMsg reports a host-confirmed engineer.cancel_wakeup control.
@@ -73,6 +75,8 @@ func (m Model) wakeupsCmd(project, cancelID string) tea.Cmd {
 		items, err := svc.Store().ListScheduledEngineerMessages(ctx, wakeupsListLimit)
 		msg.err = errors.Join(msg.err, err)
 		msg.items = filterWakeupsByProject(items, project)
+		msg.schedules, err = svc.Store().ListManagerSchedules(ctx, project)
+		msg.err = errors.Join(msg.err, err)
 		return msg
 	}
 }
@@ -104,7 +108,8 @@ func (m Model) applyWakeupsLoaded(msg wakeupsLoadedMsg) (tea.Model, tea.Cmd) {
 		d.errorText = "Wakeups: " + msg.err.Error()
 	}
 	d.items = msg.items
-	d.selected = min(d.selected, max(0, len(d.items)-1))
+	d.schedules = msg.schedules
+	d.selected = min(d.selected, max(0, len(d.items)+len(d.schedules)-1))
 	m.wakeupsDialog = &d
 	return m, nil
 }
@@ -123,9 +128,30 @@ func (m Model) updateWakeups(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "up", "k":
 		d.selected = max(0, d.selected-1)
 	case "down", "j":
-		d.selected = min(max(0, len(d.items)-1), d.selected+1)
-	case "c":
-		if d.selected < len(d.items) && d.items[d.selected].State == control.EngineerMessageQueued {
+		d.selected = min(max(0, len(d.items)+len(d.schedules)-1), d.selected+1)
+	case "c", "p":
+		if index := d.selected - len(d.items); index >= 0 && index < len(d.schedules) {
+			action := "cancel"
+			if key.String() == "p" {
+				action = "pause"
+			}
+			id, project, svc := d.schedules[index].ID, d.project, m.svc
+			refresh := m.wakeupsCmd(project, "")
+			d.busy = true
+			m.wakeupsDialog = &d
+			return m, func() tea.Msg {
+				if svc == nil || svc.Store() == nil {
+					return wakeupsLoadedMsg{project: project, err: errors.New("store unavailable")}
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), engineerMessageStoreTimeout)
+				defer cancel()
+				err := svc.Store().StopManagerSchedule(ctx, id, action)
+				loaded := refresh().(wakeupsLoadedMsg)
+				loaded.err = errors.Join(err, loaded.err)
+				return loaded
+			}
+		}
+		if key.String() == "c" && d.selected < len(d.items) && d.items[d.selected].State == control.EngineerMessageQueued {
 			id := d.items[d.selected].ID
 			d.busy = true
 			m.wakeupsDialog = &d
@@ -151,18 +177,44 @@ func (m Model) renderWakeups(body string, width, height int) string {
 	case d.errorText != "":
 		lines = append(lines, renderWrappedDialogTextLines(detailWarningStyle, panelInnerW, d.errorText)...)
 	}
-	if !d.busy && len(d.items) == 0 && d.errorText == "" {
+	if !d.busy && len(d.items)+len(d.schedules) == 0 && d.errorText == "" {
 		lines = append(lines, detailMutedStyle.Render("No pending wakeups. Engineers schedule them with engineer.send_prompt and deliver_at."))
 	}
 	now := m.currentTime()
-	visible := max(1, min(len(d.items), height/2-8))
+	total := len(d.items) + len(d.schedules)
+	visible := max(1, min(total, height/2-8))
 	start := max(0, d.selected-visible+1)
-	for i := start; i < min(len(d.items), start+visible); i++ {
-		lines = append(lines, renderWakeupRow(d.items[i], now, i == d.selected, panelInnerW))
+	for i := start; i < min(total, start+visible); i++ {
+		if i < len(d.items) {
+			lines = append(lines, renderWakeupRow(d.items[i], now, i == d.selected, panelInnerW))
+		} else {
+			item := d.schedules[i-len(d.items)]
+			style := commandPaletteRowStyle
+			if i == d.selected {
+				style = commandPaletteSelectStyle
+			}
+			lines = append(lines, style.Width(panelInnerW).Render(truncateText("Daily "+item.LocalTime+" "+item.Timezone+" · "+item.Role+" · "+item.State, panelInnerW)))
+		}
 	}
 	if !d.busy && d.selected < len(d.items) {
 		lines = append(lines, "")
 		lines = append(lines, renderWakeupDetail(d.items[d.selected], panelInnerW)...)
+	}
+	if index := d.selected - len(d.items); !d.busy && index >= 0 && index < len(d.schedules) {
+		item := d.schedules[index]
+		lines = append(lines, "", detailSectionStyle.Render("Recurring manager check"))
+		if !item.Next.IsZero() {
+			lines = append(lines, detailMutedStyle.Render("Next "+item.Next.Format(time.RFC3339)))
+		}
+		last := item.LastOutcome
+		if last == "" {
+			last = "none yet"
+		} else {
+			last = item.LastAt.Format(time.RFC3339) + " · " + last
+		}
+		lines = append(lines, detailMutedStyle.Render(fmt.Sprintf("Last %s · missed %d · failed %d", last, item.Missed, item.Failed)))
+		lines = append(lines, renderWrappedDialogTextLines(detailMutedStyle, panelInnerW, item.Duty)...)
+		lines = append(lines, detailMutedStyle.Render("p pause · c cancel · delivery is not completion"))
 	}
 	lines = append(lines, "", strings.Join([]string{
 		renderDialogAction("c", "cancel wakeup", cancelActionKeyStyle, cancelActionTextStyle),

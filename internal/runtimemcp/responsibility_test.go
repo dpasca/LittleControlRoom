@@ -167,3 +167,64 @@ func TestRuntimeMCPManagerSetupAndLookupWithoutReinjection(t *testing.T) {
 		}
 	}
 }
+
+func TestRuntimeMCPManagerScheduleRequiresOneExplicitApproval(t *testing.T) {
+	ctx := t.Context()
+	path := t.TempDir()
+	st, err := store.Open(filepath.Join(t.TempDir(), "schedule.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	now := time.Now()
+	if err := st.UpsertProjectState(ctx, model.ProjectState{Path: path, Name: "Manager", InScope: true, PresentOnDisk: true}); err != nil {
+		t.Fatal(err)
+	}
+	role, err := st.DesignateResponsibility(ctx, control.Responsibility{
+		Role: "integration_manager", ProjectPath: path, Scope: "Read-only Git review",
+		DesignatedAt: now, ExpiresAt: now.AddDate(0, 0, 30),
+		Audience: control.ResponsibilityAudience{Kind: control.ResponsibilityAudienceVisiblePortfolio},
+	}, control.ResponsibilityExpected{State: control.ResponsibilityExpectAbsent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.BindEngineerSession(ctx, path, model.SessionSourceClaudeCode, "manager", "exact-session"); err != nil {
+		t.Fatal(err)
+	}
+	server, err := New(Options{
+		ProjectPath: path, Provider: "claude_code", SessionKey: "manager",
+		QueryScope: agentquery.ScopePortfolio, ControlScope: control.AuthorityScopePortfolio,
+		Store: st, Manager: projectrun.NewManager(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.manager.CloseAll()
+	args := fmt.Sprintf(`{"capability":"responsibility.schedule","request_id":"weekly-approval","arguments":{"role":%q,"project_path":%q,"revision":%d,"provider":"claude_code","session_id":"exact-session","duty":"Read Git refs","local_time":"09:00","timezone":"Asia/Tokyo","days":7}}`, role.Role, path, role.Revision)
+	proposal := callRuntimeToolForMap(t, server, "propose_control_operation", args)
+	id := proposal["operation"].(map[string]any)["id"].(string)
+	op, err := st.GetControlOperation(ctx, id)
+	if err != nil || op.Status != control.OperationProposed || op.Confirmed || proposal["requires_new_user_turn"] != true {
+		t.Fatalf("schedule bypassed confirmation: %#v, %v", proposal, err)
+	}
+	if items, err := st.ListManagerSchedules(ctx, path); err != nil || len(items) != 0 {
+		t.Fatalf("schedule created before approval: %+v, %v", items, err)
+	}
+	var spec control.ManagerScheduleInput
+	if err := json.Unmarshal(op.Invocation.Args, &spec); err != nil {
+		t.Fatal(err)
+	}
+	// The host writes this exact invocation after confirmation.
+	if err := st.CreateManagerSchedule(ctx, id, spec, now); err != nil {
+		t.Fatal(err)
+	}
+	listed := callRuntimeToolForMap(t, server, "run_lcr_query", `{"query":"engineer.wakeup_list","arguments":{}}`)
+	schedules := listed["manager_schedules"].([]any)
+	if len(schedules) != 1 || schedules[0].(map[string]any)["schedule_id"] != id {
+		t.Fatalf("approved schedule absent from MCP: %+v", listed)
+	}
+	stop := callRuntimeToolForMap(t, server, "propose_control_operation", fmt.Sprintf(`{"capability":"responsibility.schedule_stop","arguments":{"schedule_id":%q,"action":"cancel"}}`, id))
+	if stop["requires_new_user_turn"] != true {
+		t.Fatalf("unexpected stop proposal: %+v", stop)
+	}
+}

@@ -552,6 +552,16 @@ func (s *Store) initSchema(ctx context.Context) error {
 			expires_at INTEGER NOT NULL,
 			revoked_at INTEGER NOT NULL DEFAULT 0
 		);`,
+		`CREATE TABLE IF NOT EXISTS manager_schedules (
+			id TEXT PRIMARY KEY, role TEXT NOT NULL, project_path TEXT NOT NULL,
+			spec TEXT NOT NULL, state TEXT NOT NULL, next_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+		);`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_manager_schedules_active_project
+			ON manager_schedules(project_path) WHERE state='active';`,
+		`CREATE TABLE IF NOT EXISTS manager_schedule_runs (
+			schedule_id TEXT NOT NULL, slot INTEGER NOT NULL, outcome TEXT NOT NULL,
+			message_id TEXT NOT NULL DEFAULT '', PRIMARY KEY(schedule_id,slot)
+		);`,
 		`CREATE TABLE IF NOT EXISTS board_watches (
 			id TEXT PRIMARY KEY,
 			board_id TEXT NOT NULL,

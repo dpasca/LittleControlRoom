@@ -431,6 +431,8 @@ func CapabilityByName(name CapabilityName) (Capability, bool) {
 		return IntegrationsManageCapability(), true
 	case CapabilityEngineerSendPrompt:
 		return capabilityWithCatalogMetadata(EngineerSendPromptCapability()), true
+	case CapabilityManagerSchedule, CapabilityManagerScheduleStop:
+		return capabilityWithCatalogMetadata(ManagerScheduleCapability(name == CapabilityManagerScheduleStop)), true
 	case CapabilityEngineerCancelWakeup:
 		return capabilityWithCatalogMetadata(EngineerCancelWakeupCapability()), true
 	case CapabilityEngineerBoardWatchRegister:

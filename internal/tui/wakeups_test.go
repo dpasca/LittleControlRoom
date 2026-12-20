@@ -12,6 +12,7 @@ import (
 	"lcroom/internal/config"
 	"lcroom/internal/control"
 	"lcroom/internal/events"
+	"lcroom/internal/model"
 	"lcroom/internal/service"
 	"lcroom/internal/store"
 )
@@ -50,6 +51,48 @@ func runWakeupsCmd(t *testing.T, m Model, cmd tea.Cmd) Model {
 	}
 	updated, _ := m.applyWakeupsLoaded(cmd().(wakeupsLoadedMsg))
 	return updated.(Model)
+}
+
+func TestManagerScheduleWakeupsDialogListsAndPauses(t *testing.T) {
+	m, st := wakeupsTestModel(t)
+	ctx := t.Context()
+	now := time.Now()
+	project := t.TempDir()
+	if err := st.UpsertProjectState(ctx, model.ProjectState{Path: project, Name: "Integrations", PresentOnDisk: true, InScope: true}); err != nil {
+		t.Fatal(err)
+	}
+	role, err := st.DesignateResponsibility(ctx, control.Responsibility{
+		Role: "integration_manager", ProjectPath: project, Scope: "Read-only Git review",
+		Audience:     control.ResponsibilityAudience{Kind: control.ResponsibilityAudienceVisiblePortfolio},
+		DesignatedAt: now, ExpiresAt: now.AddDate(0, 0, 14),
+	}, control.ResponsibilityExpected{State: control.ResponsibilityExpectAbsent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.BindEngineerSession(ctx, project, model.SessionSourceCodex, "key", "session"); err != nil {
+		t.Fatal(err)
+	}
+	args := control.ManagerScheduleInput{
+		Role: role.Role, ProjectPath: project, Revision: role.Revision, Provider: control.ProviderCodex,
+		SessionID: "session", Duty: "Read Git refs", LocalTime: "09:00", Timezone: "Asia/Tokyo", Days: 7,
+	}
+	if err := st.CreateManagerSchedule(ctx, "approved", args, now); err != nil {
+		t.Fatal(err)
+	}
+	cmd := m.openWakeups(project)
+	m = runWakeupsCmd(t, m, cmd)
+	shown := m.renderWakeups("", 120, 40)
+	for _, want := range []string{"integration_manager", "Next ", "+09:00", "Last none yet", "Read Git refs"} {
+		if !strings.Contains(shown, want) {
+			t.Errorf("wakeups dialog omitted %q", want)
+		}
+	}
+	next, cmd := m.updateWakeups(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	m = runWakeupsCmd(t, next.(Model), cmd)
+	schedules := m.wakeupsDialog.schedules
+	if len(schedules) != 1 || schedules[0].State != "paused" || !schedules[0].Next.IsZero() {
+		t.Fatalf("pause display = %+v", schedules)
+	}
 }
 
 func TestWakeupsDialogListsAndCancels(t *testing.T) {
