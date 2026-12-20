@@ -131,6 +131,36 @@ func Resolve(ctx context.Context, reader Reader, eligible []model.ProjectSummary
 	return byPath
 }
 
+// Own returns only the brief recorded by the exact checkout, with the same
+// validation and freshness checks as Resolve. Unlike Resolve it never falls
+// back to another checkout in the family. The caller must already have checked
+// that the project is visible. A nil brief means none is recorded.
+func Own(ctx context.Context, reader Reader, project model.ProjectSummary) (*model.ProjectBrief, error) {
+	rows, err := reader.ListProjectBriefs(ctx, []string{project.Path})
+	if err != nil {
+		return nil, fmt.Errorf("list briefs: %w", err)
+	}
+	for _, row := range rows {
+		if row.CheckoutPath != project.Path {
+			continue
+		}
+		var saved savedBrief
+		if err := json.Unmarshal(row.Payload, &saved); err != nil {
+			return nil, fmt.Errorf("read brief payload: %w", err)
+		}
+		if err := validateText(&saved.Text); err != nil {
+			return nil, fmt.Errorf("read brief payload: %w", err)
+		}
+		if saved.Family != familyPath(project) {
+			return nil, nil
+		}
+		gitCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		return projectBrief(ctx, gitCtx, reader, row, saved, map[string]model.ProjectSummary{project.Path: project})
+	}
+	return nil, nil
+}
+
 func projectBrief(ctx, gitCtx context.Context, reader Reader, row store.ProjectBriefRow, saved savedBrief, eligible map[string]model.ProjectSummary) (*model.ProjectBrief, error) {
 	brief := model.ProjectBrief{
 		ProjectBriefText: saved.Text, CheckoutPath: row.CheckoutPath, Provider: saved.Provider,

@@ -40,14 +40,15 @@ func ScopeAllows(available, required Scope) bool {
 type Domain string
 
 const (
-	DomainKnowledge     Domain = "knowledge"
-	DomainEngineer      Domain = "engineer"
-	DomainIntegrations  Domain = "integrations"
-	DomainPortfolio     Domain = "portfolio"
-	DomainProject       Domain = "project"
-	DomainAssessment    Domain = "assessment"
-	DomainWork          Domain = "work"
-	DomainDemoRecording Domain = "demo_recording"
+	DomainKnowledge      Domain = "knowledge"
+	DomainEngineer       Domain = "engineer"
+	DomainIntegrations   Domain = "integrations"
+	DomainPortfolio      Domain = "portfolio"
+	DomainProject        Domain = "project"
+	DomainAssessment     Domain = "assessment"
+	DomainWork           Domain = "work"
+	DomainDemoRecording  Domain = "demo_recording"
+	DomainResponsibility Domain = "responsibility"
 )
 
 func NormalizeDomain(value string) Domain {
@@ -68,6 +69,8 @@ func NormalizeDomain(value string) Domain {
 		return DomainWork
 	case DomainDemoRecording:
 		return DomainDemoRecording
+	case DomainResponsibility:
+		return DomainResponsibility
 	default:
 		return ""
 	}
@@ -96,6 +99,7 @@ const (
 	QueryGoalRunList              Name = "work.goal_run_list"
 	QueryGoalRunGet               Name = "work.goal_run_get"
 	QueryDemoRecordingLatest      Name = "demo_recording.latest"
+	QueryResponsibilityLookup     Name = "responsibility.lookup"
 )
 
 type Sensitivity string
@@ -140,6 +144,7 @@ func DomainSummaries() []DomainSummary {
 		{Domain: DomainAssessment, Description: "Persisted session assessment state and summaries."},
 		{Domain: DomainWork, Description: "Delegated agent tasks and durable goal runs."},
 		{Domain: DomainDemoRecording, Description: "Active or recently finalized LCR demo recording metadata."},
+		{Domain: DomainResponsibility, Description: "Who covers an ongoing responsibility such as resource_manager, with scope, contact and the manager's own status freshness."},
 	}
 }
 
@@ -308,6 +313,7 @@ func Capabilities() []Capability {
 			SensitivityMetadata,
 			objectSchema(nil, nil),
 		),
+		responsibilityLookupCapability(),
 	}
 }
 

@@ -32,6 +32,8 @@ const (
 	CapabilitySettingsUpdate                     CapabilityName = "settings.update"
 	CapabilityGitPrepareCommit                   CapabilityName = "git.prepare_commit"
 	CapabilityGitSubmoduleAlign                  CapabilityName = "git.submodule_align"
+	CapabilityResponsibilityDesignate            CapabilityName = "responsibility.designate"
+	CapabilityResponsibilityRevoke               CapabilityName = "responsibility.revoke"
 )
 
 func CapabilityNameValues() []CapabilityName {
@@ -58,6 +60,8 @@ func CapabilityNameValues() []CapabilityName {
 		CapabilitySettingsUpdate,
 		CapabilityGitPrepareCommit,
 		CapabilityGitSubmoduleAlign,
+		CapabilityResponsibilityDesignate,
+		CapabilityResponsibilityRevoke,
 	}
 }
 
@@ -68,14 +72,15 @@ func CapabilityNameStrings(includeEmpty bool) []string {
 type CapabilityDomain string
 
 const (
-	CapabilityDomainIntegrations CapabilityDomain = "integrations"
-	CapabilityDomainEngineer     CapabilityDomain = "engineer"
-	CapabilityDomainTask         CapabilityDomain = "agent_task"
-	CapabilityDomainProject      CapabilityDomain = "project"
-	CapabilityDomainWorktree     CapabilityDomain = "worktree"
-	CapabilityDomainTodo         CapabilityDomain = "todo"
-	CapabilityDomainSettings     CapabilityDomain = "settings"
-	CapabilityDomainGit          CapabilityDomain = "git"
+	CapabilityDomainIntegrations   CapabilityDomain = "integrations"
+	CapabilityDomainEngineer       CapabilityDomain = "engineer"
+	CapabilityDomainTask           CapabilityDomain = "agent_task"
+	CapabilityDomainProject        CapabilityDomain = "project"
+	CapabilityDomainWorktree       CapabilityDomain = "worktree"
+	CapabilityDomainTodo           CapabilityDomain = "todo"
+	CapabilityDomainSettings       CapabilityDomain = "settings"
+	CapabilityDomainGit            CapabilityDomain = "git"
+	CapabilityDomainResponsibility CapabilityDomain = "responsibility"
 )
 
 func CapabilityDomainValues() []CapabilityDomain {
@@ -88,6 +93,7 @@ func CapabilityDomainValues() []CapabilityDomain {
 		CapabilityDomainTodo,
 		CapabilityDomainSettings,
 		CapabilityDomainGit,
+		CapabilityDomainResponsibility,
 	}
 }
 
@@ -113,6 +119,8 @@ func NormalizeCapabilityDomain(value string) CapabilityDomain {
 		return CapabilityDomainSettings
 	case CapabilityDomainGit:
 		return CapabilityDomainGit
+	case CapabilityDomainResponsibility:
+		return CapabilityDomainResponsibility
 	default:
 		return ""
 	}
@@ -364,6 +372,10 @@ func ValidateInvocation(inv Invocation) (Invocation, error) {
 		return validateEngineerBoardWatchRegisterInvocation(inv)
 	case CapabilityEngineerBoardWatchUnregister:
 		return validateEngineerBoardWatchUnregisterInvocation(inv)
+	case CapabilityResponsibilityDesignate:
+		return validateResponsibilityDesignateInvocation(inv)
+	case CapabilityResponsibilityRevoke:
+		return validateResponsibilityRevokeInvocation(inv)
 	case CapabilityAgentTaskSubmitResult, CapabilityAgentTaskReviewResult:
 		return validateAgentTaskResultInvocation(inv)
 	case CapabilityAgentTaskCreate:

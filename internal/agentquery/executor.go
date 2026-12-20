@@ -191,6 +191,8 @@ func (e Executor) Execute(ctx context.Context, name Name, arguments json.RawMess
 		result, err = e.goalRunGet(ctx, arguments)
 	case QueryDemoRecordingLatest:
 		result, err = e.demoRecordingLatest(ctx, arguments)
+	case QueryResponsibilityLookup:
+		result, err = e.responsibilityLookup(ctx, arguments)
 	default:
 		err = fmt.Errorf("LCR query %q has no executor", capability.Name)
 	}

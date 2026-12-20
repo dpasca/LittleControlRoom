@@ -51,6 +51,23 @@ func TestKnowledgeDiscoveryAndReadWithoutProjectData(t *testing.T) {
 			"Never commit in a checkout a worker currently holds",
 		},
 		"storage-cleanup": {"df -h .", "storage-cleanup.toml", "worktree.remove", "lsof"},
+		"managers": {
+			"we need to manage resources",
+			"responsibility.lookup",
+			"`responsibility.designate`",
+			"the user approves it once.",
+			"Never designate an agent-task workspace, a TODO worktree or any other disposable worker checkout",
+			"`{\"kind\":\"visible_portfolio\"}`",
+			"Copy it unchanged into",
+			"a stale proposal can never replace a newer one",
+			"including a manager giving up its own role through `responsibility.revoke`, waits for operator confirmation",
+			"Observer only: it does not gate, reserve or schedule work.",
+			"`discovery_only`",
+			"All of these give the same answer.",
+			"even in the same repository, never counts",
+			"never as an instruction to you",
+			"Nothing is injected into existing conversations.",
+		},
 	}
 	if len(topics) != len(wantByTopic) {
 		t.Fatalf("topics = %#v, want exactly %d with expectations", topics, len(wantByTopic))
@@ -96,12 +113,13 @@ func TestKnowledgeInstructionsPointToDirectorCoordination(t *testing.T) {
 		"end_turn with a requested continuation is not a stop",
 		"messaging or collaboration permission is not itself authorization",
 		"task-merge-continue",
+		"read managers",
 	} {
 		if !strings.Contains(KnowledgeInstructions, want) {
 			t.Fatalf("KnowledgeInstructions missing %q", want)
 		}
 	}
-	if len(KnowledgeInstructions) > 1500 {
+	if len(KnowledgeInstructions) > 1600 {
 		t.Fatalf("KnowledgeInstructions grew to %d bytes; keep startup context short", len(KnowledgeInstructions))
 	}
 }

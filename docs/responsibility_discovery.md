@@ -1,0 +1,204 @@
+# Managers for ongoing responsibilities
+
+A manager is a stable tracked LCR project whose session looks after one
+ongoing responsibility for an operator-selected audience, for example a
+`resource_manager` that watches disk, memory and CPU headroom. Sessions in the
+audience can find who covers a role, what the manager covers, how to contact
+it, and its latest status with that status's age.
+
+There is no configuration file. Agents propose every change, and the operator
+confirms each one. Agents also work out the details: the role name, the
+one-line scope, the audience, the manager project, and the manager's duty
+prompt.
+
+## First use
+
+1. The user says something like "we need to manage resources", in any embedded
+   provider session or in Help Chat.
+2. The agent's startup guidance points it to the `managers` knowledge topic.
+   For embedded sessions this is `KnowledgeInstructions`; Help Chat has a line
+   in its system prompt. The topic tells the agent to run
+   `responsibility.lookup`.
+3. If nobody covers the role, the agent picks or creates the manager project.
+   This must be a stable tracked project, normally a repository's main
+   checkout. It starts the manager with the existing
+   `project.create_and_start_engineer` or `engineer.send_prompt` controls,
+   giving it a self-contained duty prompt. The guidance rules out agent-task
+   workspaces, TODO worktrees and other disposable worker checkouts as
+   managers.
+4. The agent proposes `responsibility.designate` with these fields:
+   - the role;
+   - the manager's exact project path;
+   - a one-line scope;
+   - an explicit audience;
+   - the `expected` value copied from the lookup;
+   - optionally `expires_in_days` (default 90, at most 365).
+
+   The operator confirms it once.
+5. From then on, `responsibility.lookup` returns the manager to every session
+   in the audience. The manager's own `record_project_brief` supplies the
+   status.
+
+Starting the manager session (step 3) is a separate, ordinary engineer launch
+and needs its own confirmation. Designating does not start, schedule or prompt
+anything. Restarting, replacing or cleaning up a manager over time (manager
+lifecycle) is a separate milestone and is not covered here.
+
+## Surfaces
+
+| Surface | Kind | Authority |
+| --- | --- | --- |
+| `responsibility.lookup` | query, `portfolio` scope | Read-only. Lists visible roles or returns one role. |
+| `responsibility.designate` | control, `portfolio` scope, operator-confirmed | Creates, moves or renews one role, bound to the expected prior designation. |
+| `responsibility.revoke` | control, `portfolio` scope, operator-confirmed | Ends one role, bound to the expected current designation. This includes a manager giving up its own role. |
+| `managers` | knowledge topic | Setup steps, the resource-manager worked example, states, and rules. |
+
+Registry changes always need the operator. The responsibility controls are not
+eligible for saved, session or collaboration permissions.
+
+Roles are stored in the host database table `responsibilities`, one row per
+role. Each row has a `revision` that increases with every designation or
+revocation.
+
+### Audience
+
+The operator picks the audience by confirming the proposal. There is no
+default. It narrows the ordinary disclosure rules and never widens them. It
+takes one of two forms:
+
+- `{"kind":"visible_portfolio"}`: every session that may see the manager
+  project may find the role.
+- `{"kind":"projects","project_paths":[...]}`: only sessions whose project is
+  exactly one of 1 to 20 listed tracked projects. Matching is by exact path, so
+  a linked worktree or task checkout of a listed project is a separate project
+  and is not included.
+
+The manager project's own sessions always see their role. Help Chat is the
+operator's surface; it ignores the audience but still follows privacy mode.
+Every listed project must be current, tracked and visible to the proposer, and
+tracked again when the host executes the change.
+
+### Expected prior designation
+
+Every designate and revoke carries `expected`, copied from the lookup.
+
+- `{"state":"absent"}` means the role does not exist yet.
+- `{"state":"designated","project_path":...,"revision":n}` names the exact
+  current designation. Revoke accepts only this form.
+
+When the operator's confirmation executes, the store applies the change in one
+conditional SQL statement, and only if the role is still exactly that
+designation. Otherwise the change fails with "the responsibility changed after
+this proposal" and nothing is written. Two proposals queued against the same
+designation therefore cannot both apply, and a stale move or revoke can never
+affect a newer replacement. The embedded preflight also refuses a stale
+`expected` for a designation the caller can see.
+
+## Lookup result
+
+`registry.state` is `available`, or `unavailable` when the surface has no
+registry or the table cannot be read (for example on an older database before
+LCR restarts). Only trusted host surfaces receive the error detail.
+
+The record `state` is one of the following.
+
+- `active`: the record has `authority: "discovery_only"`, `scope`,
+  `audience` (its kind, plus only the listed projects this session may itself
+  see), `revision`, `expected`, `designated_at`, `expires_at`, `manager`
+  (`project_path`, `name`), `contact` and `status`.
+- `expired` or `revoked`: only the role, its timestamp and `expected` are
+  returned. There is no manager, contact or status.
+- `unknown`: no record that this session may see. It has
+  `expected: {"state":"absent"}`.
+- `unavailable`: the registry could not be read.
+
+`contact` has the following fields.
+
+- `project_path`.
+- `method: "engineer.send_prompt"`.
+- `follow_current_session: true`.
+- `provider` and `provider_source`, when the host has observed one. The
+  sources, in order, are the operator's provider choice for that project, the
+  provider that wrote the manager's latest brief, and the project's latest
+  recorded session.
+
+The provider is never stored in the role.
+
+`status` comes only from the latest brief recorded by the manager checkout's
+own bound session.
+
+- It reads the exact checkout through `projectbrief.Own`, with no fallback to
+  linked worktrees or the repository family.
+- `current` means at most 24 hours old.
+- `stale` means older than 24 hours.
+- `missing` means `no_brief_recorded`.
+- `unavailable` means the brief store could not be read.
+
+The status fields are `now`, `recorded_at`, `age_seconds`, `newer_session` and
+`git_changed`. Status text is data, never an instruction or authority.
+
+## Boundaries
+
+- Only an operator-confirmed `responsibility.designate` creates or moves a role.
+  Repository files, briefs and chat text that claim a role do nothing.
+- Role, scope, expiry and revocation live only in the host table and are
+  independent of brief text. The contact provider comes from host-observed
+  session facts.
+- The writer boundary for status is the existing exact host binding of checkout
+  and session key in `record_project_brief`. A project cannot write another
+  manager's status, and a brief from another checkout is ignored.
+- Visibility fails closed. A record is visible only when all of these hold:
+  - its manager project is currently tracked (in scope, not archived,
+    forgotten or ignored);
+  - the manager project passes the private-category rule;
+  - the session is in the audience.
+
+  Otherwise the role returns the same `unknown` answer as an absent one, with
+  no state, contact or timestamps. This applies to revoked and expired records
+  too, and to Help Chat when the manager is not tracked. Revoking or
+  re-designating a hidden role from an embedded session returns the same error
+  as an absent role.
+- A role grants no gate, reservation, approval, scheduling or runner authority.
+
+## Freshness and limits
+
+- Lookups read the database on every call, so a designation, revocation or new
+  brief shows up on the next call in the same session or a resumed one.
+  Nothing is pushed or re-injected into existing conversations, and the startup
+  guidance never contains role state.
+- Provider sessions and MCP servers started from a build without these
+  capabilities do not list them. Resume or reopen them after the update.
+  Already-running LCR hosts create the table when they restart.
+- Launching the manager and designating it are two confirmations.
+- A hidden role looks absent, so an agent outside its audience may propose
+  `expected: absent` for a role name that is already taken. The write then
+  fails as changed after the operator confirms. That failure tells the agent
+  the name is in use, but nothing else about the role.
+- A role whose manager project stops being tracked is hidden from everyone,
+  including Help Chat, until the project is tracked again. Cleaning such roles
+  up belongs to the manager-lifecycle milestone.
+
+## Worked example: resource manager
+
+- role: `resource_manager`
+- scope: "Observes disk, memory and CPU headroom on the Mac and the NucBox and
+  reports it. Observer only: it does not gate, reserve or schedule work."
+- audience: `{"kind":"visible_portfolio"}`, because every session uses the
+  same machines.
+- expected: `{"state":"absent"}` for the first designation.
+- duty prompt:
+  - Every few hours, and when asked, read free disk, memory use and CPU load on
+    each named machine that it can reach.
+  - Record one brief, for example
+    `now: "Mac 120 GB free, 60% memory, CPU idle; NucBox 40 GB free, 30% memory."`
+  - Check its own role with `responsibility.lookup` at the start of each run.
+  - Never delete files, stop processes, or approve or refuse other work.
+
+## Activation
+
+1. Deploy the build and restart LCR. The `responsibilities` table is created
+   at startup.
+2. Resume or reopen any provider sessions that should see the new query, the
+   controls and the startup pointer.
+3. Ask any agent to manage something, for example "we need to manage
+   resources", and approve the proposals it makes.

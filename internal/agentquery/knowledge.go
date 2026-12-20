@@ -8,7 +8,7 @@ import (
 
 // KnowledgeInstructions stays short enough for startup context. Detailed,
 // versioned guidance is loaded on demand through the shared query registry.
-const KnowledgeInstructions = "LCR provides built-in operating guidance through the knowledge query domain (knowledge.list and knowledge.get). Before heavy builds or disk cleanup, read storage-cleanup. Before diagnosing submodule dirtiness or changing Git worktree configuration, read the submodule-worktrees topic. LCR can prepare submodules as nested linked worktrees with shared Git configuration; a config write through a task gitdir can affect the canonical checkout and other tasks. Inspect extensions.worktreeConfig and config origins before proposing a repair. To bring a reused submodule worktree up to the parent's pinned gitlink after a merge or pull, propose the git.submodule_align control; do not run git checkout in the shared submodule yourself. When coordinating owner approvals, release gates or other directors, or after any restart, resume or /handoff of such a session, read the director-coordination topic: the executing director owns one approval location and rereads the whole saved owner answer, including conditional notes, before acting; saved answers and pending operation IDs are reconciled before resending; explicit stops and required confirmations hold, while end_turn with a requested continuation is not a stop; and a messaging or collaboration permission is not itself authorization for external writes that the provider's own approval checks gate. Before merging an accepted worker result you will continue, read task-merge-continue."
+const KnowledgeInstructions = "LCR provides built-in operating guidance through the knowledge query domain (knowledge.list and knowledge.get). Before heavy builds or disk cleanup, read storage-cleanup. Before diagnosing submodule dirtiness or changing Git worktree configuration, read the submodule-worktrees topic. LCR can prepare submodules as nested linked worktrees with shared Git configuration; a config write through a task gitdir can affect the canonical checkout and other tasks. Inspect extensions.worktreeConfig and config origins before proposing a repair. To bring a reused submodule worktree up to the parent's pinned gitlink after a merge or pull, propose the git.submodule_align control; do not run git checkout in the shared submodule yourself. When coordinating owner approvals, release gates or other directors, or after any restart, resume or /handoff of such a session, read the director-coordination topic: the executing director owns one approval location and rereads the whole saved owner answer, including conditional notes, before acting; saved answers and pending operation IDs are reconciled before resending; explicit stops and required confirmations hold, while end_turn with a requested continuation is not a stop; and a messaging or collaboration permission is not itself authorization for external writes that the provider's own approval checks gate. Before merging an accepted worker result you will continue, read task-merge-continue. When the user wants an ongoing concern managed or watched, such as resources, read managers."
 
 //go:embed knowledge/submodule-worktrees.md
 var submoduleWorktreesKnowledge string
@@ -21,6 +21,9 @@ var taskMergeContinueKnowledge string
 
 //go:embed knowledge/storage-cleanup.md
 var storageCleanupKnowledge string
+
+//go:embed knowledge/managers.md
+var managersKnowledge string
 
 type knowledgeTopic struct {
 	ID      string `json:"id"`
@@ -45,6 +48,10 @@ func knowledgeTopics() []knowledgeTopic {
 		ID:      "storage-cleanup",
 		Title:   "Disk pressure and disposable worktree outputs",
 		Summary: "Measure headroom before heavy work, clean your own scratch, and use host-managed disk-pressure cleanup for approved build output in completed worktrees.",
+	}, {
+		ID:      "managers",
+		Title:   "Managers for ongoing responsibilities",
+		Summary: "When the user wants something managed or watched over time, find or set up a manager project: check responsibility.lookup, start the manager session, propose responsibility.designate for one operator approval. Worked example: a resource_manager observing disk, memory and CPU.",
 	}}
 }
 
@@ -59,6 +66,8 @@ func knowledgeBody(id string) (markdown, source string, ok bool) {
 		return taskMergeContinueKnowledge, "internal/agentquery/knowledge/task-merge-continue.md", true
 	case "storage-cleanup":
 		return storageCleanupKnowledge, "internal/agentquery/knowledge/storage-cleanup.md", true
+	case "managers":
+		return managersKnowledge, "internal/agentquery/knowledge/managers.md", true
 	}
 	return "", "", false
 }

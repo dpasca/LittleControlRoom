@@ -50,6 +50,7 @@ the query the agent intends to run.
 | `demo_recording.latest` | `project` | The active demo recording, or latest finalized package, with conditional package-path disclosure. |
 | `integrations.list` | `project` (user inventory requires `portfolio`) | Bounded native skill/plugin/MCP inventory with source, supported actions, revision, and activation warnings. |
 | `integrations.catalog` | `portfolio` | Curated skill sources or available native Codex marketplace plugins. |
+| `responsibility.lookup` | `portfolio` | Who covers an operator-designated responsibility such as `resource_manager`: manager project, one-line scope, audience, contact, expiry, the `expected` value for changes, and the manager's own brief status with its age. Discovery only. See [responsibility_discovery.md](responsibility_discovery.md). |
 
 Date bounds are inclusive RFC3339 timestamps. Unknown timestamps are excluded
 when either bound is supplied; unbounded activity ordering puts them last, with
@@ -77,7 +78,10 @@ configuration. The content is embedded from versioned Markdown in
 change. It is shared across the MCP and native query adapters, including Help
 Chat, without opening arbitrary file access or relying on assistant memory.
 Existing provider sessions need to reload their LCR runtime/context after an
-application update to receive the new guidance.
+application update to receive the new guidance. The `managers` topic tells an
+agent how to set up a manager when the user wants something managed: check
+`responsibility.lookup`, start the manager, and propose
+`responsibility.designate` for one operator confirmation.
 
 `demo_recording.latest` is intentionally available at `project` scope so a
 lower-authority caller can discover that a recording exists without learning
@@ -110,6 +114,10 @@ Portfolio scope is not unrestricted database access.
 - Help Chat is a trusted host surface rather than an originating embedded
   project. With privacy mode off, it receives host visibility; with privacy
   mode on, every private-category project is hidden with no origin exception.
+- A responsibility record is visible only when its manager project is
+  currently tracked and passes these rules, and the caller is in the
+  operator-selected audience. A hidden record returns the same `unknown`
+  answer as an absent one.
 - A private delegated task is visible only when it references the originating
   project. Goal runs fail closed when a referenced project or task cannot be
   proven visible.
@@ -140,6 +148,11 @@ Integration queries instead declare `configuration_on_disk` or `catalog_fetch`.
 They do not assert running-session availability. Project visibility is checked
 before reading integration sources; credentials and native MCP arguments are
 omitted. See [Agent integrations](agent_integrations.md) for scope and limits.
+
+`responsibility.lookup` is a persisted snapshot of the host's
+`responsibilities` table and the manager checkout's own project brief, read on
+every call, so a designation, revocation or brief applies on the next call in
+the same or a resumed session.
 
 Knowledge queries declare `built_in_documentation`. Their `as_of` timestamp is
 the response time, not proof of live Git state or when the documentation was

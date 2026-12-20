@@ -1,0 +1,101 @@
+package agentcontrol
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"lcroom/internal/control"
+)
+
+// errResponsibilityNotVisible is the same answer for a role that was never
+// designated and one this session may not see.
+var errResponsibilityNotVisible = errors.New("no responsibility with that role is visible to this session; check responsibility.lookup")
+
+// errResponsibilityStale refuses a proposal whose expected value already
+// differs from a designation this session can see.
+var errResponsibilityStale = errors.New("expected does not match the current designation; run responsibility.lookup and copy its expected value")
+
+// preflightResponsibilityDesignate refuses an unusable designation before the
+// operator is asked. Every registry change still needs operator confirmation,
+// and the host re-checks the projects and the expected prior designation
+// atomically when it writes.
+func (e *Executor) preflightResponsibilityDesignate(ctx context.Context, invocation control.Invocation) error {
+	var input control.ResponsibilityDesignateInput
+	if err := json.Unmarshal(invocation.Args, &input); err != nil {
+		return err
+	}
+	if !e.responsibilityProjectVisible(ctx, input.ProjectPath) {
+		return fmt.Errorf("project_path %s is not a current tracked LCR project visible to this session; create or open the manager project first", input.ProjectPath)
+	}
+	for _, path := range input.Audience.ProjectPaths {
+		if !e.responsibilityProjectVisible(ctx, path) {
+			return fmt.Errorf("audience project %s is not a current tracked LCR project visible to this session", path)
+		}
+	}
+	current, visible, err := e.visibleResponsibility(ctx, input.Role)
+	if err != nil {
+		return err
+	}
+	switch {
+	case input.Expected.State == control.ResponsibilityExpectDesignated && !visible:
+		return errResponsibilityNotVisible
+	case visible && !input.Expected.Matches(&current):
+		return errResponsibilityStale
+	}
+	// A hidden designation looks absent here; the host's atomic write refuses
+	// a proposal that expected it absent.
+	return nil
+}
+
+// preflightResponsibilityRevoke requires a visible designation that matches
+// the expected value. The revocation itself waits for operator confirmation.
+func (e *Executor) preflightResponsibilityRevoke(ctx context.Context, invocation control.Invocation) error {
+	var input control.ResponsibilityRevokeInput
+	if err := json.Unmarshal(invocation.Args, &input); err != nil {
+		return err
+	}
+	current, visible, err := e.visibleResponsibility(ctx, input.Role)
+	if err != nil {
+		return err
+	}
+	if !visible {
+		return errResponsibilityNotVisible
+	}
+	if !input.Expected.Matches(&current) {
+		return errResponsibilityStale
+	}
+	return nil
+}
+
+// visibleResponsibility applies the lookup rule: the manager project must be
+// current, tracked and visible, and this session must be in the audience.
+func (e *Executor) visibleResponsibility(ctx context.Context, role string) (control.Responsibility, bool, error) {
+	record, err := e.store.GetResponsibility(ctx, role)
+	if errors.Is(err, sql.ErrNoRows) {
+		return control.Responsibility{}, false, nil
+	}
+	if err != nil {
+		return control.Responsibility{}, false, err
+	}
+	if !e.responsibilityProjectVisible(ctx, record.ProjectPath) {
+		return control.Responsibility{}, false, nil
+	}
+	if e.scope != control.AuthorityScopeHost && !record.Audience.Includes(e.originProjectPath, record.ProjectPath) {
+		return control.Responsibility{}, false, nil
+	}
+	return record, true, nil
+}
+
+// responsibilityProjectVisible applies the embedded disclosure rule to a
+// current project: tracked, in scope, not archived, forgotten or ignored, and
+// not another private-category project.
+func (e *Executor) responsibilityProjectVisible(ctx context.Context, path string) bool {
+	project, err := e.store.GetProjectSummary(ctx, path, false)
+	if err != nil {
+		return false
+	}
+	return !project.CategoryPrivate || sameCheckoutPath(project.Path, e.originProjectPath) || e.scope == control.AuthorityScopeHost
+}

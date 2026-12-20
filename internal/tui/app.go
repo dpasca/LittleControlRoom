@@ -3168,6 +3168,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.applySubmoduleAlignAction(msg)
 	case boardWatchControlMsg:
 		return m.applyBoardWatchControl(msg)
+	case responsibilityControlMsg:
+		return m.applyResponsibilityControl(msg)
 	case worktreeActionMsg:
 		if msg.closedEmbeddedSession {
 			m.dropCodexSnapshot(msg.projectPath)

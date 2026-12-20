@@ -437,6 +437,10 @@ func CapabilityByName(name CapabilityName) (Capability, bool) {
 		return capabilityWithCatalogMetadata(EngineerBoardWatchRegisterCapability()), true
 	case CapabilityEngineerBoardWatchUnregister:
 		return capabilityWithCatalogMetadata(EngineerBoardWatchUnregisterCapability()), true
+	case CapabilityResponsibilityDesignate:
+		return capabilityWithCatalogMetadata(ResponsibilityDesignateCapability()), true
+	case CapabilityResponsibilityRevoke:
+		return capabilityWithCatalogMetadata(ResponsibilityRevokeCapability()), true
 	case CapabilityAgentTaskSubmitResult:
 		return AgentTaskResultCapability(false), true
 	case CapabilityAgentTaskReviewResult:

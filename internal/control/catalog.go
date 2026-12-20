@@ -31,6 +31,7 @@ func DomainSummaries() []DomainSummary {
 		{Domain: CapabilityDomainTodo, Description: "Project TODO capture, completion, worktrees, and tracked engineer work."},
 		{Domain: CapabilityDomainSettings, Description: "Little Control Room application settings."},
 		{Domain: CapabilityDomainGit, Description: "Git review, operator-confirmed commit preparation, and reused submodule worktree alignment."},
+		{Domain: CapabilityDomainResponsibility, Description: "Set up or end a manager project that covers an ongoing responsibility, such as resource_manager, for every session."},
 	}
 }
 
@@ -106,6 +107,9 @@ func capabilityWithCatalogMetadata(capability Capability) Capability {
 		capability.Domain = CapabilityDomainGit
 		capability.Scope = AuthorityScopeProject
 		capability.Async = true
+	case CapabilityResponsibilityDesignate, CapabilityResponsibilityRevoke:
+		capability.Domain = CapabilityDomainResponsibility
+		capability.Scope = AuthorityScopePortfolio
 	}
 	return capability
 }

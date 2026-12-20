@@ -172,6 +172,16 @@ func (e *Executor) Propose(ctx context.Context, capabilityName string, arguments
 			return nil, err
 		}
 	}
+	if capability.Name == control.CapabilityResponsibilityDesignate && !finishedReplay {
+		if err := e.preflightResponsibilityDesignate(ctx, invocation); err != nil {
+			return nil, err
+		}
+	}
+	if capability.Name == control.CapabilityResponsibilityRevoke && !finishedReplay {
+		if err := e.preflightResponsibilityRevoke(ctx, invocation); err != nil {
+			return nil, err
+		}
+	}
 	if capability.Name == control.CapabilityAgentTaskSubmitResult || capability.Name == control.CapabilityAgentTaskReviewResult {
 		if len(resumeOnSuccess) > 0 && resumeOnSuccess[0] {
 			return nil, errors.New("immediate task metadata does not support resume_on_success")

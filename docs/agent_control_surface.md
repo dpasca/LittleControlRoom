@@ -616,6 +616,19 @@ event's review state separately from its mailbox delivery. A wake is an
 ordinary engineer message, so it only requests review and grants no external
 authority. Protocol, durability and limits: `docs/owner_board_click_to_wake.md`.
 
+## Managers for ongoing responsibilities
+
+`responsibility.designate` makes one stable tracked project the manager of a
+role such as `resource_manager`. It sets an explicit audience, either
+`visible_portfolio` or exact project paths, for 1 to 365 days (default 90).
+`responsibility.revoke` ends a role. Both are portfolio-scoped and always
+operator-confirmed, and neither is eligible for saved or collaboration
+permissions. Each is bound to the `expected` prior designation from
+`responsibility.lookup`, which is absent or an exact project path and revision.
+The host applies the change atomically only if the role still matches, so stale
+proposals cannot affect a replacement. A role grants discovery only. Flow,
+states and limits: `docs/responsibility_discovery.md`.
+
 ## Intentional continuation after an action
 
 `propose_control_operation` accepts optional `resume_on_success: true` for
