@@ -35,6 +35,8 @@ type projectsMsg struct {
 	projects                  []model.ProjectSummary
 	archivedProjects          []model.ProjectSummary
 	categories                []model.ProjectCategory
+	managerProjectExpirations map[string]time.Time
+	managerProjectsErr        error
 	openAgentTasks            []model.AgentTask
 	agentTaskErr              error
 	orphanedWorktreeErr       error
@@ -746,6 +748,11 @@ func (m Model) loadProjects(timeout time.Duration) projectsMsg {
 		msg.openAgentTasks, err = m.svc.ListOpenAgentTasks(ctx, tuiOpenAgentTaskLimit)
 		return err
 	})
+	load("reading manager designations", &msg.managerProjectsErr, func(ctx context.Context) error {
+		var err error
+		msg.managerProjectExpirations, err = m.svc.Store().ActiveResponsibilityManagerExpirations(ctx, m.currentTime())
+		return err
+	})
 	load("inspecting orphaned worktrees", &msg.orphanedWorktreeErr, func(ctx context.Context) error {
 		directories, err := m.svc.ListOrphanedWorktreeDirectories(ctx)
 		if err != nil {
@@ -772,6 +779,7 @@ func (m Model) loadProjects(timeout time.Duration) projectsMsg {
 	msg.filterErr = errors.Join(
 		msg.filterErr,
 		wrapOptionalProjectLoadError("agent tasks unavailable", msg.agentTaskErr),
+		wrapOptionalProjectLoadError("manager designations unavailable", msg.managerProjectsErr),
 		wrapOptionalProjectLoadError("orphaned worktrees unavailable", msg.orphanedWorktreeErr),
 		wrapOptionalProjectLoadError("repository integrity unavailable", msg.repositoryIntegrityErr),
 	)

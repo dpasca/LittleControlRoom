@@ -65,6 +65,7 @@ type projectListRow struct {
 	TaskCount                     int
 	TaskAttention                 int
 	TasksCollapsed                bool
+	ManagerGroup                  bool
 }
 
 type worktreeRemoveConfirmState struct {
@@ -1278,11 +1279,21 @@ func (m *Model) rebuildProjectList(selectedPath string) {
 		sorted = append(sorted, m.agentTaskProjectSummariesForCurrentTab()...)
 	}
 	m.sortProjects(sorted)
-	filtered := filterProjects(sorted, m.visibility, m.excludeProjectPatterns, m.projectFilter)
-	filtered = m.projectsVisibleForPrivacy(filtered)
+	sorted = m.projectsVisibleForPrivacy(sorted)
+	now := m.currentTime()
+	filtered := filterProjects(sorted, m.visibility, m.excludeProjectPatterns, m.projectFilter, func(project model.ProjectSummary) bool {
+		return projectHasAIMetadata(project) || m.isManagerProjectAt(project, now)
+	})
 	filtered = expandVisibleWorktreeFamilies(filtered, sorted)
 	rows, meta := m.buildProjectRows(filtered)
 	m.projects, m.projectRows = m.foldAgentTasks(rows, meta, selectedPath)
+	m.managerRowCount = 0
+	for _, row := range m.projectRows {
+		if !row.ManagerGroup {
+			break
+		}
+		m.managerRowCount++
+	}
 	if len(m.projects) == 0 {
 		m.selected = 0
 		m.offset = 0
@@ -1312,9 +1323,13 @@ func (m *Model) invalidateProjectRenderIndexes() {
 
 func (m *Model) rebuildProjectTabIndex() {
 	m.projectTabProjects = make(map[string][]model.ProjectSummary)
+	now := m.currentTime()
 	for _, project := range m.allProjects {
 		categoryID := strings.TrimSpace(project.CategoryID)
 		m.projectTabProjects[categoryID] = append(m.projectTabProjects[categoryID], project)
+		if categoryID != "" && m.isManagerProjectAt(project, now) {
+			m.projectTabProjects[""] = append(m.projectTabProjects[""], project)
+		}
 	}
 	m.projectTabAgentTasks = make(map[string][]model.AgentTask)
 	for _, task := range m.openAgentTasks {
@@ -1346,7 +1361,24 @@ func (m Model) projectListSourceProjects() []model.ProjectSummary {
 	if m.archiveMode == projectArchiveArchived {
 		return m.archivedProjects
 	}
-	return filterProjectSummariesByCategory(m.allProjects, m.currentCategoryID())
+	now := m.currentTime()
+	categoryID := m.currentCategoryID()
+	var projects []model.ProjectSummary
+	for _, project := range m.allProjects {
+		if m.projectInCategoryTab(project, categoryID, now) {
+			projects = append(projects, project)
+		}
+	}
+	return projects
+}
+
+func (m Model) projectInCategoryTab(project model.ProjectSummary, categoryID string, now time.Time) bool {
+	return strings.TrimSpace(project.CategoryID) == categoryID || (categoryID == "" && m.isManagerProjectAt(project, now))
+}
+
+func (m Model) isManagerProjectAt(project model.ProjectSummary, now time.Time) bool {
+	return len(m.managerProjectExpirations) > 0 && !project.Archived && !project.Forgotten &&
+		!(m.privacyMode && project.CategoryPrivate) && m.managerProjectExpirations[normalizeProjectPath(project.Path)].After(now)
 }
 
 func (m Model) agentTaskProjectSummariesForCurrentTab() []model.ProjectSummary {
@@ -1471,10 +1503,13 @@ func (m Model) buildProjectRows(projects []model.ProjectSummary) ([]model.Projec
 		rootPath   string
 		members    []model.ProjectSummary
 		standalone bool
+		manager    bool
 		rank       int
 	}
 	order := []*group{}
 	groups := map[string]*group{}
+	now := m.currentTime()
+	pinManagers := m.currentCategoryID() == "" && m.archiveMode != projectArchiveArchived
 	addMember := func(entry *group, project model.ProjectSummary, rank int) {
 		if best, ok := affiliatedRanks[cleanAgentTaskPath(project.Path)]; ok && best < rank {
 			rank = best
@@ -1483,6 +1518,7 @@ func (m Model) buildProjectRows(projects []model.ProjectSummary) ([]model.Projec
 			entry.rank = rank
 		}
 		entry.members = append(entry.members, project)
+		entry.manager = entry.manager || (pinManagers && m.isManagerProjectAt(project, now))
 	}
 	for i, project := range projects {
 		if !projectParticipatesInWorktreeFamily(project) {
@@ -1516,6 +1552,9 @@ func (m Model) buildProjectRows(projects []model.ProjectSummary) ([]model.Projec
 		})
 	}
 	sort.SliceStable(order, func(i, j int) bool {
+		if order[i].manager != order[j].manager {
+			return order[i].manager
+		}
 		return order[i].rank < order[j].rank
 	})
 
@@ -1532,10 +1571,11 @@ func (m Model) buildProjectRows(projects []model.ProjectSummary) ([]model.Projec
 			appended[task.Path] = true
 			rows = append(rows, task)
 			meta = append(meta, projectListRow{
-				Kind:        projectListRowAgentTask,
-				ProjectPath: task.Path,
-				RootPath:    cleanAgentTaskPath(anchor),
-				Indent:      indent,
+				Kind:         projectListRowAgentTask,
+				ProjectPath:  task.Path,
+				RootPath:     cleanAgentTaskPath(anchor),
+				Indent:       indent,
+				ManagerGroup: meta[parent].ManagerGroup,
 			})
 			child := len(meta) - 1
 			appendAffiliatedTasks(task.Path, indent+1)
@@ -1568,9 +1608,10 @@ func (m Model) buildProjectRows(projects []model.ProjectSummary) ([]model.Projec
 			project := group.members[0]
 			rows = append(rows, project)
 			meta = append(meta, projectListRow{
-				Kind:        projectListRowStandalone,
-				ProjectPath: project.Path,
-				RootPath:    project.Path,
+				Kind:         projectListRowStandalone,
+				ProjectPath:  project.Path,
+				RootPath:     project.Path,
+				ManagerGroup: group.manager,
 			})
 			appendAffiliatedTasks(project.Path, 1)
 			continue
@@ -1587,9 +1628,10 @@ func (m Model) buildProjectRows(projects []model.ProjectSummary) ([]model.Projec
 			for _, project := range group.members {
 				rows = append(rows, project)
 				meta = append(meta, projectListRow{
-					Kind:        projectListRowStandalone,
-					ProjectPath: project.Path,
-					RootPath:    rootPath,
+					Kind:         projectListRowStandalone,
+					ProjectPath:  project.Path,
+					RootPath:     rootPath,
+					ManagerGroup: group.manager,
 				})
 				appendAffiliatedTasks(project.Path, 1)
 			}
@@ -1618,6 +1660,7 @@ func (m Model) buildProjectRows(projects []model.ProjectSummary) ([]model.Projec
 			LinkedDirtyCount:              dirtyCount,
 			LinkedPendingIntegrationCount: pendingIntegrationCount,
 			LinkedStaleCount:              staleCount,
+			ManagerGroup:                  group.manager,
 		})
 		appendAffiliatedTasks(rootProject.Path, 1)
 		for _, child := range children {
@@ -1633,6 +1676,7 @@ func (m Model) buildProjectRows(projects []model.ProjectSummary) ([]model.Projec
 				ProjectPath:     child.Path,
 				RootPath:        rootPath,
 				PendingLaunchID: pendingLaunchID,
+				ManagerGroup:    group.manager,
 			})
 			appendAffiliatedTasks(child.Path, 2)
 		}
@@ -1643,6 +1687,7 @@ func (m Model) buildProjectRows(projects []model.ProjectSummary) ([]model.Projec
 				ProjectPath:         orphan.Path,
 				RootPath:            rootPath,
 				OrphanedCleanupKind: m.orphanedWorktreeCleanupKind(orphan.Path),
+				ManagerGroup:        group.manager,
 			})
 			appendAffiliatedTasks(orphan.Path, 2)
 		}

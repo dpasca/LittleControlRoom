@@ -147,3 +147,24 @@ func (s *Store) ListResponsibilities(ctx context.Context) ([]control.Responsibil
 	}
 	return out, rows.Err()
 }
+
+// ActiveResponsibilityManagerExpirations returns the latest active expiry for
+// each designated project without loading the role descriptions or audiences.
+func (s *Store) ActiveResponsibilityManagerExpirations(ctx context.Context, now time.Time) (map[string]time.Time, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT project_path, max(expires_at) FROM responsibilities
+		WHERE revoked_at=0 AND expires_at>? GROUP BY project_path`, now.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	expirations := make(map[string]time.Time)
+	for rows.Next() {
+		var path string
+		var expires int64
+		if err := rows.Scan(&path, &expires); err != nil {
+			return nil, err
+		}
+		expirations[path] = unixTime(expires)
+	}
+	return expirations, rows.Err()
+}

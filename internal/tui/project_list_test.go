@@ -1539,12 +1539,12 @@ func TestFilterProjects(t *testing.T) {
 		{Name: "hidden"},
 	}
 
-	filtered := filterProjects(projects, visibilityAIFolders, nil, "")
+	filtered := filterProjects(projects, visibilityAIFolders, nil, "", projectHasAIMetadata)
 	if len(filtered) != 1 || filtered[0].Name != "visible" {
 		t.Fatalf("filterProjects(AI folders) = %#v, want only visible project", filtered)
 	}
 
-	all := filterProjects(projects, visibilityAllFolders, nil, "")
+	all := filterProjects(projects, visibilityAllFolders, nil, "", projectHasAIMetadata)
 	if len(all) != 2 {
 		t.Fatalf("filterProjects(All folders) len = %d, want 2", len(all))
 	}
@@ -1557,7 +1557,7 @@ func TestFilterProjectsExcludesConfiguredNamePatterns(t *testing.T) {
 		{Name: "visible-demo", Path: "/tmp/visible-demo", LastActivity: time.Date(2026, 3, 6, 10, 0, 0, 0, time.UTC)},
 	}
 
-	filtered := filterProjects(projects, visibilityAllFolders, []string{"client-*", "*control*"}, "")
+	filtered := filterProjects(projects, visibilityAllFolders, []string{"client-*", "*control*"}, "", projectHasAIMetadata)
 	if len(filtered) != 1 || filtered[0].Name != "visible-demo" {
 		t.Fatalf("filterProjects() with name excludes = %#v, want only visible-demo", filtered)
 	}
@@ -1570,17 +1570,17 @@ func TestFilterProjectsByTransientProjectFilter(t *testing.T) {
 		{Name: "archive", Path: "/tmp/archive", LastActivity: time.Date(2026, 3, 6, 11, 0, 0, 0, time.UTC)},
 	}
 
-	filtered := filterProjects(projects, visibilityAllFolders, nil, "control")
+	filtered := filterProjects(projects, visibilityAllFolders, nil, "control", projectHasAIMetadata)
 	if len(filtered) != 1 || filtered[0].Name != "LittleControlRoom" {
 		t.Fatalf("filterProjects() with transient filter = %#v, want only LittleControlRoom", filtered)
 	}
 
-	filtered = filterProjects(projects, visibilityAllFolders, nil, "helper")
+	filtered = filterProjects(projects, visibilityAllFolders, nil, "helper", projectHasAIMetadata)
 	if len(filtered) != 1 || filtered[0].Path != "/tmp/helper-tools" {
 		t.Fatalf("filterProjects() with helper filter = %#v, want only /tmp/helper-tools", filtered)
 	}
 
-	filtered = filterProjects(projects, visibilityAllFolders, nil, "lcr")
+	filtered = filterProjects(projects, visibilityAllFolders, nil, "lcr", projectHasAIMetadata)
 	if len(filtered) != 1 || filtered[0].Name != "LittleControlRoom" {
 		t.Fatalf("filterProjects() with fuzzy lcr filter = %#v, want only LittleControlRoom", filtered)
 	}

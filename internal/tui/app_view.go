@@ -951,8 +951,9 @@ func (m Model) projectTabCount(tab projectTabDescriptor) int {
 		return len(m.projectsVisibleForPrivacy(m.archivedProjects))
 	}
 	count := 0
+	now := m.currentTime()
 	for _, project := range m.allProjects {
-		if strings.TrimSpace(project.CategoryID) == strings.TrimSpace(tab.categoryID) {
+		if m.projectInCategoryTab(project, strings.TrimSpace(tab.categoryID), now) {
 			count++
 		}
 	}
@@ -984,7 +985,7 @@ func (m Model) projectTabHasActionableAttentionAt(tab projectTabDescriptor, now 
 			tasks = m.projectTabAgentTasks[categoryID]
 		}
 		for _, project := range projects {
-			if m.projectTabProjects == nil && strings.TrimSpace(project.CategoryID) != categoryID {
+			if m.projectTabProjects == nil && !m.projectInCategoryTab(project, categoryID, now) {
 				continue
 			}
 			if m.projectSummaryHasTabAttentionAt(project, now, stallThreshold) {
@@ -1150,7 +1151,6 @@ func (m Model) renderProjectList(width, height int) string {
 		header = fitStyledWidth(header, width)
 	}
 	rows = append(rows, header)
-	showKindSections := false
 
 	selected := m.selected
 	if selected < 0 {
@@ -1171,16 +1171,16 @@ func (m Model) renderProjectList(width, height int) string {
 	if selected < start {
 		start = selected
 	}
-	for start < selected && projectListVisibleLineCount(m.projects, start, selected+1, showKindSections) > visible {
+	for start < selected && m.projectListVisibleLineCount(start, selected+1) > visible {
 		start++
 	}
 	end := start
 	for end < len(m.projects) {
-		if next := projectListVisibleLineCount(m.projects, start, end+1, showKindSections); next > visible && end > start {
+		if next := m.projectListVisibleLineCount(start, end+1); next > visible && end > start {
 			break
 		}
 		end++
-		if projectListVisibleLineCount(m.projects, start, end, showKindSections) >= visible {
+		if m.projectListVisibleLineCount(start, end) >= visible {
 			break
 		}
 	}
@@ -1188,15 +1188,20 @@ func (m Model) renderProjectList(width, height int) string {
 		end = min(len(m.projects), start+1)
 	}
 	for start > 0 {
-		if next := projectListVisibleLineCount(m.projects, start-1, end, showKindSections); next > visible {
+		if next := m.projectListVisibleLineCount(start-1, end); next > visible {
 			break
 		}
 		start--
 	}
 	for i := start; i < end; i++ {
 		p := m.projects[i]
-		if showKindSections && projectListSectionStartsAt(m.projects, start, i) {
-			rows = append(rows, detailSectionStyle.Render(projectListSectionLabel(p)))
+		if start < m.managerRowCount {
+			switch i {
+			case start:
+				rows = append(rows, detailSectionStyle.Render("Managers"))
+			case m.managerRowCount:
+				rows = append(rows, detailSectionStyle.Render("Projects"))
+			}
 		}
 		rootPath := projectWorktreeRootPath(p)
 		orphanedCount := m.orphanedWorktreeCount(rootPath)
@@ -1513,55 +1518,13 @@ func (m Model) renderProjectList(width, height int) string {
 	return strings.Join(rows, "\n")
 }
 
-func projectListHasKindSections(projects []model.ProjectSummary) bool {
-	if len(projects) < 2 {
-		return false
-	}
-	first := model.NormalizeProjectKind(projects[0].Kind)
-	for _, project := range projects[1:] {
-		if model.NormalizeProjectKind(project.Kind) != first {
-			return true
-		}
-	}
-	return false
-}
-
-func projectListSectionLabel(project model.ProjectSummary) string {
-	switch model.NormalizeProjectKind(project.Kind) {
-	case model.ProjectKindScratchTask:
-		return "Scratch Tasks"
-	case model.ProjectKindAgentTask:
-		return "Agent Tasks"
-	}
-	return "Projects"
-}
-
-func projectListSectionStartsAt(projects []model.ProjectSummary, start, index int) bool {
-	if index < start || index < 0 || index >= len(projects) {
-		return false
-	}
-	if index == start {
-		return true
-	}
-	return model.NormalizeProjectKind(projects[index].Kind) != model.NormalizeProjectKind(projects[index-1].Kind)
-}
-
-func projectListVisibleLineCount(projects []model.ProjectSummary, start, end int, showSections bool) int {
-	if start < 0 {
-		start = 0
-	}
-	if end > len(projects) {
-		end = len(projects)
-	}
-	if start >= end {
-		return 0
-	}
-	count := 0
-	for i := start; i < end; i++ {
-		if showSections && projectListSectionStartsAt(projects, start, i) {
+func (m Model) projectListVisibleLineCount(start, end int) int {
+	count := end - start
+	if count > 0 && start < m.managerRowCount {
+		count++
+		if end > m.managerRowCount {
 			count++
 		}
-		count++
 	}
 	return count
 }

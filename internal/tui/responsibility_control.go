@@ -17,8 +17,9 @@ import (
 // responsibilityControlMsg reports an operator-confirmed responsibility
 // designation or revocation.
 type responsibilityControlMsg struct {
-	status string
-	err    error
+	status             string
+	err                error
+	designationChanged bool
 }
 
 // executeResponsibilityControl runs responsibility.designate or
@@ -65,7 +66,7 @@ func (m Model) executeResponsibilityControl(inv control.Invocation) controlInvoc
 			if err != nil {
 				return fail(err)
 			}
-			return responsibilityControlMsg{status: fmt.Sprintf("%s now covers %s until %s. Sessions find it with responsibility.lookup.",
+			return responsibilityControlMsg{designationChanged: true, status: fmt.Sprintf("%s now covers %s until %s. Sessions find it with responsibility.lookup.",
 				firstNonEmptyTrimmed(project.Name, record.ProjectPath), record.Role, record.ExpiresAt.Local().Format("2006-01-02"))}
 		}}
 	case control.CapabilityResponsibilityRevoke:
@@ -86,7 +87,7 @@ func (m Model) executeResponsibilityControl(inv control.Invocation) controlInvoc
 			if _, err := svc.Store().RevokeResponsibility(ctx, input.Role, input.Expected, time.Now()); err != nil {
 				return fail(err)
 			}
-			return responsibilityControlMsg{status: input.Role + " revoked; responsibility.lookup now reports it as revoked."}
+			return responsibilityControlMsg{designationChanged: true, status: input.Role + " revoked; responsibility.lookup now reports it as revoked."}
 		}}
 	}
 	err := fmt.Errorf("unsupported responsibility capability %q", inv.Capability)
@@ -97,6 +98,9 @@ func (m Model) applyResponsibilityControl(msg responsibilityControlMsg) (tea.Mod
 	m.status = msg.status
 	if msg.err != nil {
 		m.reportError("Responsibility change failed", msg.err, "")
+	}
+	if msg.designationChanged {
+		return m, m.requestProjectsReloadCmd()
 	}
 	return m, nil
 }

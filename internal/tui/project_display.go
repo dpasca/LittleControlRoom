@@ -1450,13 +1450,13 @@ func projectMissing(project model.ProjectSummary) bool {
 	return uisurface.ProjectMissing(project)
 }
 
-func filterProjects(projects []model.ProjectSummary, mode projectVisibilityMode, excludeProjectPatterns []string, projectFilter string) []model.ProjectSummary {
+func filterProjects(projects []model.ProjectSummary, mode projectVisibilityMode, excludeProjectPatterns []string, projectFilter string, isAIProject func(model.ProjectSummary) bool) []model.ProjectSummary {
 	if mode == visibilityAllFolders {
 		return filterProjectsByFilter(filterProjectsByName(projects, excludeProjectPatterns), projectFilter)
 	}
 	filtered := make([]model.ProjectSummary, 0, len(projects))
 	for _, project := range projects {
-		if projectHasAIMetadata(project) {
+		if isAIProject(project) {
 			filtered = append(filtered, project)
 		}
 	}
