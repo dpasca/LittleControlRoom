@@ -7,6 +7,10 @@ import "strings"
 // consumes this state after rendering and substitutes a fixed mask in the saved
 // recording; it does not change what the local operator sees.
 func (m Model) DemoRecordingPrivate() bool {
+	// The manager picker and review can show private projects or custom paths.
+	if m.managersDialog != nil {
+		return true
+	}
 	if m.engineerDeliveriesDialog != nil && !m.privacyMode {
 		for _, item := range m.engineerDeliveriesDialog.items {
 			if !m.engineerDeliveryKnownPublic(item) {

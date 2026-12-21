@@ -2876,7 +2876,7 @@ func (m Model) renderSettingsGettingStartedGuide(width int) []string {
 	for _, step := range m.settingsGettingStartedSteps() {
 		lines = append(lines, m.renderSettingsGettingStartedStep(step, width))
 	}
-	return lines
+	return append(lines, detailMutedStyle.Render(truncateText("Optional · Use /managers after setup for resource or Git reviews.", width)))
 }
 
 func (m Model) settingsGettingStartedSteps() []settingsGettingStartedStep {

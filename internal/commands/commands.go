@@ -13,6 +13,7 @@ type Kind string
 
 const (
 	KindCollab          Kind = "collab"
+	KindManagers        Kind = "managers"
 	KindWakeups         Kind = "wakeups"
 	KindHumanBlocks     Kind = "blocks"
 	KindSearch          Kind = "search"
@@ -192,6 +193,7 @@ var specs = []Spec{
 	{Name: "non-ai-folders", Usage: "/non-ai-folders on|off", Summary: "Show or hide folders without AI activity"},
 	{Name: "tab", Usage: "/tab [main|archived|toggle|category]", Summary: "Switch the Main, custom category, or Archived project-list tab"},
 	{Name: "collab", Usage: "/collab", Summary: "Add trusted message pairs or revoke LCR permissions"},
+	{Name: "managers", Usage: "/managers", Summary: "View manager duties, status and schedules or add a manager"},
 	{Name: "wakeups", Usage: "/wakeups", Summary: "View or cancel scheduled engineer wakeups across projects"},
 	{Name: "deliveries", Usage: "/deliveries", Summary: "View engineer delivery approvals, queued messages and recent outcomes"},
 	{Name: "settings", Usage: "/settings", Summary: "Edit onboarding, AI, scope, browser, and advanced settings"},
@@ -571,6 +573,11 @@ func Parse(input string) (Invocation, error) {
 			return Invocation{}, fmt.Errorf("usage: /collab")
 		}
 		return Invocation{Kind: KindCollab, Canonical: "/collab"}, nil
+	case "managers":
+		if strings.TrimSpace(rawArgs) != "" {
+			return Invocation{}, fmt.Errorf("usage: /managers")
+		}
+		return Invocation{Kind: KindManagers, Canonical: "/managers"}, nil
 	case "wakeups":
 		if strings.TrimSpace(rawArgs) != "" {
 			return Invocation{}, fmt.Errorf("usage: /wakeups")

@@ -169,6 +169,7 @@ type Model struct {
 	helpChatModel                       bossui.Model
 	externalControlConfirmation         *externalControlConfirmationState
 	projectCollaborationDialog          *projectCollaborationDialog
+	managersDialog                      *managersDialog
 	wakeupsDialog                       *wakeupsDialog
 	engineerDeliveriesDialog            *engineerDeliveriesDialog
 	controlContinuationsInFlight        bool
@@ -1644,6 +1645,17 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if _, ok := msg.(tea.MouseMsg); ok && m.projectCollaborationDialog != nil {
 		return m, nil
+	}
+	if result, ok := msg.(managersMsg); ok {
+		return m.applyManagers(result)
+	}
+	if m.managersDialog != nil {
+		switch key := msg.(type) {
+		case tea.KeyMsg:
+			return m.updateManagers(key)
+		case tea.MouseMsg:
+			return m, nil
+		}
 	}
 	if msg, ok := msg.(wakeupsLoadedMsg); ok {
 		return m.applyWakeupsLoaded(msg)

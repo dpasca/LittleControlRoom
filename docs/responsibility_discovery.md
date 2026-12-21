@@ -6,12 +6,38 @@ ongoing responsibility for an operator-selected audience, for example a
 audience can find who covers a role, what the manager covers, how to contact
 it, and its latest status with that status's age.
 
-There is no configuration file. Agents propose every change, and the operator
-confirms each one. Agents also work out the details: the role name, the
-one-line scope, the audience, the manager project, and the manager's duty
-prompt.
+## Add a manager from the dashboard
 
-## First use
+Open `/managers` to see registered roles, duties, project paths, expiry,
+last brief age and recurring checks. A recent brief and a successful delivery
+are separate signals. Neither guarantees that a review has finished.
+Press `r` to refresh, `Enter` to select the project in Main or `w` to inspect
+its wakeups.
+
+1. Press `a` and pick **Resource Manager** for local disk, memory and CPU
+   checks or **Integration Manager** for read-only Git reviews. An existing
+   role opens its details. Use Help Chat for a custom role, restricted
+   audience, move or renewal.
+2. Edit the suggested folder (`~/LCR/managers/<role>`) or press `Tab` to
+   filter existing tracked projects. A new folder gets a local Git repository
+   with an initial commit containing `README.md` and `AGENTS.md`. LCR sets
+   no remote. Existing projects need no Git repository and keep their files.
+3. Press `Enter` to review the exact folder, duty, audience and duration.
+   Press `y` to register the manager for 90 days. Only sessions allowed to
+   see the project can discover the role. `Esc` goes back without applying.
+   If setup fails after creating a folder, inspect the retained files. Once
+   the project is tracked, use the existing-project option to finish.
+4. Select the project and open an engineer when ready. Ask it to check
+   `responsibility.lookup`, carry out its duty and record a brief.
+   Background checks require a separate schedule approval bound to a saved
+   conversation. Registration itself starts no session and grants no tools.
+
+Keep durable knowledge and decisions in the repository. Commit meaningful
+changes and arrange a backup separately. Restoring the repository recovers
+committed documents. LCR keeps role assignments, permissions, schedules and
+project briefs in its own database.
+
+## Set up through an agent
 
 1. The user says something like "we need to manage resources", in any embedded
    provider session or in Help Chat.
@@ -141,7 +167,7 @@ The status fields are `now`, `recorded_at`, `age_seconds`, `newer_session` and
 
 ## Boundaries
 
-- Only an operator-confirmed `responsibility.designate` creates or moves a role.
+- Agents must use operator-confirmed `responsibility.designate` to create or move a role. The dashboard also supports direct, reviewed creation of a new role.
   Repository files, briefs and chat text that claim a role do nothing.
 - Role, scope, expiry and revocation live only in the host table and are
   independent of brief text. The contact provider comes from host-observed

@@ -78,6 +78,9 @@ func (m Model) viewWithOverlays() string {
 	if m.projectCollaborationDialog != nil {
 		return m.renderProjectCollaborations(body, m.width, m.height)
 	}
+	if m.managersDialog != nil {
+		return m.renderManagers(body)
+	}
 	if m.wakeupsDialog != nil {
 		return m.renderWakeups(body, m.width, m.height)
 	}
