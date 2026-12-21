@@ -25,6 +25,20 @@ carry messages between chats.
   and its evidence in your handoff; never edit the owner's answer.
 - Another director's summary is not a new owner answer.
 
+## Shared review desk
+
+Use one `owner_card` for a new decision or media review on `/boards` when
+available. If a project board already owns the decision, link to it instead.
+The executing director posts the questions and options, keeps versioned
+previews under `out/review/` in that checkout and shares the returned link.
+A manager can post a dated `upcoming` item with `depends_on` set to that card
+ID. A link or a change in status never grants permission.
+
+Use `get` on the original card to read every answer and the entire comment.
+Never submit an answer for the owner. Record the result with `close` and an
+outcome. Withdraw superseded unanswered reviews before posting a new version.
+See `docs/owner_boards.md` for examples and delivery limits.
+
 ## Click, durable wake, reread, act, receipt
 
 1. The owner's click saves an answer on the executing director's own board. A

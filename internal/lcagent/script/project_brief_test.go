@@ -20,7 +20,7 @@ func TestNativeProjectBriefRecordsForBoundThread(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := db.UpsertProjectState(ctx, model.ProjectState{Path: path, Name: "fixture", InScope: true, UpdatedAt: time.Now()}); err != nil {
+	if err := db.UpsertProjectState(ctx, model.ProjectState{Path: path, Name: "fixture", InScope: true, PresentOnDisk: true, UpdatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.BindEngineerSession(ctx, path, model.SessionSourceLCAgent, "thread", "thread"); err != nil {
@@ -45,5 +45,15 @@ func TestNativeProjectBriefRecordsForBoundThread(t *testing.T) {
 	rows, err := db.ListProjectBriefs(ctx, []string{path})
 	if err != nil || len(rows) != 1 || !strings.Contains(string(rows[0].Payload), "Ready for review") {
 		t.Fatalf("brief rows = %#v, %v", rows, err)
+	}
+
+	card := Action{Type: "tool_call", Tool: "owner_card", Args: raw(`{"action":"post","card":{"key":"test","kind":"review","title":"First cut","detail":"Leave feedback"}}`)}
+	runner.ReadOnlyTools = true
+	if got, err := runner.RunTool(ctx, card); err == nil || got.Success {
+		t.Fatalf("read-only card = %#v, %v", got, err)
+	}
+	runner.ReadOnlyTools = false
+	if got, err := runner.RunTool(ctx, card); err != nil || !got.Success {
+		t.Fatalf("native card = %#v, %v", got, err)
 	}
 }

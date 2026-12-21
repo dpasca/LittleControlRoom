@@ -2,8 +2,98 @@
 
 The **Owner boards** link on the local LCR dashboard opens `/boards`.
 Start the usual LCR TUI with its web listener enabled to use the page and
-process review notifications. Detailed cards and answer controls stay on the
-original acceptance boards. Each card links directly to its board.
+process review notifications. The review desk handles new LCR cards directly.
+Existing project acceptance boards keep their own answer controls and links.
+
+## Ask for a review
+
+After updating LCR, start the updated TUI and refresh the managed session's
+tool connection if `owner_card` is missing. No board registration or separate
+web service is needed for an LCR card. Directors post explicitly. LCR does
+not import an earlier conversation or follow paths in chat.
+
+The executing director calls `owner_card` from its bound conversation. For
+example, prepare the following files in the tracked checkout and post once.
+
+```json
+{
+  "action": "post",
+  "card": {
+    "key": "winter-cut-r4",
+    "kind": "decision",
+    "title": "Winter tour · ending and snow",
+    "detail": "Check the ending before device testing. Testing stays on hold until you answer.",
+    "attachments": [
+      {"path": "out/review/r4/tour.mp4", "caption": "Watch the ending"},
+      {"path": "out/review/r4/snow.png", "caption": "A on the left, B on the right"}
+    ],
+    "questions": [
+      {"text": "Ready for device testing?", "options": ["Yes", "Revise first"]},
+      {"text": "Which snow effect?", "options": ["A", "B"], "recommended": "B"}
+    ]
+  }
+}
+```
+
+Share the returned `/boards#card_…` link. The same project key, originating
+conversation, content and files return the same card on retry. Use a new key
+for a new version. To retire an unanswered review, call `withdraw` with its
+`id` and an `outcome` explaining why.
+
+- **Needs you** collects decisions and links to open items on online project boards.
+  Choose one option for every question and add any conditions as a comment.
+  Recommendations are never selected in advance.
+- **For review** accepts a `review` with questions or a comment-only request.
+  A submission is final. Switching cards keeps drafts in the current page.
+- **Upcoming** shows informational items by due time. A manager can link an
+  item to the director's card using its returned ID. For example, replace
+  `card_EXAMPLE` below. A date does not schedule execution.
+
+```json
+{
+  "action": "post",
+  "card": {
+    "key": "holiday-post-v1",
+    "kind": "upcoming",
+    "title": "Friday post",
+    "detail": "Waiting for reviewed footage. Use the fallback if delayed.",
+    "due": "2026-12-25T12:00:00+09:00",
+    "depends_on": "card_EXAMPLE"
+  }
+}
+```
+
+- **History** preserves answers, delivery state and director outcomes. Submit
+  saves the choices and comment together and queues one pointer to the exact
+  conversation in the same transaction. The usual mailbox follows a recorded
+  handoff, with a 24-hour delivery deadline. If delivery fails, the saved
+  answer stays available. The director should read it on return.
+
+The origin or its recorded successor calls
+`{"action":"get","id":"card_EXAMPLE"}`. Reread the whole comment alongside
+all choices. Report the outcome with
+`{"action":"close","id":"card_EXAMPLE","outcome":"Revision requested. Testing remains on hold."}`.
+Upcoming items can be closed directly. A manager using portfolio MCP can
+check its own linked item's `dependency_state` for a visible nonprivate
+project. It receives neither the director's answers nor the comment.
+Coordinate next steps with the director. Delivery, an answered state and
+closure are all distinct from approval to proceed.
+
+### Media and trust boundaries
+
+Use up to six regular files under the checkout's `out/review/` directory.
+Supported previews are PNG, JPEG, WebP, MP4, WebM (up to 128 MiB each),
+plain text and Markdown (up to 256 KiB, displayed as text). Playback depends
+on browser codec support. Absolute paths, remote links, hidden files and
+symlinks are rejected. LCR stores hashes and checks them on preview and
+submission. Keep versioned originals available for later playback. Removing
+them leaves the saved reply and outcome intact.
+
+The desk trusts the local host. It checks loopback access and same-origin
+browser submission but cannot authenticate a person against other local
+programs. Do not use it as a security boundary or submit on the owner's
+behalf. Existing holds, provider confirmations and external permissions still
+apply. The desk does not publish, install builds or change grants.
 
 ## Register an acceptance board
 
@@ -48,7 +138,10 @@ the visibility rules of the project list.
 The Palace backend can read `GET /api/owner-boards` from the same local LCR
 listener for card, availability, and receipt updates. The endpoint is host-only
 and uses the same project visibility filtering as LCR's other read surfaces.
-The version 1 envelope includes `as_of` and `boards`. For each board, use the
+The version 1 envelope includes `as_of`, `boards` and an optional `cards`
+list for the review desk. Each LCR card includes `id`, `project_path`, `kind`,
+`title`, `state`, optional `due` and a relative `url` to open on the LCR host.
+The inventory omits feedback, answers and media paths. For each board, use the
 following fields.
 
 | Field | Meaning |

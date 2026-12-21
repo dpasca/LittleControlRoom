@@ -23,6 +23,7 @@ import (
 	"lcroom/internal/demorecord"
 	"lcroom/internal/integrations"
 	"lcroom/internal/model"
+	"lcroom/internal/ownerboard"
 	"lcroom/internal/procinspect"
 	"lcroom/internal/projectbrief"
 	"lcroom/internal/projectrun"
@@ -390,6 +391,19 @@ func (s *Server) handleToolCallBase(ctx context.Context, raw json.RawMessage) (t
 	switch name {
 	case model.EngineerCompletionTool:
 		return s.confirmEngineerCompletion(args)
+	case ownerboard.ToolName:
+		if !s.briefToolAvailable() {
+			return s.jsonToolResult(map[string]any{"success": false, "error": "managed conversation required"}, true)
+		}
+		var req ownerboard.Request
+		if err := decodeStrictToolArgs(args, &req); err != nil {
+			return toolCallResult{}, err
+		}
+		report, err := s.stateStore.ManageOwnerCard(ctx, s.projectPath, model.NormalizeSessionSource(model.SessionSource(s.provider)), s.sessionKey, req, s.queryScope == agentquery.ScopePortfolio)
+		if err != nil {
+			return s.jsonToolResult(map[string]any{"success": false, "error": err.Error()}, true)
+		}
+		return s.jsonToolResult(report, false)
 	case projectbrief.ToolName:
 		if !s.briefToolAvailable() {
 			return s.jsonToolResult(map[string]any{"success": false, "error": "project briefs require a managed project session"}, true)

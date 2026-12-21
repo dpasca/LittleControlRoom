@@ -23,6 +23,7 @@ var ownerBoardsTemplate = template.Must(template.New("owner-boards").Funcs(templ
 }).Parse(ownerBoardsHTML))
 
 type ownerBoardInventory struct {
+	Cards         []ownerCardLink            `json:"cards,omitempty"`
 	SchemaVersion int                        `json:"schema_version"`
 	AsOf          time.Time                  `json:"as_of"`
 	Boards        []service.OwnerBoardStatus `json:"boards"`
@@ -83,6 +84,14 @@ func (s *Server) handleOwnerBoards(w http.ResponseWriter, r *http.Request) {
 	}
 	inventory := ownerBoardInventory{SchemaVersion: 1, AsOf: time.Now().UTC(), Boards: boards}
 	if r.URL.Path != "/boards" {
+		cards, err := s.svc.Store().OwnerCards(r.Context(), visibleCardPaths(projects))
+		if err != nil {
+			http.Error(w, "Cannot read reviews", 500)
+			return
+		}
+		for _, c := range cards {
+			inventory.Cards = append(inventory.Cards, ownerCardLink{ID: c.ID, Project: c.Project, Kind: c.Kind, Title: c.Title, State: c.State(), Due: c.Due, URL: "/boards#" + c.ID})
+		}
 		writeJSON(w, inventory)
 		return
 	}

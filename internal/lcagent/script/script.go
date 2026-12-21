@@ -29,6 +29,7 @@ import (
 	skillcatalog "lcroom/internal/lcagent/skills"
 	"lcroom/internal/lcagent/tools"
 	lcrmodel "lcroom/internal/model"
+	"lcroom/internal/ownerboard"
 	"lcroom/internal/projectbrief"
 	"lcroom/internal/todocapture"
 )
@@ -75,6 +76,7 @@ type Runner struct {
 	LCRQueries           *agentquery.Executor
 	LCRControls          *agentcontrol.Executor
 	LCRBriefs            *projectbrief.Writer
+	ReadOnlyTools        bool
 	TodoCaptureMode      todocapture.CaptureMode
 	Skills               skillcatalog.Catalog
 	SessionID            string
@@ -1316,6 +1318,19 @@ func (r *Runner) RunTool(ctx context.Context, action Action) (tools.ToolResult, 
 			break
 		}
 		report, err := r.LCRQueries.Execute(ctx, agentquery.Name(strings.TrimSpace(args.Query)), args.Arguments)
+		result = lcrQueryToolResult(report, err)
+	case ownerboard.ToolName:
+		w := r.LCRBriefs
+		if w == nil || w.Store == nil || r.ReadOnlyTools {
+			result = tools.ToolResult{Success: false, Error: "managed conversation required"}
+			break
+		}
+		var req ownerboard.Request
+		if invalid, ok := decodeToolArgs(action.Tool, action.Args, &req); !ok {
+			result = invalid
+			break
+		}
+		report, err := w.Store.ManageOwnerCard(ctx, w.CheckoutPath, w.Provider, w.SessionKey, req, r.LCRQueries.Scope() == agentquery.ScopePortfolio)
 		result = lcrQueryToolResult(report, err)
 	case projectbrief.ToolName:
 		if r.LCRBriefs == nil {

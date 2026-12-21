@@ -6,6 +6,7 @@ import (
 
 	"lcroom/internal/imagereview"
 	"lcroom/internal/model"
+	"lcroom/internal/ownerboard"
 	"lcroom/internal/projectbrief"
 )
 
@@ -15,7 +16,7 @@ func (s *Server) tools() []mcpTool {
 		tools = append(tools, engineerCompletionTool())
 	}
 	if s.briefToolAvailable() {
-		tools = append(tools, mcpTool{Name: projectbrief.ToolName, Description: projectbrief.ToolDescription, InputSchema: projectbrief.ToolSchema()})
+		tools = append(tools, mcpTool{Name: ownerboard.ToolName, Description: ownerboard.ToolDescription, InputSchema: ownerboard.ToolSchema()}, mcpTool{Name: projectbrief.ToolName, Description: projectbrief.ToolDescription, InputSchema: projectbrief.ToolSchema()})
 	}
 	if s.imageReviewEnabled {
 		tools = append(tools, mcpTool{

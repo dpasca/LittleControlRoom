@@ -7,6 +7,7 @@ import (
 	"lcroom/internal/agentinstructions"
 	"lcroom/internal/agentquery"
 	"lcroom/internal/claudeapproval"
+	"lcroom/internal/ownerboard"
 	"lcroom/internal/projectbrief"
 	"lcroom/internal/todocapture"
 )
@@ -90,7 +91,7 @@ func buildClaudeMCPOptions(req LaunchRequest) (claudeMCPOptions, error) {
 			claudeRuntimeMCPConfirmCompletionTool,
 		)
 		if strings.TrimSpace(req.AppDBPath) != "" {
-			allowedTools = append(allowedTools, "mcp__lcr_runtime__"+projectbrief.ToolName)
+			allowedTools = append(allowedTools, "mcp__lcr_runtime__"+projectbrief.ToolName, "mcp__lcr_runtime__"+ownerboard.ToolName)
 		}
 		if req.TodoCaptureMode.Enabled() {
 			allowedTools = append(allowedTools, claudeRuntimeMCPListTODOsTool, claudeRuntimeMCPAddTODOTool)

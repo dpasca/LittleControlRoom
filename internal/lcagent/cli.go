@@ -916,6 +916,7 @@ func runExecWithOptions(args []string, stdout io.Writer, opts execRunOptions) er
 		LCRQueries:       lcrQueries,
 		LCRControls:      lcrControls,
 		LCRBriefs:        lcrBriefs,
+		ReadOnlyTools:    opts.ReadOnlyTools,
 		Skills:           catalog,
 		SessionID:        sessionID,
 		Prompt:           prompt,

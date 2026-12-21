@@ -6,6 +6,7 @@ import (
 
 	"lcroom/internal/agentquery"
 	"lcroom/internal/control"
+	"lcroom/internal/ownerboard"
 	"lcroom/internal/projectbrief"
 	"lcroom/internal/todocapture"
 )
@@ -276,6 +277,7 @@ func ToolsWithOptions(opts ToolOptions) []ToolDefinition {
 		defs = append(defs, lcrQueryToolDefinitions()...)
 	}
 	if opts.LCRBriefsEnabled && !opts.ReadOnly {
+		defs = append(defs, ToolDefinition{Type: "function", Function: FunctionSpec{Name: ownerboard.ToolName, Description: ownerboard.ToolDescription, Parameters: ownerboard.ToolSchema()}})
 		defs = append(defs, ToolDefinition{Type: "function", Function: FunctionSpec{
 			Name: projectbrief.ToolName, Description: projectbrief.ToolDescription, Parameters: projectbrief.ToolSchema(),
 		}})

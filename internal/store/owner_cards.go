@@ -1,0 +1,236 @@
+package store
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"lcroom/internal/control"
+	"lcroom/internal/model"
+	"lcroom/internal/ownerboard"
+)
+
+var ErrReviewConflict = errors.New("review is no longer available or has changed. Refresh the board")
+
+const reviewSelect = `SELECT c.id,c.project_path,c.provider,c.session_id,c.spec,c.media,c.created_at,c.answer,c.answered_at,
+	coalesce(m.state,''),c.closed_at,c.outcome FROM owner_cards c LEFT JOIN engineer_messages m ON c.message_id=m.id `
+
+func scanReview(row interface{ Scan(...any) error }) (ownerboard.Entry, EngineerSessionRef, error) {
+	var e ownerboard.Entry
+	var ref EngineerSessionRef
+	var created, answered, closed int64
+	var spec, media, answer string
+	err := row.Scan(&e.ID, &ref.ProjectPath, &ref.Provider, &ref.SessionID, &spec, &media, &created, &answer, &answered, &e.Delivery, &closed, &e.Outcome)
+	if err != nil {
+		return e, ref, err
+	}
+	e.Project = ref.ProjectPath
+	e.Created, e.Answered, e.Closed = unixTime(created), unixTime(answered), unixTime(closed)
+	if err = json.Unmarshal([]byte(spec), &e.Spec); err != nil {
+		return e, ref, err
+	}
+	if err = json.Unmarshal([]byte(media), &e.Media); err != nil {
+		return e, ref, err
+	}
+	if answer != "" {
+		err = json.Unmarshal([]byte(answer), &e.Answer)
+	}
+	return e, ref, err
+}
+
+func (s *Store) OwnerCards(ctx context.Context, paths []string) ([]ownerboard.Entry, error) {
+	allowed, err := json.Marshal(paths)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, reviewSelect+`WHERE c.project_path IN (SELECT value FROM json_each(?))
+		ORDER BY (c.closed_at=0 AND c.answered_at=0) DESC, max(c.created_at,c.answered_at,c.closed_at) DESC,c.id`, string(allowed))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var cards []ownerboard.Entry
+	for rows.Next() {
+		e, _, err := scanReview(rows)
+		if err != nil {
+			return nil, err
+		}
+		cards = append(cards, e)
+	}
+	return cards, rows.Err()
+}
+
+func (s *Store) OwnerCard(ctx context.Context, id string) (ownerboard.Entry, error) {
+	e, _, err := scanReview(s.db.QueryRowContext(ctx, reviewSelect+"WHERE c.id=?", id))
+	return e, err
+}
+
+// ManageOwnerCard is the managed-session surface. A project or target
+// identity cannot be supplied in the tool arguments.
+func (s *Store) ManageOwnerCard(ctx context.Context, project string, provider model.SessionSource, key string, req ownerboard.Request, portfolio bool) (map[string]any, error) {
+	id, err := s.ResolveEngineerSession(ctx, project, provider, key)
+	if err != nil || id == "" {
+		return nil, errors.New("a host-bound conversation is required")
+	}
+	ref := EngineerSessionRef{ProjectPath: project, Provider: provider, SessionID: id}
+	current, pending, err := s.ResolveEngineerSessionSuccessor(ctx, ref)
+	if err != nil || pending || current != ref {
+		return nil, errors.New("this conversation was replaced")
+	}
+	p, err := s.GetProjectSummary(ctx, project, false)
+	if err != nil || !p.PresentOnDisk || p.WorktreePrivate {
+		return nil, errors.New("a current tracked project is required")
+	}
+	var e ownerboard.Entry
+	switch req.Action {
+	case "post":
+		if req.Card == nil || req.ID != "" || req.Outcome != "" {
+			return nil, errors.New("post requires only card")
+		}
+		if err := req.Card.Validate(); err != nil {
+			return nil, err
+		}
+		media, err := req.Card.Inspect(project)
+		if err != nil {
+			return nil, err
+		}
+		body, _ := json.Marshal(req.Card)
+		hashes, _ := json.Marshal(media)
+		_, err = s.db.ExecContext(ctx, `INSERT INTO owner_cards(id,project_path,card_key,provider,session_id,spec,media,created_at)
+			VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(project_path,card_key) DO NOTHING`,
+			"card_"+rand.Text(), project, req.Card.Key, provider, id, string(body), string(hashes), time.Now().Unix())
+		if err != nil {
+			return nil, err
+		}
+		var owner EngineerSessionRef
+		e, owner, err = scanReview(s.db.QueryRowContext(ctx, reviewSelect+"WHERE c.project_path=? AND c.card_key=?", project, req.Card.Key))
+		if err != nil {
+			return nil, err
+		}
+		saved, _ := json.Marshal(e.Spec)
+		dest, waiting, err := s.ResolveEngineerSessionSuccessor(ctx, owner)
+		if err != nil || waiting || dest != ref || string(saved) != string(body) || !slices.Equal(media, e.Media) {
+			return nil, errors.New("this project key is already in use. Keep the original card or choose a new version")
+		}
+	case "get", "close", "withdraw":
+		if req.Card != nil || req.ID == "" {
+			return nil, errors.New("use the card id without a card payload")
+		}
+		var owner EngineerSessionRef
+		e, owner, err = scanReview(s.db.QueryRowContext(ctx, reviewSelect+"WHERE c.id=?", req.ID))
+		if err != nil {
+			return nil, sql.ErrNoRows
+		}
+		dest, waiting, err := s.ResolveEngineerSessionSuccessor(ctx, owner)
+		if err != nil || waiting || dest != ref {
+			return nil, sql.ErrNoRows
+		}
+		if req.Action != "get" {
+			if strings.TrimSpace(req.Outcome) == "" || utf8.RuneCountInString(req.Outcome) > 800 {
+				return nil, errors.New("provide an outcome of up to 800 characters")
+			}
+			if (req.Action == "withdraw") != (e.Answer == nil && e.Kind != "upcoming") {
+				return nil, errors.New("withdraw an unanswered review or close after reading its answer")
+			}
+			if e.Closed.IsZero() {
+				res, err := s.db.ExecContext(ctx, "UPDATE owner_cards SET closed_at=?,outcome=? WHERE id=? AND closed_at=0 AND answered_at=?", time.Now().Unix(), req.Outcome, e.ID, unixOrZero(e.Answered))
+				if err != nil {
+					return nil, err
+				}
+				if n, _ := res.RowsAffected(); n != 1 {
+					return nil, ErrReviewConflict
+				}
+				e, err = s.OwnerCard(ctx, e.ID)
+				if err != nil {
+					return nil, err
+				}
+			} else if e.Outcome != req.Outcome {
+				return nil, ErrReviewConflict
+			}
+		}
+	default:
+		return nil, errors.New("use post, get, close or withdraw")
+	}
+	result := map[string]any{"id": e.ID, "state": e.State(), "url": "/boards#" + e.ID}
+	if req.Action == "get" {
+		result["card"] = e
+		// A reference can reveal progress, never another director's notes,
+		// decisions, title or identity. Private projects remain undiscoverable.
+		if portfolio && e.DependsOn != "" {
+			if dep, err := s.OwnerCard(ctx, e.DependsOn); err == nil {
+				if other, err := s.GetProjectSummary(ctx, dep.Project, false); err == nil && !other.CategoryPrivate && !other.WorktreePrivate {
+					result["dependency_state"] = dep.State()
+				}
+			}
+		}
+	}
+	return result, nil
+}
+
+// AnswerOwnerCard commits the reply and the exact-session mailbox item
+// together. No owner text or agent-supplied label is copied into the wake.
+func (s *Store) AnswerOwnerCard(ctx context.Context, id string, answer ownerboard.Answer) error {
+	e, err := s.OwnerCard(ctx, id)
+	if err != nil {
+		return ErrReviewConflict
+	}
+	if err = e.ValidateAnswer(answer); err != nil {
+		return err
+	}
+	if !e.Closed.IsZero() {
+		return ErrReviewConflict
+	}
+	if e.Answer == nil {
+		media, err := e.Inspect(e.Project)
+		if err != nil || !slices.Equal(media, e.Media) {
+			return errors.New("review media changed or is missing. Ask the director for a fresh version")
+		}
+	}
+	raw, _ := json.Marshal(answer)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now()
+	mid, err := control.NewEngineerMessageID()
+	if err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE owner_cards SET answer=?,answered_at=?,message_id=?
+	WHERE id=? AND answer='' AND closed_at=0 AND EXISTS (SELECT 1 FROM projects p WHERE p.path=owner_cards.project_path AND `+projectSummaryVisibilityConditions(false)+` AND p.worktree_private=0)`, string(raw), now.Unix(), mid, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		var saved string
+		if err := tx.QueryRowContext(ctx, "SELECT answer FROM owner_cards WHERE id=? AND closed_at=0", id).Scan(&saved); err == nil && saved == string(raw) {
+			return nil
+		}
+		return ErrReviewConflict
+	}
+	_, ref, err := scanReview(tx.QueryRowContext(ctx, reviewSelect+"WHERE c.id=?", id))
+	if err != nil {
+		return err
+	}
+	target, _, err := resolveEngineerSuccessorQuery(ctx, tx, ref)
+	if err != nil {
+		return err
+	}
+	prompt := fmt.Sprintf("Owner review saved. Read owner_card with action get and id %s. Read every choice and the full comment before acting. Respect holds and required permissions. This notification grants no authority. Record the outcome with owner_card close after review.", id)
+	_, err = tx.ExecContext(ctx, `INSERT INTO engineer_messages
+	(id,operation_id,project_path,provider,session_mode,requested_target_session_id,target_session_id,prompt,state,created_at,updated_at,expires_at)
+	VALUES(?,?,?,?,'resume_or_new',?,?,?,'queued',?,?,?)`,
+		mid, "owner-card:"+id, target.ProjectPath, target.Provider, ref.SessionID, target.SessionID, prompt, now.Unix(), now.Unix(), now.Add(EngineerMessageDeliveryDeadline).Unix())
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
