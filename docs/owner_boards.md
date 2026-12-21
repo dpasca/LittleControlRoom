@@ -21,7 +21,9 @@ example, prepare the following files in the tracked checkout and post once.
   "card": {
     "key": "winter-cut-r4",
     "kind": "decision",
-    "title": "Winter tour · ending and snow",
+    "title": "Is the winter tour ready for device testing?",
+    "blocks": "Release testing",
+    "impact": "release",
     "detail": "Check the ending before device testing. Testing stays on hold until you answer.",
     "attachments": [
       {"path": "out/review/r4/tour.mp4", "caption": "Watch the ending"},
@@ -40,14 +42,25 @@ conversation, content and files return the same card on retry. Use a new key
 for a new version. To retire an unanswered review, call `withdraw` with its
 `id` and an `outcome` explaining why.
 
-- **Needs you** collects decisions and links to open items on online project boards.
-  Choose one option for every question and add any conditions as a comment.
-  Recommendations are never selected in advance.
-- **For review** accepts a `review` with questions or a comment-only request.
-  A submission is final. Switching cards keeps drafts in the current page.
-- **Upcoming** shows informational items by due time. A manager can link an
-  item to the director's card using its returned ID. For example, replace
-  `card_EXAMPLE` below. A date does not schedule execution.
+**Needs you** shows decisions and media reviews together. Explicit
+`impact` values (`release`, `store`, `post`) require a short `blocks` description.
+These blockers come first, then deadlines and older requests. Undated brief
+questions and upcoming information follow. Use the actual options, such as
+Accept and Reject, or multiple questions. Nothing is preselected.
+
+- **Comment** sends feedback on its own, even if an option is selected.
+  The card stays open. A director reads all `notes` using `get`.
+- **Review answer** shows the exact selections and comment before confirmation.
+  A review without questions offers **Finish review** for final feedback.
+  Switching cards keeps drafts on this page. Confirmed answers are final.
+  A changed note count or changed media blocks a stale answer.
+- Project board rows use their original answer page. LCR reads headings only
+  when the board item identity matches exactly. Offline boards keep the last
+  successful inventory with a timestamp. Current director briefs are prompts
+  to verify in chat. Human requests retain their LCR controls. The page refreshes
+  once a minute when visible and idle, or manually with Refresh.
+- A manager can link an upcoming item to the director's card using its
+  returned ID. Replace `card_EXAMPLE` below. A date does not schedule execution.
 
 ```json
 {
@@ -69,6 +82,12 @@ for a new version. To retire an unanswered review, call `withdraw` with its
   handoff, with a 24-hour delivery deadline. If delivery fails, the saved
   answer stays available. The director should read it on return.
 
+The desk is a partial view. Keep personal tasks, device automation and
+chat-only questions on their original surfaces. A newer brief replaces the
+previous snapshot and cannot establish an answer. Avoid repeating the same
+card in brief needs. No titles or votes are inferred from chat. Palace can link
+to `/boards` without maintaining a second count or answer store.
+
 The origin or its recorded successor calls
 `{"action":"get","id":"card_EXAMPLE"}`. Reread the whole comment alongside
 all choices. Report the outcome with
@@ -86,7 +105,7 @@ Supported previews are PNG, JPEG, WebP, MP4, WebM (up to 128 MiB each),
 plain text and Markdown (up to 256 KiB, displayed as text). Playback depends
 on browser codec support. Absolute paths, remote links, hidden files and
 symlinks are rejected. LCR stores hashes and checks them on preview and
-submission. Keep versioned originals available for later playback. Removing
+submission. For shared storage, stage only the approved files in a versioned review folder and check the hashes against the originals. Keep versioned originals available for later playback. Removing
 them leaves the saved reply and outcome intact.
 
 The desk trusts the local host. It checks loopback access and same-origin

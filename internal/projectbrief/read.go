@@ -216,3 +216,47 @@ func projectBrief(ctx, gitCtx context.Context, reader Reader, row store.ProjectB
 	}
 	return &brief, nil
 }
+
+// OpenNeeds returns each visible author's current question once, never a
+// family fallback. Skip Git work for the many briefs with no decision.
+func OpenNeeds(ctx context.Context, reader Reader, projects []model.ProjectSummary) ([]*model.ProjectBrief, error) {
+	eligible := make(map[string]model.ProjectSummary)
+	paths := make([]string, 0, len(projects))
+	for _, p := range projects {
+		if p.InScope && !p.Archived && !p.WorktreePrivate {
+			paths = append(paths, p.Path)
+			eligible[p.Path] = p
+		}
+	}
+	rows, err := reader.ListProjectBriefs(ctx, paths)
+	if err != nil {
+		return nil, err
+	}
+	gitCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	var result []*model.ProjectBrief
+	for _, row := range rows {
+		var saved savedBrief
+		if err := json.Unmarshal(row.Payload, &saved); err != nil {
+			return nil, err
+		}
+		if saved.Text.Needs == nil {
+			continue
+		}
+		if err := validateText(&saved.Text); err != nil {
+			return nil, err
+		}
+		p, ok := eligible[row.CheckoutPath]
+		if !ok || saved.Family != familyPath(p) {
+			continue
+		}
+		b, err := projectBrief(ctx, gitCtx, reader, row, saved, eligible)
+		if err != nil {
+			return nil, err
+		}
+		if b.Needs != nil {
+			result = append(result, b)
+		}
+	}
+	return result, nil
+}

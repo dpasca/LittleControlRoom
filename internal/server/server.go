@@ -202,6 +202,7 @@ func (s *Server) Handler(ctx context.Context) http.Handler {
 	mux.HandleFunc("GET /api/owner-cards", s.handleOwnerCards)
 	mux.HandleFunc("GET /api/owner-cards/{id}/media/{index}", s.handleOwnerMedia)
 	mux.HandleFunc("POST /api/owner-cards/{id}/answer", s.handleOwnerAnswer)
+	mux.HandleFunc("POST /api/owner-cards/{id}/comment", s.handleOwnerComment)
 	mux.HandleFunc("/api/owner-boards", s.handleOwnerBoards)
 	mux.HandleFunc("/api/mobile/auth/status", s.handleMobileAuthStatus)
 	mux.HandleFunc("/api/mobile/auth/pair", s.handleMobileAuthPair)

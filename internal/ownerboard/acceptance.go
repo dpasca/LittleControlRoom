@@ -79,7 +79,7 @@ func readOwnerItems(ctx context.Context, baseURL string) ([]Card, error) {
 		Items []struct {
 			ID     string `json:"id"`
 			Title  string `json:"title"`
-			Active bool   `json:"active"`
+			Active *bool  `json:"active"`
 		} `json:"items"`
 	}
 	if err := readJSON(ctx, baseURL+"api/owner", &owner); err != nil {
@@ -91,7 +91,10 @@ func readOwnerItems(ctx context.Context, baseURL string) ([]Card, error) {
 	cards := make([]Card, 0, len(owner.Items))
 	seen := make(map[string]bool)
 	for _, item := range owner.Items {
-		if !item.Active {
+		if item.Active == nil {
+			return nil, fmt.Errorf("owner endpoint omitted active state")
+		}
+		if !*item.Active {
 			continue
 		}
 		if len(cards) == maxOwnerCards {
@@ -103,7 +106,55 @@ func readOwnerItems(ctx context.Context, baseURL string) ([]Card, error) {
 		seen[item.ID] = true
 		cards = append(cards, Card{ID: item.ID, Title: cardTitle(item.Title, item.ID), Kind: "owner_action"})
 	}
+	// Some board feeds expose only IDs. Use the same explicit HTML identity
+	// as legacy boards. Never let display enrichment decide membership.
+	for _, c := range cards {
+		if c.Title == c.ID {
+			enrichHeadings(ctx, baseURL, cards)
+			break
+		}
+	}
 	return cards, nil
+}
+
+func enrichHeadings(ctx context.Context, base string, cards []Card) {
+	body, err := readBoard(ctx, base)
+	if err != nil {
+		return
+	}
+	doc, err := html.Parse(bytes.NewReader(body))
+	if err != nil {
+		return
+	}
+	titles := map[string]string{}
+	for n := range doc.Descendants() {
+		if n.Type != html.ElementNode || !hasClass(n, "item") {
+			continue
+		}
+		id := attribute(n, "data-id")
+		if id == "" || attribute(n, "id") != id {
+			continue
+		}
+		if _, duplicate := titles[id]; duplicate {
+			titles[id] = ""
+			continue
+		}
+		titles[id] = itemTitle(n)
+	}
+	for i, c := range cards {
+		if c.Title == c.ID {
+			cards[i].Title = cardTitle(titles[c.ID], c.ID)
+		}
+	}
+}
+
+func itemTitle(n *html.Node) string {
+	for child := range n.ChildNodes() {
+		if child.Type == html.ElementNode && child.Data == "h3" {
+			return plainText(child, true)
+		}
+	}
+	return ""
 }
 
 // Legacy acceptance boards have no owner JSON view. Their HTML groups owner
@@ -148,14 +199,7 @@ func readLegacyCards(ctx context.Context, baseURL string) ([]Card, error) {
 			return nil, fmt.Errorf("acceptance board page has an invalid or duplicate card ID")
 		}
 		seen[id] = true
-		var title string
-		for child := range node.ChildNodes() {
-			if child.Type == html.ElementNode && child.Data == "h3" {
-				title = plainText(child, true)
-				break
-			}
-		}
-		cards = append(cards, Card{ID: id, Title: cardTitle(title, id), Kind: group})
+		cards = append(cards, Card{ID: id, Title: cardTitle(itemTitle(node), id), Kind: group})
 	}
 	if !recognized {
 		return nil, fmt.Errorf("page has no recognized acceptance board sections")

@@ -20,23 +20,30 @@ import (
 var ErrReviewConflict = errors.New("review is no longer available or has changed. Refresh the board")
 
 const reviewSelect = `SELECT c.id,c.project_path,c.provider,c.session_id,c.spec,c.media,c.created_at,c.answer,c.answered_at,
-	coalesce(m.state,''),c.closed_at,c.outcome FROM owner_cards c LEFT JOIN engineer_messages m ON c.message_id=m.id `
+	coalesce(m.state,''),coalesce(m.delivered_at,0),c.closed_at,c.outcome,
+ (SELECT json_group_array(json_object('comment',n.comment,'created',n.created_at,'delivery',coalesce(d.state,'')) ORDER BY n.seq)
+ FROM owner_card_notes n LEFT JOIN engineer_messages d ON n.message_id=d.id WHERE n.card_id=c.id)
+ FROM owner_cards c LEFT JOIN engineer_messages m ON c.message_id=m.id `
 
 func scanReview(row interface{ Scan(...any) error }) (ownerboard.Entry, EngineerSessionRef, error) {
 	var e ownerboard.Entry
 	var ref EngineerSessionRef
-	var created, answered, closed int64
-	var spec, media, answer string
-	err := row.Scan(&e.ID, &ref.ProjectPath, &ref.Provider, &ref.SessionID, &spec, &media, &created, &answer, &answered, &e.Delivery, &closed, &e.Outcome)
+	var created, answered, delivered, closed int64
+	var spec, media, answer, notes string
+	err := row.Scan(&e.ID, &ref.ProjectPath, &ref.Provider, &ref.SessionID, &spec, &media, &created, &answer, &answered, &e.Delivery, &delivered, &closed, &e.Outcome, &notes)
 	if err != nil {
 		return e, ref, err
 	}
 	e.Project = ref.ProjectPath
+	e.Delivered = unixTime(delivered)
 	e.Created, e.Answered, e.Closed = unixTime(created), unixTime(answered), unixTime(closed)
 	if err = json.Unmarshal([]byte(spec), &e.Spec); err != nil {
 		return e, ref, err
 	}
 	if err = json.Unmarshal([]byte(media), &e.Media); err != nil {
+		return e, ref, err
+	}
+	if err = json.Unmarshal([]byte(notes), &e.Notes); err != nil {
 		return e, ref, err
 	}
 	if answer != "" {
@@ -205,7 +212,7 @@ func (s *Store) AnswerOwnerCard(ctx context.Context, id string, answer ownerboar
 		return err
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE owner_cards SET answer=?,answered_at=?,message_id=?
-	WHERE id=? AND answer='' AND closed_at=0 AND EXISTS (SELECT 1 FROM projects p WHERE p.path=owner_cards.project_path AND `+projectSummaryVisibilityConditions(false)+` AND p.worktree_private=0)`, string(raw), now.Unix(), mid, id)
+	WHERE id=? AND answer='' AND closed_at=0 AND (SELECT count(*) FROM owner_card_notes WHERE card_id=owner_cards.id)=? AND EXISTS (SELECT 1 FROM projects p WHERE p.path=owner_cards.project_path AND `+projectSummaryVisibilityConditions(false)+` AND p.worktree_private=0)`, string(raw), now.Unix(), mid, id, answer.NotesSeen)
 	if err != nil {
 		return err
 	}
@@ -216,6 +223,49 @@ func (s *Store) AnswerOwnerCard(ctx context.Context, id string, answer ownerboar
 		}
 		return ErrReviewConflict
 	}
+	if err := queueReviewMessage(ctx, tx, id, mid, now, 0); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// A note never updates answer or answered_at. Its position makes retries
+// idempotent and rejects conflicting writes from concurrent tabs.
+func (s *Store) CommentOwnerCard(ctx context.Context, id, body string, seq int) error {
+	if seq < 1 || strings.TrimSpace(body) == "" || utf8.RuneCountInString(body) > 4000 {
+		return ErrReviewConflict
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now()
+	mid, err := control.NewEngineerMessageID()
+	if err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO owner_card_notes(card_id,seq,comment,created_at,message_id)
+ SELECT c.id,?,?,?,? FROM owner_cards c JOIN projects p ON p.path=c.project_path
+ WHERE c.id=? AND c.answer='' AND c.closed_at=0 AND p.worktree_private=0 AND `+projectSummaryVisibilityConditions(false)+`
+ AND (SELECT count(*) FROM owner_card_notes n WHERE n.card_id=c.id)=?`, seq, body, now.Unix(), mid, id, seq-1)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		var saved string
+		if err := tx.QueryRowContext(ctx, "SELECT comment FROM owner_card_notes WHERE card_id=? AND seq=?", id, seq).Scan(&saved); err == nil && saved == body {
+			return nil
+		}
+		return ErrReviewConflict
+	}
+	if err := queueReviewMessage(ctx, tx, id, mid, now, seq); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func queueReviewMessage(ctx context.Context, tx *sql.Tx, id, mid string, now time.Time, seq int) error {
 	_, ref, err := scanReview(tx.QueryRowContext(ctx, reviewSelect+"WHERE c.id=?", id))
 	if err != nil {
 		return err
@@ -224,13 +274,15 @@ func (s *Store) AnswerOwnerCard(ctx context.Context, id string, answer ownerboar
 	if err != nil {
 		return err
 	}
-	prompt := fmt.Sprintf("Owner review saved. Read owner_card with action get and id %s. Read every choice and the full comment before acting. Respect holds and required permissions. This notification grants no authority. Record the outcome with owner_card close after review.", id)
+	prompt := fmt.Sprintf("Owner review saved. Read owner_card with action get and id %s. Read all notes, every choice and the full comment before acting. Respect holds and required permissions. This notification grants no authority. Record the outcome with owner_card close after review.", id)
+	op := "owner-card:" + id
+	if seq > 0 {
+		op = fmt.Sprintf("%s:note:%d", op, seq)
+		prompt = fmt.Sprintf("Owner left feedback on %s (note %d). Use owner_card get to read all notes and current state. A note is not a decision. Do not infer approval, close the question or take action based on this notice.", id, seq)
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO engineer_messages
 	(id,operation_id,project_path,provider,session_mode,requested_target_session_id,target_session_id,prompt,state,created_at,updated_at,expires_at)
 	VALUES(?,?,?,?,'resume_or_new',?,?,?,'queued',?,?,?)`,
-		mid, "owner-card:"+id, target.ProjectPath, target.Provider, ref.SessionID, target.SessionID, prompt, now.Unix(), now.Unix(), now.Add(EngineerMessageDeliveryDeadline).Unix())
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
+		mid, op, target.ProjectPath, target.Provider, ref.SessionID, target.SessionID, prompt, now.Unix(), now.Unix(), now.Add(EngineerMessageDeliveryDeadline).Unix())
+	return err
 }

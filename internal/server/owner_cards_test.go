@@ -14,6 +14,7 @@ import (
 	"lcroom/internal/events"
 	"lcroom/internal/model"
 	"lcroom/internal/ownerboard"
+	"lcroom/internal/projectbrief"
 	"lcroom/internal/service"
 	"lcroom/internal/store"
 )
@@ -217,5 +218,90 @@ func TestOwnerCardWithdrawAndRetry(t *testing.T) {
 	}
 	if msgs, err := st.ListQueuedEngineerMessages(ctx, 1); err != nil || len(msgs) != 0 {
 		t.Fatal(msgs, err)
+	}
+}
+
+func TestOwnerCardFeedbackIsNotAnAnswer(t *testing.T) {
+	st, h, p := reviewFixture(t)
+	ctx := t.Context()
+	id := postReview(t, st, p, ownerboard.Spec{Key: "cut-v2", Title: "Use this clip?", Kind: "decision", Detail: "Watch", Blocks: "Friday post", Impact: "post", Questions: []ownerboard.Question{{Text: "Schedule?", Options: []string{"Accept", "Reject"}}}})
+	submit := func(action, body string, want int) {
+		t.Helper()
+		const origin = "http://127.0.0.1:7777"
+		r := httptest.NewRequest("POST", origin+"/api/owner-cards/"+id+"/"+action, strings.NewReader(body))
+		r.RemoteAddr = "127.0.0.1:3124"
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-LCR-Board", "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("got %d, want %d: %s", w.Code, want, w.Body.String())
+		}
+	}
+	submit("comment", `{"sequence":1,"comment":"Yes","choices":["Accept"]}`, 400)
+	for i := 0; i < 2; i++ {
+		submit("comment", `{"sequence":1,"comment":"Yes, but fix the ending"}`, 200)
+	}
+	submit("comment", `{"sequence":1,"comment":"different"}`, 409)
+	submit("comment", `{"sequence":3,"comment":"gap"}`, 409)
+	submit("answer", `{"choices":["Accept"]}`, 409)
+	c, err := st.OwnerCard(ctx, id)
+	if err != nil || c.State() != "open" || len(c.Notes) != 1 || c.Notes[0].Delivery != "queued" || c.Answer != nil {
+		t.Fatal(c, err)
+	}
+	out, err := st.ManageOwnerCard(ctx, p, model.SessionSourceClaudeCode, "caller", ownerboard.Request{Action: "get", ID: id}, true)
+	if err != nil || out["card"].(ownerboard.Entry).Notes[0].Comment != "Yes, but fix the ending" {
+		t.Fatal(out, err)
+	}
+	submit("answer", `{"notes_seen":1,"choices":["Reject"],"comment":"Wait for new cut"}`, 200)
+	submit("comment", `{"sequence":2,"comment":"late"}`, 409)
+	msgs, err := st.ListQueuedEngineerMessages(ctx, 6)
+	if err != nil || len(msgs) != 2 {
+		t.Fatal(msgs, err)
+	}
+	for _, m := range msgs {
+		if m.TargetSessionID != "director" || strings.Contains(m.Prompt, "fix the ending") {
+			t.Fatal("bad target or leaked feedback")
+		}
+	}
+}
+
+func TestOwnerCardDeskSignals(t *testing.T) {
+	st, h, p := reviewFixture(t)
+	ctx := t.Context()
+	writer := projectbrief.Writer{Store: st, CheckoutPath: p, Provider: model.SessionSourceClaudeCode, SessionKey: "caller"}
+	if _, err := writer.Record(ctx, model.ProjectBriefText{Goal: "Check", Now: "Waiting", Next: "Ask", Needs: &model.ProjectBriefNeeds{Question: "Use blue?", Options: []string{"Yes", "No"}, Recommendation: "No", Default: "Wait"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordHumanBlock(ctx, model.HumanBlock{Project: p, SessionID: "director", Key: "key", Provider: "claude_code", Request: "browser:one", Message: "Confirm identity", Since: time.Now(), PageURL: "https://example.invalid/?secret=1"}); err != nil {
+		t.Fatal(err)
+	}
+	get := func() string {
+		r := httptest.NewRequest("GET", "http://localhost:7777/api/owner-cards?desk=1", nil)
+		r.RemoteAddr = "127.0.0.1:5432"
+		r.Header.Set("X-LCR-Board", "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 200 {
+			t.Fatal(w.Code)
+		}
+		return w.Body.String()
+	}
+	if s := get(); strings.Count(s, "Use blue?") != 1 || !strings.Contains(s, "Confirm identity") || strings.Contains(s, "secret") {
+		t.Fatal(s)
+	}
+	cat, err := st.CreateProjectCategory(ctx, "Secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = st.SetProjectCategoryPrivate(ctx, cat.Name, true); err != nil {
+		t.Fatal(err)
+	}
+	if err = st.SetResourceCategory(ctx, model.CategoryResourceProject, p, cat.ID); err != nil {
+		t.Fatal(err)
+	}
+	if s := get(); strings.Contains(s, "Use blue?") || strings.Contains(s, "Confirm identity") {
+		t.Fatal(s)
 	}
 }

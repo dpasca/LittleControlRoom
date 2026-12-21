@@ -542,6 +542,10 @@ func (s *Store) initSchema(ctx context.Context) error {
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_engineer_session_successions_successor
 			ON engineer_session_successions(successor_project_path, successor_provider, successor_session_key);`,
+		`CREATE TABLE IF NOT EXISTS owner_card_notes (
+ card_id TEXT NOT NULL, seq INTEGER NOT NULL, comment TEXT NOT NULL, created_at INTEGER NOT NULL, message_id TEXT NOT NULL,
+ PRIMARY KEY(card_id,seq)
+ );`,
 		`CREATE TABLE IF NOT EXISTS owner_cards (
 			id TEXT PRIMARY KEY, project_path TEXT NOT NULL, card_key TEXT NOT NULL,
 			provider TEXT NOT NULL, session_id TEXT NOT NULL, spec TEXT NOT NULL, media TEXT NOT NULL,

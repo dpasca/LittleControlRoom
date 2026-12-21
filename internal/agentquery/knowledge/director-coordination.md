@@ -34,7 +34,17 @@ previews under `out/review/` in that checkout and shares the returned link.
 A manager can post a dated `upcoming` item with `depends_on` set to that card
 ID. A link or a change in status never grants permission.
 
-Use `get` on the original card to read every answer and the entire comment.
+Give the question a plain title and name what waits in `blocks`. For release,
+store or posting work set `impact` to `release`, `store` or `post`, and supply
+`due` with a timezone if known. Include the version, destination, consequences
+and recommendation. Stage only the selected media in versioned files under
+`out/review/` and verify the copy. Do not expose a whole shared folder.
+If a card or project board owns the question, reference it in the brief's
+next step and keep `needs` null for that same question.
+
+Use `get` on the original card to read all notes, answers and the entire comment.
+A standalone comment is feedback only. It leaves the question open and
+never authorizes the action, even if its wording sounds positive.
 Never submit an answer for the owner. Record the result with `close` and an
 outcome. Withdraw superseded unanswered reviews before posting a new version.
 See `docs/owner_boards.md` for examples and delivery limits.

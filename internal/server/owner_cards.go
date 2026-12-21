@@ -9,6 +9,7 @@ import (
 
 	"lcroom/internal/model"
 	"lcroom/internal/ownerboard"
+	"lcroom/internal/projectbrief"
 )
 
 // The read-only inventory exposes links and status to Palace, never answers,
@@ -72,7 +73,54 @@ func (s *Server) handleOwnerCards(w http.ResponseWriter, r *http.Request) {
 			cards[i].DependsOn = ""
 		}
 	}
-	writeJSON(w, map[string]any{"cards": cards})
+	payload := map[string]any{"cards": cards}
+	if r.URL.Query().Get("desk") == "1" {
+		ctx := r.Context()
+		st := s.svc.Store()
+		paths := map[string]bool{}
+		for _, path := range visibleCardPaths(projects) {
+			paths[path] = true
+		}
+
+		briefs, err := projectbrief.OpenNeeds(ctx, st, projects)
+		if err != nil {
+			payload["retained_paths"] = visibleCardPaths(projects)
+		} else {
+			payload["briefs"] = briefs
+		}
+		blocks, err := st.HumanBlocks(ctx)
+		if err != nil {
+			payload["retained_paths"] = visibleCardPaths(projects)
+		} else {
+			var requests []map[string]any
+			for _, b := range blocks {
+				if !paths[b.Project] {
+					continue
+				}
+				// Request is the host's typed record key, not message text.
+				route := "alt+w in LCR"
+				if strings.HasPrefix(b.Request, "control:") {
+					route = "ctrl+g in LCR"
+				}
+				requests = append(requests, map[string]any{"id": b.ID, "project": b.Project, "title": b.Message, "since": b.Since, "route": route})
+			}
+			payload["requests"] = requests
+		}
+		// Match the inventory's retained board coverage, including offline checkouts.
+		for _, p := range projects {
+			if !p.WorktreePrivate {
+				paths[p.Path] = true
+			}
+		}
+		boards, err := s.svc.OwnerBoards(ctx, s.svc.Config().OwnerBoards, paths)
+		if err != nil {
+			payload["retained_paths"] = visibleCardPaths(projects)
+		} else {
+			payload["boards"] = boards
+		}
+
+	}
+	writeJSON(w, payload)
 }
 
 func (s *Server) visibleOwnerCard(w http.ResponseWriter, r *http.Request) (ownerboard.Entry, bool) {
@@ -117,9 +165,9 @@ func (s *Server) handleOwnerMedia(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "preview", time.Time{}, f)
 }
 
-func (s *Server) handleOwnerAnswer(w http.ResponseWriter, r *http.Request) {
+func (s *Server) reviewSubmission(w http.ResponseWriter, r *http.Request) (ownerboard.Entry, bool) {
 	if !allowBoardRequest(w, r) {
-		return
+		return ownerboard.Entry{}, false
 	}
 	scheme := "http"
 	if r.TLS != nil {
@@ -127,9 +175,35 @@ func (s *Server) handleOwnerAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	if !strings.EqualFold(r.Header.Get("Origin"), scheme+"://"+r.Host) || r.Header.Get("X-LCR-Board") != "1" || r.Header.Get("Content-Type") != "application/json" {
 		http.Error(w, "Submit from the local review desk.", http.StatusForbidden)
+		return ownerboard.Entry{}, false
+	}
+	return s.visibleOwnerCard(w, r)
+}
+
+func (s *Server) handleOwnerComment(w http.ResponseWriter, r *http.Request) {
+	card, ok := s.reviewSubmission(w, r)
+	if !ok {
 		return
 	}
-	card, ok := s.visibleOwnerCard(w, r)
+	var note struct {
+		Comment  string `json:"comment"`
+		Sequence int    `json:"sequence"`
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
+	d.DisallowUnknownFields()
+	if d.Decode(&note) != nil || ensureJSONEOF(d) != nil || strings.TrimSpace(note.Comment) == "" || note.Sequence < 1 {
+		http.Error(w, "Enter a comment.", 400)
+		return
+	}
+	if err := s.svc.Store().CommentOwnerCard(r.Context(), card.ID, note.Comment, note.Sequence); err != nil {
+		http.Error(w, "Comment not confirmed. Refresh and check the saved feedback.", 409)
+		return
+	}
+	writeJSON(w, map[string]any{"saved": true, "id": card.ID})
+}
+
+func (s *Server) handleOwnerAnswer(w http.ResponseWriter, r *http.Request) {
+	card, ok := s.reviewSubmission(w, r)
 	if !ok {
 		return
 	}

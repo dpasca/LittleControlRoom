@@ -1,12 +1,9 @@
 "use strict";
 (() => {
   const $ = selector => document.querySelector(selector);
-  const desk = $("#desk"), queue = $("#queue"), viewer = $("#viewer"), sync = $("#sync");
-  const headers = {"X-LCR-Board": "1"};
-  const labels = {decision: "Needs you", review: "For review", upcoming: "Upcoming", history: "History"};
+  const desk = $("#desk"), sync = $("#sync"), issues = $("#issues");
   const drafts = new Map();
-  const original = [...document.querySelectorAll(".original")];
-  let cards = [], filter = "decision", selected = "", busy = false;
+  let data = {cards:[],boards:[],requests:[],briefs:[]}, selected = "", historyMode = false, busy = false, lastSuccess;
   const node = (tag, text, cls) => {
     const el = document.createElement(tag);
     if (text != null) el.textContent = text;
@@ -22,61 +19,8 @@
   const local = date => new Date(date).toLocaleString(undefined, {
     weekday:"short", month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"
   });
-  const category = card => card.answer || card.closed ? "history" : card.kind;
   const source = card => card.project.split("/").pop();
   const opened = card => card.closed ? "Closed" : card.answer ? "Answered" : "Open";
-  const grouped = kind => cards.filter(c => category(c) === kind);
-  const count = kind => grouped(kind).length + (kind === "decision" ? original.length : 0);
-
-  function show(id, kind) {
-    if (busy) return;
-    const requested = cards.find(c => c.id === id);
-    filter = requested ? category(requested) : kind;
-    const items = grouped(filter);
-    if (filter !== "history") items.sort((a,b) => (Date.parse(a.due)||Infinity)-(Date.parse(b.due)||Infinity));
-    const chosen = requested || items[0];
-    selected = chosen?.id || "";
-    const tabs = $("#filters");
-    tabs.replaceChildren();
-    for (const [key, title] of Object.entries(labels)) {
-      const tab = button(title, () => show("", key));
-      tab.append(node("span", count(key)));
-      tab.setAttribute("aria-pressed", key === filter);
-      tabs.append(tab);
-    }
-    queue.replaceChildren();
-    for (const c of items) {
-      const item = button("", () => {
-        show(c.id, filter);
-        if (window.innerWidth < 760) viewer.scrollIntoView({block:"start"});
-      });
-      item.setAttribute("aria-current", c.id === selected);
-      item.append(node("small", source(c)), node("strong", c.title));
-      const meta = filter === "history" ? opened(c) + " · " + local(c.closed || c.answered) :
-        (c.due ? local(c.due) : local(c.created)) + (c.depends_on ? " · Linked" : "");
-      item.append(node("span", meta));
-      queue.append(item);
-    }
-    if (filter === "decision") {
-      for (const link of original) {
-        const item = node("a");
-        item.href = link.href;
-        item.append(node("small", link.closest("section").querySelector("h2").textContent),
-          node("strong", link.textContent), node("span", "Open original board ↗"));
-        queue.append(item);
-      }
-    }
-    desk.classList.toggle("empty", !queue.children.length);
-    viewer.replaceChildren();
-    if (chosen) render(chosen);
-    else {
-      viewer.append(node("h2", queue.children.length ? "Review on the project board" : "No items here"),
-        node("p", queue.children.length ? "Open a linked item to answer it on its original board." :
-          "Directors can post decisions, previews and upcoming work with owner_card."));
-    }
-    if (location.hash !== "#boards" || id) history.replaceState(null, "", selected ? "#"+selected : location.pathname);
-  }
-
   function preview(c, asset, index) {
     const figure = node("figure");
     const url = "/api/owner-cards/" + c.id + "/media/" + index;
@@ -117,122 +61,278 @@
     return figure;
   }
 
-  function render(c) {
-    viewer.append(node("small", source(c)+"  /  "+opened(c)),node("h2",c.title));
-    if (c.due) viewer.append(node("p","Due "+local(c.due),"due"));
-    viewer.append(node("p", c.detail,"prose"));
-    const parent = cards.find(p => p.id === c.depends_on);
-    if (parent) {
-      const link = button("Linked review · "+parent.title+" · "+opened(parent)+" →", () => show(parent.id, category(parent)));
-      link.className = "linked";
-      viewer.append(link);
+  const link = (label,url) => {
+    const a = node("a",label+" ↗");
+    a.href=url;
+    a.target="_blank";
+    a.rel="noreferrer";
+    return a;
+  };
+  const byTime = date => Date.parse(date) || Infinity;
+  const visibleDate = date => date ? local(date) : "unknown";
+  const finished = c => !!(c.answer || c.closed);
+  const rank = c => c.kind==="upcoming" ? 4 : c.impact ? 0 : c.due ? 1 : c.kind==="brief" ? 3 : 2;
+  function rows() {
+    const result = data.cards.filter(c=>finished(c)===historyMode).map(c=>{
+      const waiting = data.cards.find(x=>x.depends_on===c.id && !finished(x) && x.kind==="upcoming" && x.impact);
+      return {...c,native:true,impact:c.impact || waiting?.impact};
+    });
+    for(const b of data.boards) {
+      if(historyMode) {
+        for(const r of b.receipts) result.push({
+          ...r, project:b.title, kind:"receipt", id:JSON.stringify([b.id,r.item_id,r.event_id]),
+          created:r.reviewed_at || r.requested_at, label:receipt(r)
+        });
+      } else for(const c of b.open_cards) result.push({
+        project:b.title,kind:"board",id:JSON.stringify([b.id,c.id]),title:c.title===c.id?"Review "+b.title+" item "+c.id:c.title,
+        label:b.availability==="online" ? "Project board · "+c.id : "Last known "+visibleDate(b.last_seen_at)+" · Check source",
+        url:c.url
+      });
     }
-    for (const child of cards.filter(item => item.depends_on === c.id && !item.closed)) {
-      const link = button("Linked item · "+child.title+" · "+source(child)+" →", () => show(child.id, category(child)));
-      link.className = "linked";
-      viewer.append(link);
+    if(historyMode) return result.sort((a,b)=>byTime(b.closed||b.answered||b.created)-byTime(a.closed||a.answered||a.created));
+    for(const b of data.briefs) result.push({
+      kind:"brief",project:b.checkout_path,title:b.needs.question,id:JSON.stringify([b.checkout_path,b.recorded_at]),
+      created:b.recorded_at,due:b.needs.deadline,brief:b,
+      label:"Director brief · "+(b.newer_session || b.git_changed || b.needs_status==="unverified" ? "Verify current state" : "Check in chat")
+    });
+    for(const b of data.requests) result.push({...b,kind:"request",id:"request-"+b.id,created:b.since,label:"Requires "+b.route});
+    return result.sort((a,b)=>rank(a)-rank(b) || byTime(a.due)-byTime(b.due) || byTime(a.created)-byTime(b.created));
+  }
+
+  const receipt = r => {
+    const states = {awaiting_review:"Awaiting director review",reviewed:"Reviewed",canceled:"Canceled",unknown:"Review unknown"};
+    return (states[r.review] || r.review)+" · Notification "+(r.delivery||"unknown").replaceAll("_"," ");
+  };
+
+  function show(id="", past=false) {
+    if(busy) return;
+    const requested = data.cards.find(c=>c.id===id);
+    historyMode=requested ? finished(requested) : past;
+    $("#open").setAttribute("aria-pressed",!historyMode);
+    $("#history").setAttribute("aria-pressed",historyMode);
+    const items=rows();
+    const chosen=items.find(c=>c.id===id) || (!past && items.find(c=>c.native && c.kind!=="upcoming"));
+    selected=chosen?.id || "";
+    history.replaceState(null,"",requested ? "#"+requested.id : historyMode ? "#history" : location.pathname);
+    desk.replaceChildren();
+    if(id.startsWith("card_") && !requested) desk.append(node("p","That review is unavailable. Showing the current list.","warning"));
+    if(!items.length) desk.append(node("p",historyMode ? "No history here yet." : "No open questions from the sources checked.","empty"));
+    for(const c of items) {
+      const row=node("article");
+      const active=chosen===c;
+      const meta=[source(c),c.label || (historyMode ? opened(c) : c.kind==="upcoming" ? "Upcoming" : "Review")];
+      if(c.blocks) meta.unshift(c.blocks);
+      if(historyMode && c.native && c.delivery) meta.push("Notification "+c.delivery);
+      if(c.due) meta.push("Due "+local(c.due));
+      else if(c.created) meta.push(local(c.closed||c.answered||c.created));
+      if(active && c.native) {
+        row.className="active";
+        render(row,c,meta);
+      } else {
+        const summary=node("div",null,"summary");
+        summary.append(node("strong",c.title),node("small",meta.join(" · ")));
+        if(c.url) row.append(summary,link(historyMode ? "View source" : "Open board",c.url));
+        else if(c.kind==="request") row.append(summary,node("b",c.route));
+        else {
+          const toggle=button("",()=>{
+            show(active ? "" : c.id,historyMode);
+            if(!active) desk.querySelector(".active")?.scrollIntoView({block:"start"});
+          });
+          toggle.append(summary,node("span",active ? "Less ↑" : c.native ? "View →" : "Details →"));
+          row.append(toggle);
+          if(active) {
+            row.className="active";
+            const b=c.brief;
+            row.append(node("p",b.now),node("p","Options · "+b.needs.options.join(" / ")),
+              node("p","Recommendation · "+b.needs.recommendation),node("p","If unanswered · "+b.needs.default),
+              node("small","Verify in the director’s "+b.provider+" chat · "+b.checkout_path+" · "+local(b.recorded_at)));
+          }
+        }
+      }
+      desk.append(row);
     }
-    if (c.attachments) {
-      const gallery = node("div",null,"gallery");
-      c.attachments.forEach((a,i) => gallery.append(preview(c,a,i)));
-      viewer.append(gallery);
+  }
+
+  function render(viewer,c,meta) {
+    const top=node("div",null,"top");
+    top.append(node("b",meta.join(" · ")),link("Permalink","#"+c.id));
+    viewer.append(top);
+    const split=node("div",null,"split"), content=node("div");
+    if(c.attachments?.length) {
+      const gallery=node("div",null,"gallery");
+      c.attachments.forEach((a,i)=>gallery.append(preview(c,a,i)));
+      split.append(gallery);
     }
-    if (c.answer) {
-      (c.questions || []).forEach((q,i) => viewer.append(node("h3",q.text),node("p",c.answer.choices[i],"choice")));
-      if (c.answer.comment) viewer.append(node("h3","Your comment"),node("p",c.answer.comment,"prose"));
-      viewer.append(node("p","Saved "+local(c.answered)+" · Notification "+(c.delivery || "unknown"),"receipt"));
+    content.append(node("h2",c.title),node("p",c.detail,"prose"));
+    const parent=data.cards.find(p=>p.id===c.depends_on);
+    if(parent) content.append(button("Linked review · "+parent.title+" · "+opened(parent)+" →",()=>show(parent.id)));
+    for(const item of data.cards.filter(d=>d.depends_on===c.id && !d.closed)) {
+      content.append(button("Linked · "+item.title+" →",()=>show(item.id)));
     }
-    if (c.closed) viewer.append(node("h3","Outcome · "+local(c.closed)),node("p",c.outcome,"prose"));
-    if (!c.closed && !c.answer && c.kind !== "upcoming") viewer.append(formFor(c));
-    const footer = node("footer", c.project);
-    const link = node("a","Permalink");
-    link.href="#"+c.id;
-    footer.append(link);
-    viewer.append(footer);
+    for(const note of c.notes||[]) {
+      content.append(node("h3","Comment · "+local(note.created*1000)+" · "+(note.delivery||"unknown")),node("p",note.comment,"prose"));
+    }
+    if(c.answer) {
+      (c.questions||[]).forEach((q,i)=>content.append(node("h3",q.text),node("p",c.answer.choices[i],"choice")));
+      if(c.answer.comment) content.append(node("h3","Your comment"),node("p",c.answer.comment,"prose"));
+      content.append(node("p","Saved "+local(c.answered)+" · Notification "+(c.delivery||"unknown")+(c.delivered?" "+local(c.delivered):""),"receipt"));
+    }
+    if(c.closed) content.append(node("h3","Outcome · "+local(c.closed)),node("p",c.outcome,"prose"));
+    if(!finished(c)) content.append(formFor(c));
+    split.append(content);
+    viewer.append(split);
   }
 
   function formFor(c) {
-    const form = node("form");
-    const draft = drafts.get(c.id) || {choices:[],comment:""};
-    const remember = () => drafts.set(c.id,draft);
-    (c.questions || []).forEach((q,i) => {
-      const field = node("fieldset");
-      field.append(node("legend", q.text));
-      for (const option of q.options) {
-        const label = node("label");
-        const radio = node("input");
+    const form=node("form");
+    const draft=drafts.get(c.id)||{choices:[],comment:""};
+    const remember=()=>drafts.set(c.id,draft);
+    (c.questions||[]).forEach((q,i)=>{
+      const field=node("fieldset");
+      field.append(node("legend",q.text));
+      for(const option of q.options){
+        const label=node("label"),radio=node("input");
         radio.type="radio";
         radio.name="question-"+i;
         radio.value=option;
         radio.required=true;
-        radio.checked=draft.choices[i] === option;
-        radio.onchange=() => {draft.choices[i]=option; remember();};
-        label.append(radio, node("span",option));
-        if (q.recommended === option) label.append(node("small","Suggested"));
+        radio.checked=draft.choices[i]===option;
+        radio.onchange=()=>{draft.choices[i]=option;remember();};
+        label.append(radio,node("span",option));
+        if(q.recommended===option) label.append(node("small","Suggested"));
         field.append(label);
       }
       form.append(field);
     });
-    const comment = node("textarea");
-    comment.id="comment";
+    const comment=node("textarea");
     comment.maxLength=4000;
-    comment.required=!c.questions?.length;
     comment.value=draft.comment;
-    comment.placeholder="Add feedback or conditions for the director…";
+    comment.placeholder="Comment or add conditions…";
+    comment.setAttribute("aria-label","Comment or conditions");
     comment.oninput=()=>{draft.comment=comment.value;remember();};
-    const title = node("label",comment.required ? "Your feedback" : "Comment (optional)");
-    title.htmlFor=comment.id;
-    const submit=node("button","Submit review");
-    submit.type="submit";
-    const status=node("p","Saves this response and notifies the originating director once. No automatic actions.","receipt");
+    const actions=node("div",null,"actions");
+    const status=node("small","Comment sends feedback only. The question stays open.");
     status.setAttribute("role","status");
-    form.append(title,comment,status,submit);
-    form.onsubmit=async event=>{
-      event.preventDefault();
-      if (busy) return;
+    const decision=!!c.questions?.length;
+    if(c.kind!=="upcoming") {
+      const submit=node("button",decision ? "Review answer…" : "Finish review…");
+      submit.type="submit";
+      actions.append(submit);
+    }
+    actions.append(button("Comment",()=>review(true)));
+    form.append(comment,actions,status);
+    form.onsubmit=e=>{e.preventDefault();review(false);};
+    function review(note) {
+      if(busy) return;
+      if((note||!decision)&&!comment.value.trim()){
+        status.textContent="Enter feedback first.";
+        comment.focus();
+        return;
+      }
+      const dialog=node("dialog");
+      dialog.setAttribute("aria-label","Check response");
+      const back=button("Back",()=>dialog.close());
+      back.autofocus=true;
+      dialog.append(node("small",source(c)+" · "+c.key),node("h2",c.title));
+      if(!note) (c.questions||[]).forEach((q,i)=>dialog.append(node("h3",q.text),node("p",draft.choices[i],"choice")));
+      if(comment.value) dialog.append(node("p",comment.value,"prose"));
+      dialog.append(node("p",note ? "Feedback only. No choices will be sent." :
+        "This response is final. Check the version, destination and conditions before sending.","warning"));
+      const confirm=button(note ? "Send comment" : "Confirm response",()=>{
+        dialog.close();
+        save(note);
+      });
+      const controls=node("div",null,"actions");
+      controls.append(back,confirm);
+      dialog.append(controls);
+      dialog.onclose=()=>dialog.remove();
+      document.body.append(dialog);
+      dialog.showModal();
+    }
+    async function save(note) {
+      if(busy)return;
       busy=true;
       for(const el of form.elements) el.disabled=true;
       status.textContent="Saving…";
+      const payload=note ? {comment:comment.value,sequence:(c.notes?.length||0)+1} : {...draft,notes_seen:c.notes?.length||0};
       try {
-        const res=await fetch("/api/owner-cards/"+c.id+"/answer",{
-          method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify(draft)
+        const res=await fetch("/api/owner-cards/"+c.id+(note?"/comment":"/answer"),{
+          method:"POST",headers:{"X-LCR-Board":"1","Content-Type":"application/json"},body:JSON.stringify(payload)
         });
         if(!res.ok) throw Error(await res.text());
         if(!(await res.json()).saved) throw Error("Save not confirmed. Refresh to check.");
-      } catch(err) {
+      }catch(err){
         status.className="problem";
         status.textContent=err.message;
-        for(const el of form.elements) el.disabled=false;
+        for(const el of form.elements)el.disabled=false;
         busy=false;
         return;
       }
       drafts.delete(c.id);
       busy=false;
-      status.textContent="Saved. Check History for delivery.";
-      await load(c.id);
-    };
+      status.textContent="Saved. Refresh to check delivery.";
+      await load(note ? c.id : "",false,note ? "Comment saved. No vote recorded." : "Response saved. Track delivery in History.");
+    }
     return form;
   }
-
-  async function load(id) {
-    if(busy) return;
+  async function load(id="",past=false,notice="") {
+    if(busy)return;
     busy=true;
+    $("#refresh").disabled=true;
+    sync.textContent="Refreshing…";
     try {
-      const res=await fetch("/api/owner-cards",{headers});
-      if(!res.ok) throw Error();
-      cards=(await res.json()).cards || [];
+      const res=await fetch("/api/owner-cards?desk=1",{headers:{"X-LCR-Board":"1"},signal:AbortSignal.timeout(12000)});
+      if(!res.ok)throw Error();
+      const next=await res.json();
+      const warnings=[];
+      lastSuccess ||= {};
+      for(const [key,name] of Object.entries({cards:"Reviews",briefs:"Director briefs",requests:"Human requests",boards:"Project boards"})){
+        if(next[key]===undefined) {
+          warnings.push(name+" unavailable. Last successful check "+(lastSuccess?.[key]||"unknown")+".");
+          const allowed=new Set(next.retained_paths||[]);
+          next[key]=data[key].filter(row=>allowed.has(row.checkout_path||row.project_path||row.project));
+        } else {
+          lastSuccess[key]=new Date().toLocaleTimeString();
+        }
+
+        next[key] ||= [];
+      }
+      for(const b of next.boards) if(b.availability!=="online"){
+        warnings.push(b.title+" offline · Last successful check "+visibleDate(b.last_seen_at)+". Showing last known items.");
+      }
+      const before=JSON.stringify(data);
+      for(const c of next.cards){
+        if(finished(c)) drafts.delete(c.id);
+        if(!c.closed && ["failed","expired"].includes(c.delivery)) warnings.push(c.title+" · Notification "+c.delivery+". Check History before contacting the director.");
+      }
+      data=next;
+      issues.replaceChildren();
+      if(notice)issues.append(node("p",notice,"choice"));
+      for(const text of warnings)issues.append(node("p",text,"warning"));
+      sync.textContent=(warnings.length ? "Partial coverage · " : "")+"Checked "+new Date().toLocaleTimeString();
+      const sources=$("#sources");
+      sources.replaceChildren(node("span","Other sources · Check Palace for personal tasks and device status."));
+      for(const b of data.boards) sources.append(link(b.title,b.url));
       busy=false;
-      const missing=id && !cards.some(c=>c.id===id);
-      sync.textContent=missing ? "Requested review unavailable" : "Updated "+new Date().toLocaleTimeString();
-      if(missing) {viewer.replaceChildren(node("p","Review unavailable. Refresh to see the current queue."));queue.replaceChildren();return;}
-      show(id,Object.keys(labels).find(count)||"decision");
-    } catch {
+      if(before!==JSON.stringify(data) || selected!==id || historyMode!==past || notice) show(id,past);
+    }catch{
+      sync.textContent="Refresh failed · Last successful check "+(lastSuccess?.cards||"unknown");
+      issues.replaceChildren(node("p","Showing last known items. Check the connection and refresh before answering.","warning"));
+    }finally{
       busy=false;
-      sync.textContent="Unable to refresh. Check the local LCR connection.";
+      $("#refresh").disabled=false;
     }
   }
   const target=()=>location.hash.startsWith("#card_") ? location.hash.slice(1) : "";
-  window.addEventListener("hashchange",()=>{if(target()) load(target());});
-  window.addEventListener("beforeunload",event=>{if(drafts.size || busy){event.preventDefault();event.returnValue=true;}});
-  load(target());
+  $("#open").onclick=()=>show();
+  $("#history").onclick=()=>show("",true);
+  $("#refresh").onclick=()=>load(selected,historyMode);
+  window.addEventListener("hashchange",()=>load(target(),location.hash==="#history"));
+  window.addEventListener("beforeunload",event=>{if(drafts.size){event.preventDefault();event.returnValue=true;}});
+  setInterval(()=>{
+    if(document.hidden||document.querySelector("dialog,form:focus-within")||drafts.size||
+       [...document.querySelectorAll("video")].some(v=>!v.paused)) return;
+    load(selected,historyMode);
+  },60000);
+  load(target(),location.hash==="#history");
 })();

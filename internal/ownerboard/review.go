@@ -18,7 +18,7 @@ import (
 )
 
 const ToolName = "owner_card"
-const ToolDescription = "Post a decision, review or upcoming item to /boards. Use one stable key per project and version. Link another director's card by ID instead of duplicating their question. Use get with id to reread your saved answer including comments. Close with an outcome after review. Use withdraw for an unanswered review. Only the originating conversation or its handoff can read replies or close. No action permissions."
+const ToolDescription = "Post a decision, review or upcoming item to /boards. Use one stable key per project and version. Link another director's card by ID instead of duplicating their question. Set blocks and impact for prioritization. Read all notes and the full answer with get. Notes are feedback only, never approval. Close with an outcome after review. Use withdraw for an unanswered review. Only the originating conversation or its handoff can read replies or close. No action permissions."
 
 type Request struct {
 	Action  string `json:"action"`
@@ -33,6 +33,8 @@ type Spec struct {
 	Title       string       `json:"title"`
 	Detail      string       `json:"detail"`
 	Due         string       `json:"due,omitempty"`
+	Blocks      string       `json:"blocks,omitempty"`
+	Impact      string       `json:"impact,omitempty"`
 	DependsOn   string       `json:"depends_on,omitempty"`
 	Questions   []Question   `json:"questions,omitempty"`
 	Attachments []Attachment `json:"attachments,omitempty"`
@@ -55,21 +57,31 @@ type Media struct {
 }
 
 type Answer struct {
-	Choices []string `json:"choices"`
-	Comment string   `json:"comment"`
+	NotesSeen int      `json:"notes_seen,omitempty"`
+	Choices   []string `json:"choices"`
+	Comment   string   `json:"comment"`
+}
+
+type Note struct {
+	Comment  string `json:"comment"`
+	Created  int64  `json:"created"`
+	Delivery string `json:"delivery"`
 }
 
 type Entry struct {
+	Notes []Note `json:"notes,omitempty"`
+
 	ID      string `json:"id"`
 	Project string `json:"project"`
 	Spec
-	Media    []Media   `json:"media,omitempty"`
-	Created  time.Time `json:"created"`
-	Answered time.Time `json:"answered,omitzero"`
-	Answer   *Answer   `json:"answer,omitempty"`
-	Delivery string    `json:"delivery,omitempty"`
-	Closed   time.Time `json:"closed,omitzero"`
-	Outcome  string    `json:"outcome,omitempty"`
+	Media     []Media   `json:"media,omitempty"`
+	Created   time.Time `json:"created"`
+	Answered  time.Time `json:"answered,omitzero"`
+	Answer    *Answer   `json:"answer,omitempty"`
+	Delivery  string    `json:"delivery,omitempty"`
+	Delivered time.Time `json:"delivered,omitzero"`
+	Closed    time.Time `json:"closed,omitzero"`
+	Outcome   string    `json:"outcome,omitempty"`
 }
 
 func (e Entry) State() string {
@@ -90,6 +102,9 @@ func valid(s string, limit int) bool {
 func (s Spec) Validate() error {
 	if !control.ValidBoardIdentifier(s.Key) || !valid(s.Title, 140) || !valid(s.Detail, 4000) {
 		return errors.New("provide a stable key, title (140 characters) and detail (4000 characters)")
+	}
+	if s.Blocks != "" && !valid(s.Blocks, 220) || s.Impact != "" && (!slices.Contains([]string{"release", "store", "post"}, s.Impact) || s.Blocks == "") {
+		return errors.New("provide what this blocks (up to 220 characters) for release, store or post impact")
 	}
 	if s.DependsOn != "" && !control.ValidBoardIdentifier(s.DependsOn) {
 		return errors.New("invalid dependency id")
@@ -232,6 +247,8 @@ func ToolSchema() map[string]any {
 	card := object([]string{"key", "kind", "title", "detail"}, obj{
 		"key": text, "kind": obj{"type": "string", "enum": []string{"decision", "review", "upcoming"}}, "title": text, "detail": text,
 		"due": obj{"type": "string", "description": "RFC 3339 with time zone. Required for upcoming."}, "depends_on": text,
+		"blocks":    obj{"type": "string", "description": "What is waiting on this decision, in plain words. Required with impact."},
+		"impact":    obj{"type": "string", "enum": []string{"release", "store", "post"}},
 		"questions": list(question), "attachments": list(attachment),
 	})
 	return object([]string{"action"}, obj{"action": obj{"type": "string", "enum": []string{"post", "get", "close", "withdraw"}}, "id": text, "card": card, "outcome": text})

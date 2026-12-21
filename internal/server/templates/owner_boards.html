@@ -13,16 +13,18 @@
   <main>
     <header>
       <a href="/" class="brand"><svg viewBox="0 0 30 30" aria-hidden="true"><rect x="1" y="1" width="28" height="28" rx="8"/><path d="M8 10h14M8 20h14"/><circle cx="12" cy="10" r="3"/><circle cx="18" cy="20" r="3"/></svg>Little Control Room</a>
-      <a href="#boards">Project boards</a>
-      <a href="/boards" id="refresh">Refresh</a>
+      <span class="muted">Review desk</span>
+      <button id="refresh" type="button">Refresh</button>
     </header>
-    <div class="mast"><h1>Review desk</h1><span id="sync" role="status">Loading reviews…</span></div>
-    <nav id="filters" aria-label="Review categories"></nav>
-    <div id="desk">
-      <aside id="queue" aria-label="Review items"></aside>
-      <article id="viewer" aria-label="Selected review"></article>
-    </div>
-    <noscript>Enable JavaScript for interactive reviews. Project boards remain available below.</noscript>
+    <nav aria-label="Review categories">
+      <button type="button" id="open" aria-pressed="true">Needs you</button>
+      <button type="button" id="history" aria-pressed="false">History</button>
+      <span id="sync" role="status">Loading…</span>
+    </nav>
+    <div id="issues" role="status"></div>
+    <div id="desk"></div>
+    <footer id="sources"></footer>
+    <noscript>Enable JavaScript for interactive reviews. Project boards remain available below.
     <h2 id="boards">Project boards</h2>
     <div class="boards">
     {{range .Boards}}
@@ -80,6 +82,7 @@
     <section><p>No owner boards are registered for visible projects.</p></section>
     {{end}}
     </div>
+    </noscript>
   </main>
 </body>
 </html>

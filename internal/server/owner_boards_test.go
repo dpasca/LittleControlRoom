@@ -240,6 +240,15 @@ func TestOwnerBoardsTrackLegacyCardsHandoffAndOfflineReceipts(t *testing.T) {
 		t.Fatal(err)
 	}
 	restarted := New(service.New(cfg, db, events.NewBus(), nil)).Handler(ctx)
+	req := httptest.NewRequest("GET", "http://127.0.0.1:7777/api/owner-cards?desk=1", nil)
+	req.RemoteAddr = "127.0.0.1:40001"
+	req.Header.Set("X-LCR-Board", "1")
+	deskResponse := httptest.NewRecorder()
+	restarted.ServeHTTP(deskResponse, req)
+	var desk ownerBoardInventory
+	if err := json.Unmarshal(deskResponse.Body.Bytes(), &desk); err != nil || len(desk.Boards) != 1 || desk.Boards[0].Availability != "unavailable" || len(desk.Boards[0].OpenCards) != 2 || len(desk.Boards[0].Receipts) != 1 || strings.Contains(deskResponse.Body.String(), "private answer") {
+		t.Fatal("offline desk lost scope, open items or receipts", err)
+	}
 	offline := inventory(restarted)[0]
 	if offline.Availability != "unavailable" || !offline.LastSeenAt.Equal(board.LastSeenAt) ||
 		len(offline.OpenCards) != len(board.OpenCards) || len(offline.Receipts) != 1 {
