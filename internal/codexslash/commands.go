@@ -98,7 +98,7 @@ var specs = []Spec{
 	{Name: "skills", Usage: "/skills", Summary: "Manage agent skills, MCP connections, and native plugins"},
 	{Name: "integrations", Usage: "/integrations", Summary: "Manage agent skills, MCP connections, and native plugins"},
 	{Name: "goal", Usage: "/goal [status|pause|resume|clear|stop|objective] [--budget N]", Summary: "Show, set, pause, resume, or clear the embedded Codex goal"},
-	{Name: "collab", Usage: "/collab", Summary: "View or revoke LCR permissions and message collaboration"},
+	{Name: "collab", Usage: "/collab", Summary: "Add trusted message pairs or revoke LCR permissions"},
 	{Name: "wakeups", Usage: "/wakeups", Summary: "View or cancel this project's scheduled wakeups"},
 	{Name: "deliveries", Usage: "/deliveries", Summary: "View engineer delivery approvals, queued messages and recent outcomes"},
 	{Name: "settings", Usage: "/settings", Summary: "Open app settings for this embedded provider"},

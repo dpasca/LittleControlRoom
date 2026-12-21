@@ -118,8 +118,8 @@ func TestPermissionReviewScrollDoesNotApprove(t *testing.T) {
 	}
 	choices := bossui.PermissionChoices(m.externalControlConfirmation.operation, "", false, false)
 	selected := m.externalControlConfirmation.selected
-	if selected != 3 || len(choices) != 4 || choices[selected] != bossui.PermissionAllowExactMessage {
-		t.Fatalf("arrows did not reach the exact-route choice: index=%d choices=%v", selected, choices)
+	if selected != 3 || len(choices) != 4 || choices[1] != bossui.PermissionAllowExactMessage || choices[2] != bossui.PermissionAllowSession || choices[selected] != bossui.PermissionAllowPair {
+		t.Fatalf("expected exact, sender, then two-way trust after once: index=%d choices=%v", selected, choices)
 	}
 	for _, wantDetails := range []bool{true, false} {
 		m.externalControlConfirmation.scrollOffset = 10

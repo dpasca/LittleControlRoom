@@ -78,6 +78,7 @@ func (m Model) applyProjectCollaborationApproved(msg projectCollaborationApprove
 }
 
 type projectCollaborationDialog struct {
+	picker      *messagePairPicker
 	project     string
 	pairs       []control.ProjectCollaboration
 	permissions []control.ControlPermission
@@ -148,7 +149,13 @@ func (m Model) updateProjectCollaborations(key tea.KeyMsg) (tea.Model, tea.Cmd) 
 	if d.busy {
 		return m, nil
 	}
+	if d.picker != nil {
+		return m.updateMessagePairPicker(d, key)
+	}
 	switch key.String() {
+	case "a":
+		d.picker = m.newMessagePairPicker(d)
+		d.errorText = ""
 	case "esc", "q":
 		m.projectCollaborationDialog = nil
 		return m, nil
@@ -176,7 +183,7 @@ func (m Model) updateProjectCollaborations(key tea.KeyMsg) (tea.Model, tea.Cmd) 
 
 func (m Model) renderProjectCollaborations(body string, width, height int) string {
 	d := m.projectCollaborationDialog
-	lines := []string{"LCR Permissions", "", filepath.Base(d.project) + " (" + d.project + ")", "", "Saved permissions apply only to their displayed scope.", "Message pairs allow both directions; action grants are directional.", "r: revoke selected permission   Esc: close", ""}
+	lines := []string{"LCR Permissions", "", filepath.Base(d.project) + " (" + d.project + ")", "", "Saved permissions apply only to their displayed scope.", "Message pairs allow both directions; action grants are directional.", "a add message pairs   r revoke selected permission   Esc close", ""}
 	if d.busy {
 		lines = append(lines, "Loading...")
 	} else if d.errorText != "" {
@@ -254,6 +261,10 @@ func (m Model) renderProjectCollaborations(body string, width, height int) strin
 		lines = append(lines, prefix+filepath.Base(other)+" ("+other+")")
 	}
 	panelW := max(20, min(width-4, 96))
+	if d.picker != nil && !d.busy {
+		panelW = max(20, width-4)
+		lines = d.picker.lines(d.project, panelW-4, height)
+	}
 	for i, line := range lines {
 		lines[i] = fitPaneContent(line, panelW-4, 1)
 	}

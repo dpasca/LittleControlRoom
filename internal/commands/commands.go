@@ -191,7 +191,7 @@ var specs = []Spec{
 	{Name: "search", Usage: "/search [words]", Summary: "Search words in every session's chat, newest first (alt+/ from anywhere)"},
 	{Name: "non-ai-folders", Usage: "/non-ai-folders on|off", Summary: "Show or hide folders without AI activity"},
 	{Name: "tab", Usage: "/tab [main|archived|toggle|category]", Summary: "Switch the Main, custom category, or Archived project-list tab"},
-	{Name: "collab", Usage: "/collab", Summary: "View or revoke LCR permissions and message collaboration"},
+	{Name: "collab", Usage: "/collab", Summary: "Add trusted message pairs or revoke LCR permissions"},
 	{Name: "wakeups", Usage: "/wakeups", Summary: "View or cancel scheduled engineer wakeups across projects"},
 	{Name: "deliveries", Usage: "/deliveries", Summary: "View engineer delivery approvals, queued messages and recent outcomes"},
 	{Name: "settings", Usage: "/settings", Summary: "Edit onboarding, AI, scope, browser, and advanced settings"},

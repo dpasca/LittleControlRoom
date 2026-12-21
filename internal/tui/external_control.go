@@ -347,7 +347,7 @@ func (m Model) updateExternalControlConfirmationMode(msg tea.KeyMsg) (tea.Model,
 		return m, nil
 	case "up", "down":
 		state := *m.externalControlConfirmation
-		last := len(bossui.PermissionChoices(state.operation, state.standingUnavailable, state.workerDelegationEligible, state.workerCleanupEligible, state.reviewedCorrectionPreview != "", len(state.acceptedFollowUps) > 0, state.serialFollowUpPreview != "")) - 1
+		last := len(state.options().Choices(state.operation)) - 1
 		state.scrollOffset = 0
 		state.errorText = ""
 		if msg.String() == "up" {
@@ -358,7 +358,7 @@ func (m Model) updateExternalControlConfirmationMode(msg tea.KeyMsg) (tea.Model,
 		m.externalControlConfirmation = &state
 		return m, nil
 	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
-		choices := bossui.PermissionChoices(m.externalControlConfirmation.operation, m.externalControlConfirmation.standingUnavailable, m.externalControlConfirmation.workerDelegationEligible, m.externalControlConfirmation.workerCleanupEligible, m.externalControlConfirmation.reviewedCorrectionPreview != "", len(m.externalControlConfirmation.acceptedFollowUps) > 0, m.externalControlConfirmation.serialFollowUpPreview != "")
+		choices := m.externalControlConfirmation.options().Choices(m.externalControlConfirmation.operation)
 		index := int(msg.String()[0] - '1')
 		if len(choices) < 2 || index >= len(choices) {
 			return m, nil
@@ -368,12 +368,12 @@ func (m Model) updateExternalControlConfirmationMode(msg tea.KeyMsg) (tea.Model,
 		state.scrollOffset = 0
 		state.errorText = ""
 		m.externalControlConfirmation = &state
-		if choices[index] == bossui.PermissionAllowAcceptedFollowUps || choices[index] == bossui.PermissionAllowSerialFollowUps {
-			return m, nil // Show the exact batch before Enter can authorize it.
+		if choices[index] == bossui.PermissionAllowPair || choices[index] == bossui.PermissionAllowAcceptedFollowUps || choices[index] == bossui.PermissionAllowSerialFollowUps {
+			return m, nil // Preview persistent trust or a batch before Enter authorizes it.
 		}
 		return m.confirmExternalControlChoice(choices[index])
 	case "enter":
-		choices := bossui.PermissionChoices(m.externalControlConfirmation.operation, m.externalControlConfirmation.standingUnavailable, m.externalControlConfirmation.workerDelegationEligible, m.externalControlConfirmation.workerCleanupEligible, m.externalControlConfirmation.reviewedCorrectionPreview != "", len(m.externalControlConfirmation.acceptedFollowUps) > 0, m.externalControlConfirmation.serialFollowUpPreview != "")
+		choices := m.externalControlConfirmation.options().Choices(m.externalControlConfirmation.operation)
 		choice := choices[max(0, min(m.externalControlConfirmation.selected, len(choices)-1))]
 		if choice == bossui.PermissionAllowAcceptedFollowUps || choice == bossui.PermissionAllowSerialFollowUps {
 			layout := m.bodyLayout()
@@ -439,9 +439,8 @@ func acceptedFollowUpApprovalText(op control.Operation, items []store.AcceptedFo
 	return out.String()
 }
 
-func (m Model) externalControlConfirmationPanel(bodyW, bodyH int) (string, int, error) {
-	confirmation := m.externalControlConfirmation
-	return bossui.RenderPermissionConfirmationDialog(confirmation.operation, bossui.PermissionConfirmationOptions{
+func (confirmation *externalControlConfirmationState) options() bossui.PermissionConfirmationOptions {
+	return bossui.PermissionConfirmationOptions{
 		Preview: confirmation.preview, Busy: confirmation.submitting,
 		ErrorText: confirmation.errorText, ScrollOffset: confirmation.scrollOffset,
 		ShowDetails: confirmation.showDetails, Selected: confirmation.selected,
@@ -451,7 +450,12 @@ func (m Model) externalControlConfirmationPanel(bodyW, bodyH int) (string, int, 
 		ReviewedCorrectionPreview: confirmation.reviewedCorrectionPreview,
 		AcceptedFollowUpPreview:   acceptedFollowUpApprovalText(confirmation.operation, confirmation.acceptedFollowUps),
 		SerialFollowUpPreview:     confirmation.serialFollowUpPreview,
-	}, bodyW, bodyH)
+	}
+}
+
+func (m Model) externalControlConfirmationPanel(bodyW, bodyH int) (string, int, error) {
+	state := m.externalControlConfirmation
+	return bossui.RenderPermissionConfirmationDialog(state.operation, state.options(), bodyW, bodyH)
 }
 
 func (m Model) renderExternalControlConfirmationOverlay(body string, bodyW, bodyH int) string {

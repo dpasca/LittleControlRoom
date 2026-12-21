@@ -4,9 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path/filepath"
+	"strings"
 	"time"
+	"unicode"
 
 	"lcroom/internal/control"
+	"lcroom/internal/model"
 )
 
 type collaborationQuerier interface {
@@ -45,7 +49,7 @@ func (s *Store) ApproveProjectCollaboration(ctx context.Context, id string) (con
 		return control.Operation{}, errors.New("this request is no longer eligible for project collaboration")
 	}
 	now := time.Now().Unix()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO project_collaborations(project_a, project_b, approved_at) VALUES (?, ?, ?) ON CONFLICT(project_a, project_b) DO NOTHING`, pair.ProjectA, pair.ProjectB, now); err != nil {
+	if err = saveMessagePair(ctx, tx, pair, now); err != nil {
 		return control.Operation{}, err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE control_operations SET status = ?, confirmed = 1, confirmation_by = ?, started_at = ?, updated_at = ? WHERE id = ?`, string(control.OperationRunning), control.ConfirmationProjectCollaboration, now, now, id); err != nil {
@@ -115,4 +119,50 @@ func (s *Store) RevokeProjectCollaboration(ctx context.Context, pair control.Pro
 	}
 	_, err := s.db.ExecContext(ctx, `DELETE FROM project_collaborations WHERE project_a = ? AND project_b = ?`, pair.ProjectA, pair.ProjectB)
 	return err
+}
+
+func saveMessagePair(ctx context.Context, tx *sql.Tx, pair control.ProjectCollaboration, now int64) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO project_collaborations(project_a, project_b, approved_at) VALUES (?, ?, ?) ON CONFLICT(project_a, project_b) DO NOTHING`, pair.ProjectA, pair.ProjectB, now)
+	return err
+}
+
+// Batch grants are offered only for existing, visible checkouts. Control
+// characters and noncanonical paths cannot be reviewed unambiguously.
+func MessagePairCandidate(p model.ProjectSummary) bool {
+	return p.PresentOnDisk && !p.Archived && !p.Forgotten && !p.WorktreePrivate && !p.CategoryPrivate && !p.WorktreeOwner.CategoryPrivate &&
+		model.NormalizeProjectKind(p.Kind) == model.ProjectKindProject && filepath.IsAbs(p.Path) && filepath.Clean(p.Path) == p.Path &&
+		strings.TrimSpace(p.Path) == p.Path && strings.IndexFunc(p.Path, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
+}
+
+// SaveMessagePairs is host UI only. Recheck the entire selection in one
+// transaction. Peers do not gain permission to message each other.
+func (s *Store) SaveMessagePairs(ctx context.Context, project string, peers []string) error {
+	if len(peers) == 0 || len(peers) > 12 {
+		return errors.New("select 1–12 peers")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now().Unix()
+	seen := map[string]bool{}
+	for _, path := range append([]string{project}, peers...) {
+		p, err := scanSummaryRow(tx.QueryRowContext(ctx, projectSummaryBaseQuery()+projectSummaryVisibilityFilter(false)+" AND p.path=?", path))
+		if err != nil || !MessagePairCandidate(p) || seen[path] {
+			return errors.New("selection changed or is no longer eligible, reopen /collab")
+		}
+		seen[path] = true
+		if path == project {
+			continue
+		}
+		pair, ok := control.CollaborationPair(project, path)
+		if !ok {
+			return errors.New("invalid collaboration pair")
+		}
+		if err = saveMessagePair(ctx, tx, pair, now); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

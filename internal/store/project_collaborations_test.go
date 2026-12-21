@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"lcroom/internal/control"
+	"lcroom/internal/model"
 )
 
 func createCollaborationMessage(t *testing.T, st *Store, id, from, to string) control.Operation {
@@ -114,5 +115,45 @@ func TestProjectCollaborationCannotBeGrantedFromCanceledRequest(t *testing.T) {
 	pairs, err := st.ListProjectCollaborations(ctx, op.ProjectPath)
 	if err != nil || len(pairs) != 0 {
 		t.Fatal(pairs, err)
+	}
+}
+
+func TestBatchMessagePairsRecheckAllBeforeCommit(t *testing.T) {
+	ctx := t.Context()
+	st, err := Open(filepath.Join(t.TempDir(), "batch.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	a, b, c := t.TempDir(), t.TempDir(), t.TempDir()
+	for _, path := range []string{a, b, c} {
+		if err := st.UpsertProjectState(ctx, model.ProjectState{Path: path, Name: filepath.Base(path), InScope: true, PresentOnDisk: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.db.ExecContext(ctx, "UPDATE projects SET worktree_private=1 WHERE path=?", c); err != nil {
+		t.Fatal(err)
+	}
+	for _, peers := range [][]string{{b, c}, {b, b}, {b, a}, {b, "/unknown"}} {
+		if st.SaveMessagePairs(ctx, a, peers) == nil {
+			t.Fatal("invalid batch granted")
+		}
+		if pairs, err := st.ListProjectCollaborations(ctx, a); err != nil || len(pairs) != 0 {
+			t.Fatalf("partial batch %v %v", pairs, err)
+		}
+	}
+	if err := st.SaveMessagePairs(ctx, a, []string{b}); err != nil {
+		t.Fatal(err)
+	}
+	op := createCollaborationMessage(t, st, "lcrop_pair", b, a)
+	if allowed, err := st.CollaborationAllowsOperation(ctx, op); err != nil || !allowed {
+		t.Fatal("reverse message not allowed", err)
+	}
+	var input control.EngineerSendPromptInput
+	json.Unmarshal(op.Invocation.Args, &input)
+	input.Model = "different"
+	op.Invocation.Args, _ = json.Marshal(input)
+	if allowed, err := st.CollaborationAllowsOperation(ctx, op); err != nil || allowed {
+		t.Fatal("model change allowed", err)
 	}
 }

@@ -353,7 +353,7 @@ func TestProjectCollaborationApprovalUIAndAutomaticFollowup(t *testing.T) {
 	m.height = 40
 	updated, _ := m.applyExternalControlProposalLoaded(externalControlProposalLoadedMsg{operation: claimed})
 	m = normalizeUpdateModel(updated)
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3")})
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("4")})
 	m = normalizeUpdateModel(updated)
 	pairs, _ := st.ListProjectCollaborations(ctx, origin)
 	if len(pairs) != 0 {
@@ -362,7 +362,7 @@ func TestProjectCollaborationApprovalUIAndAutomaticFollowup(t *testing.T) {
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlG})
 	m = normalizeUpdateModel(updated)
 	view := m.View()
-	for _, want := range []string{"Project Collaboration", "Always, messages both ways: crypto_desk ↔ crypto", origin} {
+	for _, want := range []string{"Project messages", "Always both ways  ·  crypto_desk ↔ crypto", origin} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("missing %q from %s", want, view)
 		}
@@ -370,12 +370,17 @@ func TestProjectCollaborationApprovalUIAndAutomaticFollowup(t *testing.T) {
 	if strings.Contains(view, "Always, from any") {
 		t.Fatal("handoff offers a second, one-way kind of always")
 	}
-	updated, save := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3")})
+	updated, preview := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("4")})
+	m = normalizeUpdateModel(updated)
+	if preview != nil || m.externalControlConfirmation.submitting || !strings.Contains(m.View(), "save two-way trust") {
+		t.Fatal("permanent trust must be reviewed first")
+	}
+	updated, save := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = normalizeUpdateModel(updated)
 	if save == nil || !m.externalControlConfirmation.submitting {
 		t.Fatal("approval not submitting")
 	}
-	_, duplicate := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3")})
+	_, duplicate := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("4")})
 	if duplicate != nil {
 		t.Fatal("repeat approval submitted twice")
 	}

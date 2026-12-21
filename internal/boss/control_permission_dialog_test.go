@@ -19,7 +19,7 @@ func TestPermissionChoicesRemainVisibleWithLongPrompts(t *testing.T) {
 			t.Fatal(err)
 		}
 		plain := strings.Join(strings.Fields(ansi.Strip(view)), " ")
-		for _, want := range []string{"1 Just this once", "2 For this Codex session", "3 Always, messages both ways: caller ↔ target", "Enter confirm", "Esc deny"} {
+		for _, want := range []string{"1 Just this once", "2 24 hours", "3 This sender session", "4 Always both ways · caller ↔ target", "Enter confirm", "Esc deny"} {
 			if !strings.Contains(plain, want) {
 				t.Fatalf("height %d missing %q: %s", height, want, plain)
 			}
@@ -183,7 +183,7 @@ func TestExactMessageScopeAppearsOnlyForAnExplicitRecipient(t *testing.T) {
 			}
 			continue
 		}
-		view, _, err := RenderPermissionConfirmationDialog(op, PermissionConfirmationOptions{Selected: len(choices) - 1}, 100, 50)
+		view, _, err := RenderPermissionConfirmationDialog(op, PermissionConfirmationOptions{Selected: 1}, 100, 50)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -49,6 +49,12 @@ const (
 	PermissionAllowSerialFollowUps
 )
 
+// Choices keeps numeric shortcuts and the visible list in lockstep.
+func (options PermissionConfirmationOptions) Choices(op control.Operation) []PermissionChoice {
+	return PermissionChoices(op, options.StandingUnavailable, options.WorkerDelegationEligible, options.WorkerCleanupEligible,
+		options.ReviewedCorrectionPreview != "", options.AcceptedFollowUpPreview != "", options.SerialFollowUpPreview != "")
+}
+
 // PermissionChoices lists approval scopes, starting with a single use. When a
 // two-way message grant is available it replaces the one-way standing
 // permission, so the dialog never offers two different kinds of "always".
@@ -56,6 +62,9 @@ func PermissionChoices(op control.Operation, standingUnavailable string, workerD
 	choices := []PermissionChoice{PermissionAllowOnce}
 	_, standing := control.PermissionForOperation(op)
 	standing = standing && standingUnavailable == ""
+	if _, ok := control.ExactMessagePermissionForOperation(op); ok && standingUnavailable == "" {
+		choices = append(choices, PermissionAllowExactMessage)
+	}
 	if standing {
 		choices = append(choices, PermissionAllowSession)
 	}
@@ -73,9 +82,6 @@ func PermissionChoices(op control.Operation, standingUnavailable string, workerD
 		if _, ok := control.WorkerWorktreeCleanupForOperation(op); ok {
 			choices = append(choices, PermissionAllowSessionWorkerCleanup)
 		}
-	}
-	if _, ok := control.ExactMessagePermissionForOperation(op); ok && standingUnavailable == "" {
-		choices = append(choices, PermissionAllowExactMessage)
 	}
 	if len(reviewedCorrection) > 0 && reviewedCorrection[0] && standingUnavailable == "" {
 		choices = append(choices, PermissionAllowReviewedCorrections)
@@ -103,6 +109,9 @@ func permissionChoiceLabel(op control.Operation, choice PermissionChoice) string
 	provider := permissionProviderLabel(op)
 	switch choice {
 	case PermissionAllowSession:
+		if _, ok := control.CollaborationForOperation(op); ok {
+			return "This sender session  →  matching recipients in that project"
+		}
 		return "For this " + provider + " session"
 	case PermissionAllowAlways:
 		return "Always, from any " + provider + " session in " + filepath.Base(op.ProjectPath)
@@ -111,7 +120,7 @@ func permissionChoiceLabel(op control.Operation, choice PermissionChoice) string
 		if input, err := engineerSendPromptInputFromInvocation(op.Invocation); err == nil {
 			target = filepath.Base(input.ProjectPath)
 		}
-		return "Always, messages both ways: " + filepath.Base(op.ProjectPath) + " ↔ " + target
+		return "Always both ways  ·  " + filepath.Base(op.ProjectPath) + " ↔ " + target
 	case PermissionAllowSerialFollowUps:
 		return "This worker + next 5 local follow-ups • 24 hours"
 	case PermissionAllowAcceptedFollowUps:
@@ -119,7 +128,7 @@ func permissionChoiceLabel(op control.Operation, choice PermissionChoice) string
 	case PermissionAllowReviewedCorrections:
 		return "Continue and allow two reviewed corrections • 24 hours"
 	case PermissionAllowExactMessage:
-		return "These two exact sessions • 24 hours"
+		return "24 hours  ·  this sender → this recipient only"
 	case PermissionAllowSessionWorkers:
 		return "Manage workers for this " + provider + " session"
 	case PermissionAllowSessionWorkerCleanup:
@@ -149,7 +158,7 @@ func permissionChoiceHint(op control.Operation, choice PermissionChoice, limit i
 	case PermissionAllowAlways:
 		return "Matching requests from this and future " + permissionProviderLabel(op) + " sessions in this project run without asking." + same
 	case PermissionAllowPair:
-		return "Messages between these two projects, in either direction and from any session, are delivered without asking. Revoke with /collab."
+		return "Any session in either checkout can send messages. No fresh launches or model changes. Add more pairs or revoke in /collab."
 	case PermissionAllowSerialFollowUps:
 		return "Future prompts can differ. Same caller, worker, checkout, model and task scope only. Revoke in task actions."
 	case PermissionAllowAcceptedFollowUps:
@@ -178,7 +187,7 @@ func RenderPermissionConfirmationDialog(op control.Operation, options Permission
 		return "", 0, err
 	}
 	p, eligible := control.PermissionForOperation(op)
-	choices := PermissionChoices(op, options.StandingUnavailable, options.WorkerDelegationEligible, options.WorkerCleanupEligible, options.ReviewedCorrectionPreview != "", options.AcceptedFollowUpPreview != "", options.SerialFollowUpPreview != "")
+	choices := options.Choices(op)
 	selected := maxInt(0, minInt(options.Selected, len(choices)-1))
 	panelW := minInt(bodyW-4, 96)
 	width := bossPanelInnerWidth(panelW)
@@ -231,7 +240,11 @@ func RenderPermissionConfirmationDialog(op control.Operation, options Permission
 
 	var rows []string
 	if len(choices) > 1 {
-		rows = append(rows, bossControlSectionStyle.Render("Allow this request?"))
+		heading := "Allow this request?"
+		if _, ok := control.CollaborationForOperation(op); ok {
+			heading = "Allow messages  ·  manage trusted projects in /collab"
+		}
+		rows = append(rows, bossControlSectionStyle.Render(heading))
 		for i, choice := range choices {
 			marker, tone := "  ", uistyle.DialogActionSecondary
 			if i == selected {
@@ -252,6 +265,9 @@ func RenderPermissionConfirmationDialog(op control.Operation, options Permission
 		rows = append(rows, fitLine(options.ErrorText, width))
 	}
 	confirmLabel := "confirm"
+	if choices[selected] == PermissionAllowPair {
+		confirmLabel = "save two-way trust"
+	}
 	if len(choices) == 1 {
 		confirmLabel = "allow once"
 	}
@@ -323,7 +339,7 @@ func RenderPermissionConfirmationDialog(op control.Operation, options Permission
 	}
 	title := m.controlConfirmationTitle() + " · LCR Permissions"
 	if _, ok := control.CollaborationForOperation(op); ok {
-		title = "Project Collaboration · LCR Permissions"
+		title = "Project messages"
 	}
 	return renderBossControlPanel(title, content+footer, panelW, panelH), maxScroll, nil
 }

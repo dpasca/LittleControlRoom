@@ -116,11 +116,27 @@ Test a simulated phone challenge and mismatch without collecting any
 credentials. Verify logs and digest contain only redacted status. Test
 rollback with a queued job and a live lease.
 
-## First candidate and operator procedure
+## Message permissions
+
+For an ordinary exact-session message, Ctrl+G orders choices from narrowest
+to broadest. Choose once, the exact one-way route for 24 hours, matching sends
+from this caller session, or **Always both ways**. The last choice (4 when
+all four are available) previews the project pair. Enter saves it. Follow-current
+requests omit the exact-session choice. Check the label for other actions.
+
+To preapprove several routes, select a project, open `/collab` and press
+`a`. Mark up to 12 visible, nonprivate checkouts with Space, then press Enter
+to review and `y` to save. The selected project exchanges ordinary messages
+with each listed checkout. Peers acquire no access to each other. Existing
+sessions may resume. New launches, schedules, TODO redirects, model changes
+and unrelated controls keep their own checks. Revoke individual pairs with
+`r`. Other independently saved grants still apply.
+
+### Exact messages
 
 The first candidate adds a 24-hour, one-way message grant between two exact
 sessions. The operator reviews the first ordinary exact-target message under
-`ctrl+g` and selects **These two exact sessions • 24 hours**. The preview
+`ctrl+g` and selects **24 hours · this sender → this recipient only**. The preview
 shows the destination provider, session and checkout. Coverage is later
 messages from that same caller with the same typed routing settings. New
 sessions, other providers or checkouts, the reverse direction, follow-current
@@ -145,8 +161,7 @@ converts an accepted result into a correction.
 The profile lease primitive is covered with fake profiles and is dormant.
 Next, bind it to a host-owned named registry and queue with process
 reconciliation, then add the identity and origin enforcement tests before
-making it selectable. Team-wide setup, a multi-edge approval review and the
-overnight digest remain queued.
+making it selectable. Team-wide setup and the overnight digest remain queued.
 
 ### Candidate activation and rollback
 
