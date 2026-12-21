@@ -148,23 +148,36 @@ func (s *Store) ListResponsibilities(ctx context.Context) ([]control.Responsibil
 	return out, rows.Err()
 }
 
-// ActiveResponsibilityManagerExpirations returns the latest active expiry for
-// each designated project without loading the role descriptions or audiences.
-func (s *Store) ActiveResponsibilityManagerExpirations(ctx context.Context, now time.Time) (map[string]time.Time, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT project_path, max(expires_at) FROM responsibilities
-		WHERE revoked_at=0 AND expires_at>? GROUP BY project_path`, now.Unix())
+// ActiveManagerOverviews supplies the project list in one read, without
+// bringing duties, brief contents or contact identities into the UI cache.
+func (s *Store) ActiveManagerOverviews(ctx context.Context, now time.Time) (map[string]control.ManagerOverview, error) {
+	rows, err := s.db.QueryContext(ctx, `WITH active AS (
+ SELECT project_path,max(expires_at) expiry FROM responsibilities
+ WHERE revoked_at=0 AND expires_at>? GROUP BY project_path)
+ SELECT a.project_path,a.expiry,coalesce(s.state,''),coalesce(s.next_at,0),coalesce(s.expires_at,0),
+ coalesce(json_extract(s.spec,'$.pressure_watch'),''),coalesce(json_extract(s.spec,'$.auto_resume'),0),
+ coalesce((SELECT CASE WHEN r.outcome='queued' THEN coalesce(m.state,r.outcome) ELSE r.outcome END
+ FROM manager_schedule_runs r LEFT JOIN engineer_messages m ON m.id=r.message_id
+ WHERE r.schedule_id=s.id ORDER BY r.slot DESC LIMIT 1),'')
+ FROM active a LEFT JOIN manager_schedules s ON s.id=(
+ SELECT ms.id FROM manager_schedules ms JOIN responsibilities d ON d.role=ms.role
+ WHERE ms.project_path=a.project_path AND d.project_path=a.project_path AND d.revoked_at=0 AND d.expires_at>?
+ AND d.revision=json_extract(ms.spec,'$.revision')
+ ORDER BY (ms.state='active') DESC,ms.rowid DESC LIMIT 1)`, now.Unix(), now.Unix())
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	expirations := make(map[string]time.Time)
+	result := map[string]control.ManagerOverview{}
 	for rows.Next() {
+		var v control.ManagerOverview
 		var path string
-		var expires int64
-		if err := rows.Scan(&path, &expires); err != nil {
+		var expires, next, end int64
+		if err := rows.Scan(&path, &expires, &v.State, &next, &end, &v.Watch, &v.AutoResume, &v.Outcome); err != nil {
 			return nil, err
 		}
-		expirations[path] = unixTime(expires)
+		v.RoleExpires, v.Next, v.End = unixTime(expires), unixTime(next), unixTime(end)
+		result[path] = v
 	}
-	return expirations, rows.Err()
+	return result, rows.Err()
 }

@@ -1259,6 +1259,16 @@ func (m Model) renderProjectList(width, height int) string {
 		statusStyle := m.projectListAssessmentStatusStyleAt(p, now, stallThreshold)
 		summaryStyle := m.projectListAssessmentSummaryStyleAt(p, now, stallThreshold)
 		nameStyle := lipgloss.NewStyle().Width(projectW).Bold(selectedRow)
+		if m.isManagerProjectAt(p, now) {
+			label, warning := managerScheduleLabel(m.managerOverviews[normalizeProjectPath(p.Path)], now)
+			if warning {
+				summaryStyle = detailWarningStyle
+			}
+			if assessmentText != "" {
+				label += " · " + assessmentText
+			}
+			assessmentText = label
+		}
 		agentTaskRow := false
 		if task, ok := m.agentTaskForProjectPath(p.Path); ok {
 			agentTaskRow = true

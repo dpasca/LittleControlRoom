@@ -44,6 +44,7 @@ func managerScheduleFixture(t *testing.T) (*Store, string, control.ManagerSchedu
 func TestManagerScheduleDailyFromOneApprovalAcrossRestart(t *testing.T) {
 	ctx := context.Background()
 	st, db, spec, now := managerScheduleFixture(t)
+	spec.AutoResume = true
 	if err := st.CreateManagerSchedule(ctx, "schedule", spec, now); err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +73,7 @@ func TestManagerScheduleDailyFromOneApprovalAcrossRestart(t *testing.T) {
 		}
 		slot := now.Add(time.Hour).AddDate(0, 0, day)
 		for i := 0; i < 2; i++ {
-			if err := st.ManagerScheduleTick(ctx, slot); err != nil {
+			if err := st.ManagerScheduleTick(ctx, slot, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -84,7 +85,7 @@ func TestManagerScheduleDailyFromOneApprovalAcrossRestart(t *testing.T) {
 		if err != nil || !found {
 			t.Fatalf("day %d queued = %t, %v", day, found, err)
 		}
-		if got.TargetSessionID != spec.SessionID || got.Provider != spec.Provider || got.Unattended != nil ||
+		if !got.ManagerAutoResume || got.TargetSessionID != spec.SessionID || got.Provider != spec.Provider || got.Unattended != nil ||
 			got.OperationID != control.ManagerOccurrenceOperation("schedule", slot) {
 			t.Fatalf("mailbox changed target or granted authority: %+v", got)
 		}
@@ -109,11 +110,12 @@ func TestManagerScheduleDailyFromOneApprovalAcrossRestart(t *testing.T) {
 func TestManagerScheduleDowntimeAndUncertainDelivery(t *testing.T) {
 	ctx := context.Background()
 	st, db, spec, now := managerScheduleFixture(t)
+	spec.AutoResume = true
 	slot := now.Add(73 * time.Hour)
 	if err := st.CreateManagerSchedule(ctx, "schedule", spec, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ManagerScheduleTick(ctx, slot); err != nil {
+	if err := st.ManagerScheduleTick(ctx, slot, nil); err != nil {
 		t.Fatal(err)
 	}
 	queued, found, err := st.FindEngineerMessageByOperation(ctx, control.ManagerOccurrenceOperation("schedule", slot))
@@ -140,7 +142,7 @@ func TestManagerScheduleDowntimeAndUncertainDelivery(t *testing.T) {
 		st.ValidateManagerOccurrence(ctx, recovered, slot) == nil {
 		t.Fatalf("uncertain message can replay: %+v, %v", recovered, err)
 	}
-	if err := st.ManagerScheduleTick(ctx, slot.AddDate(0, 0, 1).Add(control.ManagerScheduleGrace)); err != nil {
+	if err := st.ManagerScheduleTick(ctx, slot.AddDate(0, 0, 1).Add(control.ManagerScheduleGrace), nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, exists, err := st.FindEngineerMessageByOperation(ctx, control.ManagerOccurrenceOperation("schedule", slot.AddDate(0, 0, 1))); err != nil || exists {
@@ -153,7 +155,7 @@ func TestManagerScheduleDowntimeAndUncertainDelivery(t *testing.T) {
 }
 
 func TestManagerScheduleStopsAndRechecksAuthority(t *testing.T) {
-	for _, change := range []string{"pause", "cancel", "interrupt", "revoke", "wrong_target", "expiry"} {
+	for _, change := range []string{"pause", "cancel", "interrupt", "revoke", "wrong_target", "expiry", "changed_duty", "changed_resume"} {
 		t.Run(change, func(t *testing.T) {
 			ctx := context.Background()
 			st, _, spec, now := managerScheduleFixture(t)
@@ -166,7 +168,7 @@ func TestManagerScheduleStopsAndRechecksAuthority(t *testing.T) {
 				t.Fatal(err)
 			}
 			slot := now.Add(time.Hour)
-			if err := st.ManagerScheduleTick(ctx, slot); err != nil {
+			if err := st.ManagerScheduleTick(ctx, slot, nil); err != nil {
 				t.Fatal(err)
 			}
 			message, found, err := st.FindEngineerMessageByOperation(ctx, control.ManagerOccurrenceOperation("schedule", slot))
@@ -191,6 +193,10 @@ func TestManagerScheduleStopsAndRechecksAuthority(t *testing.T) {
 				if err == nil {
 					_, err = st.RevokeResponsibility(ctx, spec.Role, control.ExpectedFor(role), slot)
 				}
+			case "changed_duty":
+				message.Prompt = "different"
+			case "changed_resume":
+				message.ManagerAutoResume = true
 			case "wrong_target":
 				message.TargetSessionID = "other"
 			case "expiry":
@@ -219,7 +225,7 @@ func TestManagerScheduleBusyPastGraceIsMissed(t *testing.T) {
 	if err := st.CreateManagerSchedule(ctx, "schedule", spec, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ManagerScheduleTick(ctx, slot); err != nil {
+	if err := st.ManagerScheduleTick(ctx, slot, nil); err != nil {
 		t.Fatal(err)
 	}
 	message, ok, err := st.FindEngineerMessageByOperation(ctx, control.ManagerOccurrenceOperation("schedule", slot))
@@ -239,5 +245,78 @@ func TestManagerScheduleBusyPastGraceIsMissed(t *testing.T) {
 	if err != nil || len(items) != 1 || items[0].Missed != 1 || items[0].Failed != 0 ||
 		len(items[0].RecentRuns) != 1 || items[0].RecentRuns[0].Outcome != "missed" {
 		t.Fatalf("busy slot receipts: %+v, %v", items, err)
+	}
+}
+
+func TestManagerPressureWatchRestartAndCooldown(t *testing.T) {
+	ctx := t.Context()
+	st, db, spec, now := managerScheduleFixture(t)
+	spec.PressureWatch = control.WatchHostAndRunner
+	spec.LocalTime = ""
+	spec.AutoResume = true
+	if err := st.CreateManagerSchedule(ctx, "watch", spec, now); err != nil {
+		t.Fatal(err)
+	}
+	tick := func(at time.Time, sample control.PressureSample, want string) {
+		t.Helper()
+		calls := 0
+		read := func(source string) control.PressureSample {
+			if source != control.WatchHostAndRunner {
+				t.Fatal(source)
+			}
+			calls++
+			return sample
+		}
+		for range 2 {
+			if err := st.ManagerScheduleTick(ctx, at, read); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if calls != 1 {
+			t.Fatal("expected one probe", calls)
+		}
+		overview, err := st.ActiveManagerOverviews(ctx, at)
+		v := overview[spec.ProjectPath]
+		if err != nil || v.Outcome != want || !v.Next.Equal(at.Add(control.PressureInterval)) || !v.AutoResume || v.Watch != spec.PressureWatch {
+			t.Fatalf("want %s, got %+v %v", want, v, err)
+		}
+	}
+	tick(now, control.PressureSample{}, "clear")
+	tick(now.Add(time.Hour), control.PressureSample{Incomplete: true}, "incomplete")
+	var n int
+	if err := st.db.QueryRow("SELECT count(*) FROM engineer_messages").Scan(&n); err != nil || n != 0 {
+		t.Fatal("clear or missing sample woke AI", n, err)
+	}
+	alert := control.PressureSample{Alert: true}
+	first := now.Add(2 * time.Hour)
+	tick(first, alert, "queued")
+	message, found, err := st.FindEngineerMessageByOperation(ctx, control.ManagerOccurrenceOperation("watch", first))
+	if err != nil || !found || !message.ManagerAutoResume {
+		t.Fatal(message, err)
+	}
+	if _, ok, err := st.claimEngineerMessageAt(ctx, message.ID, spec.SessionID, first); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if _, err := st.RecordEngineerMessageState(ctx, message.ID, control.EngineerMessageDelivered, spec.SessionID, "submitted", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err = Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	tick(first.Add(time.Hour), alert, "pressure_limited")
+	tick(first.Add(48*time.Hour), alert, "queued")
+	if err := st.db.QueryRow("SELECT count(*) FROM engineer_messages").Scan(&n); err != nil || n != 2 {
+		t.Fatal("alerts duplicated across restart or sleep", n, err)
+	}
+	if err := st.PauseManagerSchedulesForSession(ctx, spec.ProjectPath, spec.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ManagerScheduleTick(ctx, first.Add(72*time.Hour), func(string) control.PressureSample { t.Fatal("sampled paused manager"); return alert }); err != nil {
+		t.Fatal(err)
 	}
 }

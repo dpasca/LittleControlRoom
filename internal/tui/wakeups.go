@@ -193,7 +193,7 @@ func (m Model) renderWakeups(body string, width, height int) string {
 			if i == d.selected {
 				style = commandPaletteSelectStyle
 			}
-			lines = append(lines, style.Width(panelInnerW).Render(truncateText("Daily "+item.LocalTime+" "+item.Timezone+" · "+item.Role+" · "+item.State, panelInnerW)))
+			lines = append(lines, style.Width(panelInnerW).Render(truncateText(item.Role+" · "+item.State+" · "+item.Cadence(), panelInnerW)))
 		}
 	}
 	if !d.busy && d.selected < len(d.items) {
@@ -213,6 +213,7 @@ func (m Model) renderWakeups(body string, width, height int) string {
 			last = item.LastAt.Format(time.RFC3339) + " · " + last
 		}
 		lines = append(lines, detailMutedStyle.Render(fmt.Sprintf("Last %s · missed %d · failed %d", last, item.Missed, item.Failed)))
+		lines = append(lines, renderWrappedDialogTextLines(detailMutedStyle, panelInnerW, item.WakePolicy())...)
 		lines = append(lines, renderWrappedDialogTextLines(detailMutedStyle, panelInnerW, item.Duty)...)
 		lines = append(lines, detailMutedStyle.Render("p pause · c cancel · delivery is not completion"))
 	}

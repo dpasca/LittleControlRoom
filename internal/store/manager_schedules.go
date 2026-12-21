@@ -87,6 +87,9 @@ func (s *Store) CreateManagerSchedule(ctx context.Context, id string, input cont
 		expires = roleEnd
 	}
 	next := control.NextManagerSlot(input, now)
+	if input.PressureWatch != "" {
+		next = now.UTC().Truncate(time.Second)
+	}
 	if id == "" || next.IsZero() || !next.Before(expires) {
 		return errors.New("no daily occurrence fits within the approval and designation")
 	}
@@ -138,7 +141,7 @@ func cancelInactiveManagerOccurrences(ctx context.Context, tx *sql.Tx) error {
 
 // ManagerScheduleTick records the slot and enqueues its exact mailbox message
 // in one transaction. Recovery never enqueues an occurrence outside its grace.
-func (s *Store) ManagerScheduleTick(ctx context.Context, now time.Time) error {
+func (s *Store) ManagerScheduleTick(ctx context.Context, now time.Time, sample func(string) control.PressureSample) error {
 	rows, err := s.db.QueryContext(ctx, managerScheduleSelect+` WHERE state='active'
 	 AND (next_at<=? OR expires_at<=? OR NOT EXISTS (
 	  SELECT 1 FROM responsibilities r WHERE r.role=manager_schedules.role
@@ -166,12 +169,17 @@ func (s *Store) ManagerScheduleTick(ctx context.Context, now time.Time) error {
 		return err
 	}
 	for _, item := range schedules {
-		err = errors.Join(err, s.tickManagerSchedule(ctx, item.ID, now))
+		// Sample outside the write transaction and only when a watch is due.
+		pressure := control.PressureSample{Incomplete: true}
+		if item.PressureWatch != "" && !item.Next.After(now) && now.Before(item.Expires) && sample != nil {
+			pressure = sample(item.PressureWatch)
+		}
+		err = errors.Join(err, s.tickManagerSchedule(ctx, item.ID, now, pressure))
 	}
 	return err
 }
 
-func (s *Store) tickManagerSchedule(ctx context.Context, id string, now time.Time) error {
+func (s *Store) tickManagerSchedule(ctx context.Context, id string, now time.Time, pressure control.PressureSample) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -198,10 +206,25 @@ func (s *Store) tickManagerSchedule(ctx context.Context, id string, now time.Tim
 	if err != nil {
 		return err
 	}
+	// A watch observes current conditions once after sleep. Never reconstruct
+	// historical measurements or send a backlog of alerts.
+	watchOutcome := ""
+	if item.PressureWatch != "" && !item.Next.After(now) && now.Before(item.Expires) && state == "active" {
+		item.Next = now.UTC().Truncate(time.Second)
+		watchOutcome, err = pressureOutcome(ctx, tx, id, now, pressure)
+		if err != nil {
+			return err
+		}
+	}
+	if item.PressureWatch != "" && (state != "active" || !now.Before(item.Expires)) {
+		item.Next = item.Expires
+	}
 	for slot := item.Next; !slot.IsZero() && slot.Before(item.Expires) && !slot.After(now); slot = item.Next {
 		item.Next = control.NextManagerSlot(item.ManagerScheduleInput, slot)
 		outcome, messageID := "missed", ""
-		if state == "invalidated" {
+		if watchOutcome != "" {
+			outcome = watchOutcome
+		} else if state == "invalidated" {
 			outcome = "invalidated"
 		} else if !pending && now.Before(item.Expires) && now.Before(slot.Add(control.ManagerScheduleGrace)) {
 			messageID, err = control.NewEngineerMessageID()
@@ -211,7 +234,7 @@ func (s *Store) tickManagerSchedule(ctx context.Context, id string, now time.Tim
 			outcome = "queued"
 			pending = true
 			operation := control.ManagerOccurrenceOperation(id, slot)
-			prompt := "Operator-approved scheduled check. Perform only the read-only duty below. Report what was checked and any blocker. This wake grants no command, file, or tool approvals. Do not modify repositories or settings, publish, or start other work.\n\n" + item.Duty
+			prompt := managerCheckPrompt(item)
 			deadline := slot.Add(control.ManagerScheduleGrace)
 			if item.Expires.Before(deadline) {
 				deadline = item.Expires
@@ -243,6 +266,38 @@ func (s *Store) tickManagerSchedule(ctx context.Context, id string, now time.Tim
 	return tx.Commit()
 }
 
+// Retain the latest probe and every delivery receipt. The daily cap counts
+// attempted deliveries, including failed and uncertain submissions.
+func pressureOutcome(ctx context.Context, tx *sql.Tx, id string, now time.Time, sample control.PressureSample) (string, error) {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM manager_schedule_runs WHERE schedule_id=? AND outcome IN ('clear','incomplete','pressure_limited')", id); err != nil {
+		return "", err
+	}
+	if !sample.Alert {
+		if sample.Incomplete {
+			return "incomplete", nil
+		}
+		return "clear", nil
+	}
+	var recent bool
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM manager_schedule_runs WHERE schedule_id=? AND message_id<>'' AND slot>?)", id, now.Add(-24*time.Hour).Unix()).Scan(&recent)
+	if err != nil {
+		return "", err
+	}
+	if recent {
+		return "pressure_limited", nil
+	}
+	return "", nil
+}
+
+func managerCheckPrompt(item control.ManagerSchedule) string {
+	reason := ""
+	if item.PressureWatch != "" {
+		reason = "A resource pressure alert triggered this check. Verify current readings and report any unavailable sources. "
+	}
+
+	return reason + "Operator-approved scheduled check. Perform only the read-only duty below. Report what was checked and any blocker. This wake grants no command, file, or tool approvals. Do not modify repositories or settings, publish, or start other work.\n\n" + item.Duty
+}
+
 func (s *Store) ValidateManagerOccurrence(ctx context.Context, m control.EngineerMessage, now time.Time) error {
 	if !control.IsManagerOccurrence(m.OperationID) {
 		return nil
@@ -262,6 +317,9 @@ func (s *Store) ValidateManagerOccurrence(ctx context.Context, m control.Enginee
 		return err
 	}
 	if item.State != "active" || !now.Before(item.Expires) || item.ProjectPath != m.ProjectPath || item.Provider != m.Provider ||
+		item.AutoResume != m.ManagerAutoResume || m.Prompt != managerCheckPrompt(item) ||
+		m.EngineerModelSelection != (control.EngineerModelSelection{}) || m.Unattended != nil ||
+		m.SessionMode != control.SessionModeResumeOrNew || m.FollowCurrentSession || m.Reveal ||
 		item.SessionID != m.TargetSessionID || m.OperationID != control.ManagerOccurrenceOperation(id, m.DeliverAt) {
 		return errors.New("recurring manager check no longer matches its active approval")
 	}

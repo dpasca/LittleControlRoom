@@ -322,6 +322,17 @@ func TestManagerScheduleWaitsForExactIdleSession(t *testing.T) {
 	if got := m.engineerMessageDisposition(message); !got.wait || got.deliver || launches != 0 {
 		t.Fatalf("unopened session must wait without launching: %+v, launches=%d", got, launches)
 	}
+	message.ManagerAutoResume = true
+	message.State = control.EngineerMessageQueued
+	message.UpdatedAt = time.Now()
+	message.AttemptCount = 1
+	if got := m.engineerMessageDisposition(message); !got.wait || got.deliver {
+		t.Fatal("reopened provider during backoff")
+	}
+	message.UpdatedAt = message.UpdatedAt.Add(-time.Minute)
+	if got := m.engineerMessageDisposition(message); !got.deliver || got.bindSessionID != "director" || launches != 0 {
+		t.Fatalf("cold wake not routed to approved conversation: %+v", got)
+	}
 	if _, _, err := manager.Open(codexapp.LaunchRequest{ProjectPath: path, Provider: codexapp.ProviderClaudeCode}); err != nil {
 		t.Fatal(err)
 	}
@@ -337,5 +348,61 @@ func TestManagerScheduleWaitsForExactIdleSession(t *testing.T) {
 	live.snapshot.ThreadID = "replacement"
 	if got := m.engineerMessageDisposition(message); got.failure == nil || got.deliver {
 		t.Fatalf("replacement session was accepted: %+v", got)
+	}
+}
+
+func TestManagerScheduleColdMailboxDelivery(t *testing.T) {
+	m, st := wakeupsTestModel(t)
+	m.claudeAPIKeyWarningAcknowledged = true
+	ctx := t.Context()
+	path := t.TempDir()
+	now := time.Now().UTC().Truncate(time.Second)
+	if err := st.UpsertProjectState(ctx, model.ProjectState{Path: path, Name: "Observer", PresentOnDisk: true, InScope: true}); err != nil {
+		t.Fatal(err)
+	}
+	role, err := st.DesignateResponsibility(ctx, control.Responsibility{Role: "observer", ProjectPath: path, Scope: "Read status",
+		Audience: control.ResponsibilityAudience{Kind: control.ResponsibilityAudienceVisiblePortfolio}, DesignatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(48 * time.Hour)}, control.ResponsibilityExpected{State: control.ResponsibilityExpectAbsent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.BindEngineerSession(ctx, path, model.SessionSourceClaudeCode, "key", "saved"); err != nil {
+		t.Fatal(err)
+	}
+	spec := control.ManagerScheduleInput{Role: role.Role, Revision: role.Revision, ProjectPath: path, Provider: control.ProviderClaudeCode,
+		SessionID: "saved", Duty: "Inspect resources", Days: 1, Timezone: "UTC", PressureWatch: control.WatchHost, AutoResume: true}
+	if err := st.CreateManagerSchedule(ctx, "approved", spec, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ManagerScheduleTick(ctx, now, func(string) control.PressureSample { return control.PressureSample{Alert: true} }); err != nil {
+		t.Fatal(err)
+	}
+	live := &fakeCodexSession{projectPath: path, snapshot: codexapp.Snapshot{Provider: codexapp.ProviderClaudeCode, ThreadID: "saved", Started: true, Phase: codexapp.SessionPhaseIdle}}
+	opens := 0
+	m.codexManager = codexapp.NewManagerWithFactory(func(req codexapp.LaunchRequest, _ func()) (codexapp.Session, error) {
+		opens++
+		if req.ResumeID != "saved" || req.Prompt != "" || !req.RequireResumeID || !req.RequireExactIdleThread || req.ForceNew {
+			t.Fatal("unverified resume")
+		}
+		return live, nil
+	})
+	m.allProjects = []model.ProjectSummary{{Path: path, Name: "Observer", PresentOnDisk: true, LatestSessionSource: model.SessionSourceClaudeCode}}
+	loaded := m.loadEngineerMessagesCmd(true)().(engineerMessagesLoadedMsg)
+	next, claim := m.applyEngineerMessagesLoaded(loaded)
+	if claim == nil {
+		t.Fatalf("missing claim %v", loaded.err)
+	}
+	m = next.(Model)
+	claimed := claim().(engineerMessageClaimedMsg)
+	_, deliver := m.applyEngineerMessageClaimed(claimed)
+	if deliver == nil {
+		t.Fatal("delivery missing")
+	}
+	deliver()
+	receipt, err := st.GetEngineerMessage(ctx, claimed.message.ID)
+	if err != nil || receipt.State != control.EngineerMessageDelivered || opens != 1 || len(live.submitted) != 1 || !strings.Contains(live.submitted[0], spec.Duty) {
+		t.Fatalf("state=%s opens=%d submitted=%d err=%v %s", receipt.State, opens, len(live.submitted), err, receipt.LastError)
+	}
+	if replay := m.loadEngineerMessagesCmd(true)().(engineerMessagesLoadedMsg); replay.err != nil || len(replay.messages) != 0 {
+		t.Fatal("delivery replayed", replay.err)
 	}
 }

@@ -11,6 +11,7 @@ import (
 
 	"lcroom/internal/codexapp"
 	"lcroom/internal/config"
+	"lcroom/internal/control"
 	"lcroom/internal/events"
 	"lcroom/internal/model"
 	"lcroom/internal/service"
@@ -35,7 +36,7 @@ type projectsMsg struct {
 	projects                  []model.ProjectSummary
 	archivedProjects          []model.ProjectSummary
 	categories                []model.ProjectCategory
-	managerProjectExpirations map[string]time.Time
+	managerOverviews          map[string]control.ManagerOverview
 	managerProjectsErr        error
 	openAgentTasks            []model.AgentTask
 	agentTaskErr              error
@@ -750,7 +751,7 @@ func (m Model) loadProjects(timeout time.Duration) projectsMsg {
 	})
 	load("reading manager designations", &msg.managerProjectsErr, func(ctx context.Context) error {
 		var err error
-		msg.managerProjectExpirations, err = m.svc.Store().ActiveResponsibilityManagerExpirations(ctx, m.currentTime())
+		msg.managerOverviews, err = m.svc.Store().ActiveManagerOverviews(ctx, m.currentTime())
 		return err
 	})
 	load("inspecting orphaned worktrees", &msg.orphanedWorktreeErr, func(ctx context.Context) error {

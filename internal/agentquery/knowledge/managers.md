@@ -21,14 +21,14 @@ theirs.
    repository's main checkout; a dedicated project such as `ResourceManager`
    is usually best. Never designate an agent-task workspace, a TODO worktree
    or any other disposable worker checkout: the role names a project, and
-   those checkouts go away when their work ends. Restarting or replacing a
-   manager over time is not covered yet.
+   those checkouts go away when their work ends. Use the recurring check procedure below for
+   automatic resume. Replacement requires a fresh approval.
    For a new repository, propose `project.create_and_start_engineer`. For an
    existing project with no open session, propose `engineer.send_prompt` with
    `session_mode=start_if_closed`.
    Give the manager a self-contained duty prompt that covers:
    - what to observe or do, and what it must not do;
-   - how often to do it (it can schedule its own wakeups);
+   - how often to do it (schedules require operator approval);
    - to record each result with `record_project_brief`, because the `now` field
      is the role's status for everyone else;
    - to run `responsibility.lookup` for its role at the start of each run and
@@ -118,28 +118,34 @@ Nothing is injected into existing conversations.
 
 ## Optional recurring checks
 
-For an operator-requested recurring check, look up the active responsibility
-and inspect the exact manager session. Propose `responsibility.schedule` with
-the role, current revision, manager checkout, exact provider and session ID,
-read-only duty, local `HH:MM`, IANA timezone, and a duration of 1–30 days.
-For example, an Integration Manager may report on Git status daily at 09:00
-in `Asia/Tokyo` for seven days. The operator approves that exact schedule once.
-These checks add no tool approvals. The duty is an instruction to the manager.
-The selected provider still applies the session's existing permissions.
+For an operator-requested recurring check, look up the active responsibility,
+inspect the exact manager conversation, and check `engineer.wakeup_list` first.
+Propose `responsibility.schedule` with its role, revision, checkout, exact
+provider and session ID, a read-only duty, IANA timezone, and duration of
+1–30 days. Only one schedule per checkout can be active. The operator reviews
+it once. Choose one trigger.
 
-Use `/wakeups` or `engineer.wakeup_list` for the next slot and outcomes. Pause
-or cancel with `/wakeups` or the operator-confirmed
-`responsibility.schedule_stop`. Pause is a stop: resume by proposing a fresh
-schedule. A check waits up to 15 minutes for the exact existing session to be
-idle. It cannot open or replace a session. Downtime beyond the grace window
-is reported as missed. A delivered wakeup means the prompt was submitted.
-Inspect the manager's report separately for completion.
-The LCR TUI host must be running, and the manager session must be open there
-at the scheduled time or during the grace window. Following a restart, reopen
-the same manager conversation if it has not been restored. An uncertain
-submission is recorded as failed and is never replayed.
+- Daily review. Set `local_time` to a local `HH:MM`, for example `09:00`
+  in `Asia/Tokyo`.
+- Resource monitoring. Omit `local_time`. Set `pressure_watch` to `host`
+  or, only with a configured runner feed, `host_and_runner`. The TUI samples
+  every 15 minutes and attempts at most one AI wake per 24 hours per schedule.
+  Missing measurements are incomplete. Never report an unobserved host as healthy.
 
-Before rolling back to a build that predates recurring checks, cancel the
-schedules in `/wakeups` and verify that no occurrence is still delivering.
-Earlier LCR builds can read queued mailbox rows but lack the recurring checks'
-delivery safeguards.
+By default the exact session must be open. For restart recovery, include
+`auto_resume: true` in the proposal. This permits reopening only the approved
+saved conversation. Existing schedules retain their original scope. A provider
+must be able to resume the exact identity. No fallback, fresh session, extra
+tool approvals or change to provider permissions is authorized. The read-only
+duty is an instruction, not a separate sandbox.
+
+The TUI must be running. Delivery waits up to 15 minutes for an idle session.
+Uncertain submissions never replay. Check `/wakeups` or `engineer.wakeup_list`
+for outcomes. Delivered means submitted. Check the manager's brief for results.
+Stop or close pauses its schedule. Hiding the pane leaves checks enabled.
+Use `/wakeups` or `responsibility.schedule_stop` to pause or cancel. To resume,
+propose a new schedule. Never replace a paused schedule without a new request.
+
+Before rolling back to an earlier host, cancel schedules and verify that no
+occurrence is delivering. Older versions may lack delivery safeguards or
+misinterpret pressure triggers.

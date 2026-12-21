@@ -1377,8 +1377,8 @@ func (m Model) projectInCategoryTab(project model.ProjectSummary, categoryID str
 }
 
 func (m Model) isManagerProjectAt(project model.ProjectSummary, now time.Time) bool {
-	return len(m.managerProjectExpirations) > 0 && !project.Archived && !project.Forgotten &&
-		!(m.privacyMode && project.CategoryPrivate) && m.managerProjectExpirations[normalizeProjectPath(project.Path)].After(now)
+	return len(m.managerOverviews) > 0 && !project.Archived && !project.Forgotten &&
+		!(m.privacyMode && project.CategoryPrivate) && m.managerOverviews[normalizeProjectPath(project.Path)].RoleExpires.After(now)
 }
 
 func (m Model) agentTaskProjectSummariesForCurrentTab() []model.ProjectSummary {

@@ -18,16 +18,18 @@ const (
 )
 
 type ManagerScheduleInput struct {
-	RequestID   string   `json:"request_id,omitempty"`
-	Role        string   `json:"role"`
-	ProjectPath string   `json:"project_path"`
-	Revision    int64    `json:"revision"`
-	Provider    Provider `json:"provider"`
-	SessionID   string   `json:"session_id"`
-	Duty        string   `json:"duty"`
-	LocalTime   string   `json:"local_time"`
-	Timezone    string   `json:"timezone"`
-	Days        int      `json:"days"`
+	RequestID     string   `json:"request_id,omitempty"`
+	Role          string   `json:"role"`
+	ProjectPath   string   `json:"project_path"`
+	Revision      int64    `json:"revision"`
+	Provider      Provider `json:"provider"`
+	SessionID     string   `json:"session_id"`
+	Duty          string   `json:"duty"`
+	LocalTime     string   `json:"local_time"`
+	Timezone      string   `json:"timezone"`
+	Days          int      `json:"days"`
+	AutoResume    bool     `json:"auto_resume,omitempty"`
+	PressureWatch string   `json:"pressure_watch,omitempty"`
 }
 
 type ManagerScheduleStopInput struct {
@@ -49,16 +51,51 @@ type ManagerSchedule struct {
 	RecentRuns  []ManagerScheduleRun `json:"recent_runs,omitempty"`
 }
 
+type ManagerOverview struct {
+	RoleExpires, Next, End time.Time
+	State, Watch, Outcome  string
+	AutoResume             bool
+}
+
 type ManagerScheduleRun struct {
 	Slot    time.Time `json:"slot"`
 	Outcome string    `json:"delivery_outcome"`
 }
 
+const (
+	WatchHost          = "host"
+	WatchHostAndRunner = "host_and_runner"
+	PressureInterval   = 15 * time.Minute
+)
+
+type PressureSample struct {
+	Alert      bool
+	Incomplete bool
+}
+
+func (s ManagerScheduleInput) Cadence() string {
+	if s.PressureWatch != "" {
+		source := "Host"
+		if s.PressureWatch == WatchHostAndRunner {
+			source = "Host + runner feed"
+		}
+		return source + " pressure every 15 min · wake on alert only, at most once per 24h"
+	}
+	return "Daily " + s.LocalTime + " " + s.Timezone
+}
+
+func (s ManagerScheduleInput) WakePolicy() string {
+	if s.AutoResume {
+		return "Auto-resume this exact conversation in the background if offline. Stop or close pauses checks."
+	}
+	return "Only while this conversation is open."
+}
+
 func ManagerScheduleCapability(stop bool) Capability {
 	name := CapabilityManagerSchedule
-	desc := "Approve a bounded daily read-only check for one exact existing manager session and active role revision. The duty grants no unattended approval, write permission or session launch. Delivery is limited to fifteen minutes after each local-time slot. List schedules in engineer.wakeup_list or /wakeups."
+	desc := "Approve a bounded daily read-only check or pressure watch for one exact existing manager session and active role revision. An optional auto_resume reopens only that exact conversation. No new session, tool approvals or write permission. Delivery is limited to fifteen minutes after each local-time slot. List schedules in engineer.wakeup_list or /wakeups."
 	fields := map[string]string{
-		"role": "Exact responsibility role", "project_path": "Exact designated manager checkout", "revision": "Active responsibility revision", "provider": "Exact existing session provider", "session_id": "Exact existing session ID", "duty": "Read-only duty to report on", "local_time": "Local time in 24-hour HH:MM", "timezone": "IANA timezone or UTC", "days": "Approval lifetime, 1 to 30 calendar days",
+		"role": "Exact responsibility role", "project_path": "Exact designated manager checkout", "revision": "Active responsibility revision", "provider": "Exact existing session provider", "session_id": "Exact existing session ID", "duty": "Read-only duty to report on", "local_time": "Daily time in 24-hour HH:MM. Omit for pressure_watch.", "timezone": "IANA timezone or UTC", "days": "Approval lifetime, 1 to 30 calendar days",
 	}
 	if stop {
 		name, desc = CapabilityManagerScheduleStop, "Pause or cancel an exact recurring manager schedule. This does not interrupt work previously delivered."
@@ -72,7 +109,13 @@ func ManagerScheduleCapability(stop bool) Capability {
 			kind = "integer"
 		}
 		properties[field] = map[string]any{"type": kind, "description": label}
-		required = append(required, field)
+		if field != "local_time" {
+			required = append(required, field)
+		}
+	}
+	if !stop {
+		properties["pressure_watch"] = map[string]any{"type": "string", "enum": []string{WatchHost, WatchHostAndRunner}, "description": "Instead of daily, check host resources every 15 min, optionally with the operator-supplied runner feed. Send the duty only on pressure, at most once per 24 hours. Omit local_time."}
+		properties["auto_resume"] = map[string]any{"type": "boolean", "description": "With explicit operator approval, reopen the same saved conversation in the background if offline. Default false. Closing or stopping the session pauses its schedule."}
 	}
 	sort.Strings(required)
 	return Capability{Name: name, Description: desc, InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": properties, "required": required},
@@ -117,7 +160,11 @@ func validateManagerScheduleInvocation(inv Invocation) (Invocation, error) {
 		return Invocation{}, fmt.Errorf("invalid timezone: %w", err)
 	}
 	clock, err := time.Parse("15:04", input.LocalTime)
-	if err != nil || clock.Format("15:04") != input.LocalTime {
+	if input.PressureWatch != "" {
+		if input.LocalTime != "" || (input.PressureWatch != WatchHost && input.PressureWatch != WatchHostAndRunner) {
+			return Invocation{}, errors.New("pressure_watch must be host or host_and_runner, without local_time")
+		}
+	} else if err != nil || clock.Format("15:04") != input.LocalTime {
 		return Invocation{}, errors.New("local_time must be HH:MM")
 	}
 	inv.Args, _ = json.Marshal(input)
@@ -128,6 +175,9 @@ func validateManagerScheduleInvocation(inv Invocation) (Invocation, error) {
 // A skipped DST minute has no slot. A repeated minute uses Go's single
 // time.Date interpretation and can only be selected once per calendar day.
 func NextManagerSlot(input ManagerScheduleInput, after time.Time) time.Time {
+	if input.PressureWatch != "" {
+		return after.UTC().Truncate(time.Second).Add(PressureInterval)
+	}
 	loc, err := time.LoadLocation(input.Timezone)
 	if err != nil {
 		return time.Time{}

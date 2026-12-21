@@ -58,7 +58,7 @@ type Model struct {
 	repositoryIntegrityByRoot map[string]model.RepositoryIntegrityState
 	projectTabProjects        map[string][]model.ProjectSummary
 	projectTabAgentTasks      map[string][]model.AgentTask
-	managerProjectExpirations map[string]time.Time
+	managerOverviews          map[string]control.ManagerOverview
 	managerRowCount           int
 	archivedProjectTabCount   int
 	projects                  []model.ProjectSummary
@@ -2241,7 +2241,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.archivedProjects = m.prepareProjectAssessmentDisplays(msg.archivedProjects)
 		m.projectCategories = append([]model.ProjectCategory(nil), msg.categories...)
 		if msg.managerProjectsErr == nil {
-			m.managerProjectExpirations = msg.managerProjectExpirations
+			m.managerOverviews = msg.managerOverviews
 		}
 		m.ensureSelectedCategoryTab()
 		if msg.agentTaskErr == nil {

@@ -781,8 +781,8 @@ type LaunchRequest struct {
 	// RequireLiveSession prevents a project-directed message from launching or
 	// replacing a conversation if its selected recipient disappears.
 	RequireLiveSession bool
-	// RequireExactLiveSession excludes resume aliases for an already open target.
-	RequireExactLiveSession bool
+	// RequireExactIdleThread excludes aliases and checks identity and idle state before submitting, including after a cold resume.
+	RequireExactIdleThread bool
 	// RequireNoLiveSession prevents a conditional fresh launch from replacing
 	// a session that opened after the mailbox selected its delivery route.
 	RequireNoLiveSession bool
@@ -916,8 +916,8 @@ func (r LaunchRequest) Validate() error {
 	if strings.TrimSpace(r.ProjectPath) == "" {
 		return fmt.Errorf("project path required")
 	}
-	if r.RequireExactLiveSession && !r.RequireLiveSession {
-		return fmt.Errorf("exact live session requires an already open target")
+	if r.RequireExactIdleThread && (!r.RequireResumeID || !r.RequireLiveIdle || r.SubmissionCheck == nil || r.ContinueInterruptedTurn) {
+		return fmt.Errorf("exact idle delivery requires an exact resume ID, idle admission and a submission check")
 	}
 	if r.RequireLiveSession && !r.RequireResumeID {
 		return fmt.Errorf("live session delivery requires an exact session id")
@@ -1221,6 +1221,17 @@ func (req *LaunchRequest) applyLaunchPreset() {
 	}
 }
 
+func checkExactIdleThread(req LaunchRequest, state Snapshot) error {
+	if state.Provider.Normalized() != req.Provider.Normalized() || state.ThreadID != req.ResumeID {
+		return ErrSessionChanged
+	}
+	if !state.Started || state.Closed || state.Busy || state.BusyExternal || state.ActiveTurnID != "" || state.Compacting ||
+		state.PendingApproval != nil || state.PendingToolInput != nil || state.PendingElicitation != nil || len(state.BackgroundTasks) != 0 {
+		return ErrCurrentSessionUnavailable
+	}
+	return nil
+}
+
 func (m *Manager) Open(req LaunchRequest) (Session, bool, error) {
 	if m == nil {
 		return nil, false, fmt.Errorf("manager required")
@@ -1257,12 +1268,10 @@ func (m *Manager) Open(req LaunchRequest) (Session, bool, error) {
 		!sessionMatchesResumeID(existing, existingState, req.ResumeID)) {
 		return nil, false, ErrCurrentSessionUnavailable
 	}
-	if req.RequireExactLiveSession && existingState.ThreadID != req.ResumeID {
-		return nil, false, ErrSessionChanged
-	}
-	if req.RequireExactLiveSession && (!existingState.Started || existingState.Compacting ||
-		existingState.PendingElicitation != nil || len(existingState.BackgroundTasks) != 0) {
-		return nil, false, ErrCurrentSessionUnavailable
+	if req.RequireExactIdleThread && ok {
+		if err := checkExactIdleThread(req, existingState); err != nil {
+			return nil, false, err
+		}
 	}
 	if req.RequireNoLiveSession && ok {
 		return nil, false, ErrCurrentSessionUnavailable
@@ -1373,14 +1382,32 @@ func (m *Manager) Open(req LaunchRequest) (Session, bool, error) {
 		return nil, false, err
 	}
 	defer unlockAdmission()
-	session, err := m.factory(req, func() {
+	// A cold wake must prove the restored thread is idle and exact before
+	// the provider sees any duty. Keep the launch admission through submission.
+	openRequest := req
+	if req.RequireExactIdleThread {
+		if err := req.SubmissionCheck(); err != nil {
+			return nil, false, err
+		}
+		openRequest.Prompt, openRequest.InitialInput = "", Submission{}
+	}
+	session, err := m.factory(openRequest, func() {
 		m.notify(projectPath)
 	})
+	if err == nil && req.RequireExactIdleThread {
+		err = checkExactIdleThread(req, sessionStateSnapshot(session))
+		if err == nil {
+			err = submitLaunchRequestInput(session, req, launchRequestInitialInput(req))
+		}
+		if err != nil {
+			_ = session.Close()
+		}
+	}
 	finishInitialAdmission()
 	if err != nil {
 		return nil, false, err
 	}
-	if req.RequireResumeID {
+	if req.RequireResumeID && !req.RequireExactIdleThread {
 		expectedThreadID := strings.TrimSpace(req.ResumeID)
 		snapshot := sessionStateSnapshot(session)
 		actualThreadID := strings.TrimSpace(snapshot.ThreadID)

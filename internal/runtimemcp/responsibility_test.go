@@ -200,7 +200,7 @@ func TestRuntimeMCPManagerScheduleRequiresOneExplicitApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer server.manager.CloseAll()
-	args := fmt.Sprintf(`{"capability":"responsibility.schedule","request_id":"weekly-approval","arguments":{"role":%q,"project_path":%q,"revision":%d,"provider":"claude_code","session_id":"exact-session","duty":"Read Git refs","local_time":"09:00","timezone":"Asia/Tokyo","days":7}}`, role.Role, path, role.Revision)
+	args := fmt.Sprintf(`{"capability":"responsibility.schedule","request_id":"weekly-approval","arguments":{"role":%q,"project_path":%q,"revision":%d,"provider":"claude_code","session_id":"exact-session","duty":"Read Git refs","local_time":"09:00","timezone":"Asia/Tokyo","days":7,"auto_resume":true}}`, role.Role, path, role.Revision)
 	proposal := callRuntimeToolForMap(t, server, "propose_control_operation", args)
 	id := proposal["operation"].(map[string]any)["id"].(string)
 	op, err := st.GetControlOperation(ctx, id)
@@ -220,7 +220,7 @@ func TestRuntimeMCPManagerScheduleRequiresOneExplicitApproval(t *testing.T) {
 	}
 	listed := callRuntimeToolForMap(t, server, "run_lcr_query", `{"query":"engineer.wakeup_list","arguments":{}}`)
 	schedules := listed["manager_schedules"].([]any)
-	if len(schedules) != 1 || schedules[0].(map[string]any)["schedule_id"] != id {
+	if len(schedules) != 1 || schedules[0].(map[string]any)["schedule_id"] != id || schedules[0].(map[string]any)["auto_resume"] != true {
 		t.Fatalf("approved schedule absent from MCP: %+v", listed)
 	}
 	stop := callRuntimeToolForMap(t, server, "propose_control_operation", fmt.Sprintf(`{"capability":"responsibility.schedule_stop","arguments":{"schedule_id":%q,"action":"cancel"}}`, id))

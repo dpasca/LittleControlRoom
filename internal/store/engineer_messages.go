@@ -18,7 +18,11 @@ const engineerMessageSelect = `
 		target_session_id, follow_current_session, submission_uncertain, prompt,
 		reveal, todo_id, todo_label, todo_text, state, attempt_count,
 		last_error, created_at, updated_at, delivered_at, model_selection_json,
-		deliver_at, expires_at, unattended_json, completion_sender, completion_status
+		deliver_at, expires_at, unattended_json, completion_sender, completion_status,
+		CASE WHEN operation_id LIKE 'manager-check:%' THEN EXISTS (
+			SELECT 1 FROM manager_schedule_runs r JOIN manager_schedules s ON s.id=r.schedule_id
+			WHERE r.message_id=engineer_messages.id AND s.state='active' AND json_extract(s.spec,'$.auto_resume')=1
+		) ELSE 0 END
 	FROM engineer_messages
 `
 
@@ -660,6 +664,7 @@ func scanEngineerMessage(scanner engineerMessageScanner) (control.EngineerMessag
 		&unattendedJSON,
 		&message.CompletionSender,
 		&message.CompletionStatus,
+		&message.ManagerAutoResume,
 	); err != nil {
 		return control.EngineerMessage{}, err
 	}

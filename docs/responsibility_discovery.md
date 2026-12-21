@@ -41,8 +41,7 @@ prompt.
 
 Starting the manager session (step 3) is a separate, ordinary engineer launch
 and needs its own confirmation. Designating does not start, schedule or prompt
-anything. Restarting, replacing or cleaning up a manager over time (manager
-lifecycle) is a separate milestone and is not covered here.
+anything. Background checks require a separate approved schedule.
 
 ## Surfaces
 
@@ -51,6 +50,9 @@ lifecycle) is a separate milestone and is not covered here.
 | `responsibility.lookup` | query, `portfolio` scope | Read-only. Lists visible roles or returns one role. |
 | `responsibility.designate` | control, `portfolio` scope, operator-confirmed | Creates, moves or renews one role, bound to the expected prior designation. |
 | `responsibility.revoke` | control, `portfolio` scope, operator-confirmed | Ends one role, bound to the expected current designation. This includes a manager giving up its own role. |
+| `responsibility.schedule` | operator-confirmed control | One bounded daily duty or pressure watch for an exact conversation. |
+| `responsibility.schedule_stop` | operator-confirmed control | Pause or cancel a schedule by ID. |
+| `engineer.wakeup_list` | query | One-off wakeups and visible recurring schedules with recent receipts. |
 | `managers` | knowledge topic | Setup steps, the resource-manager worked example, states, and rules. |
 
 Registry changes always need the operator. The responsibility controls are not
@@ -202,3 +204,64 @@ The status fields are `now`, `recorded_at`, `age_seconds`, `newer_session` and
    controls and the startup pointer.
 3. Ask any agent to manage something, for example "we need to manage
    resources", and approve the proposals it makes.
+
+## Running without an open pane
+
+After updating the TUI and its provider tools, ask an engineer to look up
+the active designation, check for existing schedules, and propose
+`responsibility.schedule`. Use the exact conversation ID already bound on
+that checkout. Review the checkout, role revision, conversation, duty,
+trigger and expiry in Ctrl+G. No approval is inferred from a role.
+
+For example, to have the existing resource observer investigate local
+pressure for seven days, use the following arguments with the lookup values
+substituted. For a daily review, replace `pressure_watch` with
+`"local_time": "09:00"`. The two triggers are mutually exclusive.
+
+```json
+{
+  "role": "resource_manager",
+  "project_path": "/absolute/path/from/lookup",
+  "revision": 1,
+  "provider": "claude_code",
+  "session_id": "exact-saved-conversation-id",
+  "duty": "Inspect resource pressure and record a brief. Report only.",
+  "timezone": "Asia/Tokyo",
+  "days": 7,
+  "pressure_watch": "host",
+  "auto_resume": true
+}
+```
+
+The running TUI can reopen that exact saved conversation after restart or
+idle eviction. It never starts a replacement. The duty uses normal provider
+permissions and may still need tool approval. The default and existing
+schedules require an open conversation. Stopping or closing pauses checks.
+Hiding the pane is safe. Use `/wakeups` for next run, delivery outcomes,
+pause and cancel. Cancel before downgrading. Replacing or resuming a paused
+schedule requires a new review. A delivery receipt does not prove the work
+finished.
+
+### Pressure signals
+
+The host samples at activation and every 15 minutes while running. It uses
+the Storage disk warning, available space on the data volume, the dashboard's
+total CPU alert from a sample less than a minute old, and macOS warning or
+critical memory pressure. Other systems currently lack this memory signal.
+A positive signal can wake AI even when another source is missing. Without
+a positive signal, an incomplete sample never triggers AI. The host keeps
+the latest probe and all wake receipts. Only one wake attempt per schedule
+is allowed in 24 hours, including failures. After sleep it samples once.
+
+For `host_and_runner`, an operator-trusted producer must atomically replace
+`runner-pressure.json` in the LCR data directory with a regular file up to
+1 KiB containing the runner's own threshold decisions. For example,
+
+```json
+{"sampled_at":"2026-12-21T00:00:00Z","disk_low":false,"cpu_high":false,"memory_pressure":false}
+```
+
+Use a current UTC timestamp. A missing, malformed, future or older-than-15-minute
+sample is unavailable. LCR never connects to the runner, executes its scripts,
+or forwards feed text to a model. A producer and transport must be configured
+separately. An incomplete sample is visible in Main and `/wakeups`.

@@ -98,6 +98,22 @@ func TestMainProjectListGroupsActiveManagers(t *testing.T) {
 		t.Fatalf("manager section not rendered in order:\n%s", view)
 	}
 
+	if !strings.Contains(view, "No schedule") {
+		t.Fatalf("missing manager status: %s", view)
+	}
+	summary := m.managerOverviews[manager]
+	summary.State = "active"
+	summary.Next, summary.End = now.Add(time.Hour), now.Add(2*time.Hour)
+	summary.AutoResume = true
+	m.managerOverviews[manager] = summary
+	if view := ansi.Strip(m.renderProjectList(112, 16)); !strings.Contains(view, "Auto-wake") {
+		t.Fatal(view)
+	}
+	summary.Watch = control.WatchHost
+	summary.Outcome = "incomplete"
+	if label, warn := managerScheduleLabel(summary, now); !warn || !strings.Contains(label, "incomplete") {
+		t.Fatal(label, warn)
+	}
 	m.visibility = visibilityAIFolders
 	m.rebuildProjectList("")
 	if m.managerRowCount != 2 || len(m.projects) != 2 {

@@ -18,7 +18,7 @@ func (m Model) executeManagerSchedule(inv control.Invocation) controlInvocationO
 		parent = context.Background()
 	}
 	return controlInvocationOutcome{model: m, cmd: func() tea.Msg {
-		result := responsibilityControlMsg{}
+		result := responsibilityControlMsg{designationChanged: true}
 		if svc == nil || svc.Store() == nil {
 			result.err = errors.New("store unavailable")
 			return result
@@ -47,4 +47,38 @@ func (m Model) executeManagerSchedule(inv control.Invocation) controlInvocationO
 		}
 		return result
 	}}
+}
+
+func managerScheduleLabel(item control.ManagerOverview, now time.Time) (string, bool) {
+	if item.State == "" {
+		return "No schedule", false
+	}
+	if item.State != "active" {
+		return "Checks " + item.State, item.State == "invalidated"
+	}
+	if !item.End.After(now) {
+		return "Checks expired", true
+	}
+	switch item.Outcome {
+	case "failed", "missed", "incomplete", "invalidated":
+		return "Last check " + item.Outcome + " · /wakeups", true
+	case "queued", "delivering":
+		return "Wake " + item.Outcome, false
+	case "pressure_limited":
+		return "Pressure · wake limited", true
+	}
+	if !item.Next.Before(item.End) {
+		return "Last wake " + item.Outcome, false
+	}
+	if now.After(item.Next.Add(control.ManagerScheduleGrace)) {
+		return "Check overdue · /wakeups", true
+	}
+	next := item.Next.Local().Format("Mon 15:04")
+	if item.Watch != "" {
+		return "Monitoring · next " + next, false
+	}
+	if item.AutoResume {
+		return "Auto-wake " + next, false
+	}
+	return "Scheduled " + next + " · needs open session", false
 }

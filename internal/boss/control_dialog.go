@@ -290,9 +290,10 @@ func (m Model) renderStructuredControlConfirmationContent(width int) string {
 		if json.Unmarshal(m.pendingControl.Invocation.Args, &input) == nil {
 			lines := []string{
 				renderBossControlPath("Manager checkout", input.ProjectPath, width),
+				renderBossControlPath("Wake policy", input.WakePolicy(), width),
 				renderBossControlPath("Role revision", fmt.Sprintf("%s / %d", input.Role, input.Revision), width),
 				renderBossControlPath("Exact session", input.Provider.Label()+" / "+input.SessionID, width),
-				renderBossControlPath("Cadence", fmt.Sprintf("Daily %s %s for %d days, ending earlier if the designation expires", input.LocalTime, input.Timezone, input.Days), width),
+				renderBossControlPath("Cadence", fmt.Sprintf("%s for %d days, ending earlier if the designation expires", input.Cadence(), input.Days), width),
 			}
 			lines = append(lines, wrappedBlockLines("Read-only duty. No tool approvals, fallback session, or catch-up after the 15-minute grace window.", width)...)
 			lines = append(lines, bossControlSectionStyle.Render("Duty"))

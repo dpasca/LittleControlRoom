@@ -514,8 +514,9 @@ func (s EngineerMessageState) Terminal() bool {
 }
 
 type EngineerMessage struct {
-	CompletionSender string `json:"-"` // Host-owned presentation metadata for a routine completion callback.
-	CompletionStatus string `json:"-"` // Folded label status; empty means model.EngineerActivityTurnEnded.
+	ManagerAutoResume bool   `json:"-"` // Derived only from the approved schedule, never from a sender.
+	CompletionSender  string `json:"-"` // Host-owned presentation metadata for a routine completion callback.
+	CompletionStatus  string `json:"-"` // Folded label status; empty means model.EngineerActivityTurnEnded.
 
 	AgentTaskRevision int64 `json:"agent_task_revision,omitempty"`
 	EngineerModelSelection

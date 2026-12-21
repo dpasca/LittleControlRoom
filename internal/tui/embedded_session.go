@@ -1112,7 +1112,7 @@ type embeddedLaunchOptions struct {
 	taskAdmission            codexapp.TurnAdmission
 	requireLiveIdle          bool
 	requireLiveSession       bool
-	requireExactLiveSession  bool
+	requireExactIdleThread   bool
 	requireNoLiveSession     bool
 	keepExistingProvider     bool
 	submissionCheck          func() error
@@ -1143,7 +1143,7 @@ func (m Model) embeddedLaunchRequest(p model.ProjectSummary, provider codexapp.P
 		RequireResumeID:            options.requireResumeID,
 		RequireLiveIdle:            options.requireLiveIdle,
 		RequireLiveSession:         options.requireLiveSession,
-		RequireExactLiveSession:    options.requireExactLiveSession,
+		RequireExactIdleThread:     options.requireExactIdleThread,
 		RequireNoLiveSession:       options.requireNoLiveSession,
 		KeepExistingProvider:       options.keepExistingProvider,
 		SubmissionCheck:            options.submissionCheck,
