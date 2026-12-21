@@ -1,7 +1,6 @@
 "use strict";
 (() => {
   const $ = selector => document.querySelector(selector);
-  const desk = $("#desk"), sync = $("#sync"), issues = $("#issues");
   const drafts = new Map();
   let data = {cards:[],boards:[],requests:[],briefs:[]}, selected = "", historyMode = false, busy = false, lastSuccess;
   const node = (tag, text, cls) => {
@@ -72,25 +71,35 @@
   const visibleDate = date => date ? local(date) : "unknown";
   const finished = c => !!(c.answer || c.closed);
   const rank = c => c.kind==="upcoming" ? 4 : c.impact ? 0 : c.due ? 1 : c.kind==="brief" ? 3 : 2;
-  function rows() {
+  function rows(data,historyMode) {
     const result = data.cards.filter(c=>finished(c)===historyMode).map(c=>{
       const waiting = data.cards.find(x=>x.depends_on===c.id && !finished(x) && x.kind==="upcoming" && x.impact);
       return {...c,native:true,impact:c.impact || waiting?.impact};
     });
+    // Only the host can attest to a common author. Keep the brief until
+    // its matching board row actually exists in this response.
+    const paired = new Set();
     for(const b of data.boards) {
       if(historyMode) {
         for(const r of b.receipts) result.push({
           ...r, project:b.title, kind:"receipt", id:JSON.stringify([b.id,r.item_id,r.event_id]),
           created:r.reviewed_at || r.requested_at, label:receipt(r)
         });
-      } else for(const c of b.open_cards) result.push({
-        project:b.title,kind:"board",id:JSON.stringify([b.id,c.id]),title:c.title===c.id?"Review "+b.title+" item "+c.id:c.title,
-        label:b.availability==="online" ? "Project board · "+c.id : "Last known "+visibleDate(b.last_seen_at)+" · Check source",
-        url:c.url
-      });
+      } else for(const c of b.open_cards) {
+        const ref=data.brief_links?.[b.project_path];
+        const brief=ref && ref.board_id===b.id && ref.item_id===c.id && ref.view_revision===c.view_revision
+          ? data.briefs.find(item=>item.checkout_path===b.project_path) : null;
+        if(brief) paired.add(brief);
+        result.push({
+          project:b.title,kind:"board",id:JSON.stringify([b.id,c.id]),
+          title:brief?.needs.question || (c.title===c.id?"Review "+b.title+" item "+c.id:c.title),
+          label:b.availability==="online" ? "Project board · "+c.id : "Last known "+visibleDate(b.last_seen_at)+" · Check source",
+          url:c.url, brief, due:brief?.needs.deadline, created:brief?.recorded_at
+        });
+      }
     }
     if(historyMode) return result.sort((a,b)=>byTime(b.closed||b.answered||b.created)-byTime(a.closed||a.answered||a.created));
-    for(const b of data.briefs) result.push({
+    for(const b of data.briefs) if(!paired.has(b)) result.push({
       kind:"brief",project:b.checkout_path,title:b.needs.question,id:JSON.stringify([b.checkout_path,b.recorded_at]),
       created:b.recorded_at,due:b.needs.deadline,brief:b,
       label:"Director brief · "+(b.newer_session || b.git_changed || b.needs_status==="unverified" ? "Verify current state" : "Check in chat")
@@ -104,13 +113,20 @@
     return (states[r.review] || r.review)+" · Notification "+(r.delivery||"unknown").replaceAll("_"," ");
   };
 
+  // Exercise the same projection in Node without starting a browser.
+  if(typeof document === "undefined") {
+    module.exports = rows;
+    return;
+  }
+  const desk = $("#desk"), sync = $("#sync"), issues = $("#issues");
+
   function show(id="", past=false) {
     if(busy) return;
     const requested = data.cards.find(c=>c.id===id);
     historyMode=requested ? finished(requested) : past;
     $("#open").setAttribute("aria-pressed",!historyMode);
     $("#history").setAttribute("aria-pressed",historyMode);
-    const items=rows();
+    const items=rows(data,historyMode);
     const chosen=items.find(c=>c.id===id) || (!past && items.find(c=>c.native && c.kind!=="upcoming"));
     selected=chosen?.id || "";
     history.replaceState(null,"",requested ? "#"+requested.id : historyMode ? "#history" : location.pathname);
@@ -131,7 +147,17 @@
       } else {
         const summary=node("div",null,"summary");
         summary.append(node("strong",c.title),node("small",meta.join(" · ")));
-        if(c.url) row.append(summary,link(historyMode ? "View source" : "Open board",c.url));
+        if(c.url) {
+          if(c.brief) {
+            const details=node("details");
+            const n=c.brief.needs;
+            details.append(node("summary","Director’s brief"),node("p",c.brief.now),
+              node("p","Options · "+n.options.join(" / ")),node("p","Recommendation · "+n.recommendation),
+              node("p","If unanswered · "+n.default));
+            summary.append(details);
+          }
+          row.append(summary,link(historyMode ? "View source" : "Open board",c.url));
+        }
         else if(c.kind==="request") row.append(summary,node("b",c.route));
         else {
           const toggle=button("",()=>{

@@ -163,7 +163,7 @@ func Own(ctx context.Context, reader Reader, project model.ProjectSummary) (*mod
 
 func projectBrief(ctx, gitCtx context.Context, reader Reader, row store.ProjectBriefRow, saved savedBrief, eligible map[string]model.ProjectSummary) (*model.ProjectBrief, error) {
 	brief := model.ProjectBrief{
-		ProjectBriefText: saved.Text, CheckoutPath: row.CheckoutPath, Provider: saved.Provider,
+		ProjectBriefText: saved.Text, AuthorSessionID: saved.SessionID, CheckoutPath: row.CheckoutPath, Provider: saved.Provider,
 		RecordedAt: row.RecordedAt, NeedsStatus: "none",
 	}
 	newer, err := reader.HasNewerProjectBriefSession(ctx, row.CheckoutPath, row.RecordedAt, saved.Provider, saved.SessionID)

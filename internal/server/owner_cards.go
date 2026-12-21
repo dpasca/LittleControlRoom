@@ -117,6 +117,9 @@ func (s *Server) handleOwnerCards(w http.ResponseWriter, r *http.Request) {
 			payload["retained_paths"] = visibleCardPaths(projects)
 		} else {
 			payload["boards"] = boards
+			if len(briefs) > 0 {
+				payload["brief_links"] = deskBriefLinks(briefs, boards, readDeskAliases(s.svc.Config().DataDir))
+			}
 		}
 
 	}

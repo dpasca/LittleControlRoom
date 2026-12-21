@@ -114,6 +114,43 @@ programs. Do not use it as a security boundary or submit on the owner's
 behalf. Existing holds, provider confirmations and external permissions still
 apply. The desk does not publish, install builds or change grants.
 
+## Link a director brief to a project-board decision
+
+If a brief repeats a decision that already has a project board, the director
+can include this optional field inside `record_project_brief.needs`.
+
+```json
+"board_item": {"board_id":"demo-board","item_id":"clip-4","view_revision":"revision-7"}
+```
+
+Copy the board ID from the host registry and the active item ID and current
+`view_revision` from that board's `/api/owner`. The whole question must match.
+Keep independent follow-ups separate. A Git check and board link are mutually
+exclusive. The desk requires the visible checkout, provider and exact author
+session to match the assigned director. It shows the question and deadline
+once, with expandable brief details and a link to the original decision.
+No answer or permission transfers between sources.
+
+For an already saved brief without this field, the LCR host can supply a
+reviewed pairing in `owner-desk-links.json` beside the database. Keep this
+local file private. Each entry pins one checkout and exact recorded timestamp.
+
+```json
+[
+  {"checkout_path":"/absolute/path/to/studio","recorded_at":"2026-12-01T09:00:00Z",
+   "board_id":"demo-board","item_id":"clip-4","view_revision":"revision-7"}
+]
+```
+
+A new brief invalidates its old pairing. Multiple mappings for the same brief
+are ignored. Closed items, an unconfirmed owner or a changed board revision
+leave the brief separate. Even an unrelated board edit may change the view
+revision. Recheck before supplying a new link. An offline board can retain a
+pair from the same cached revision with its last-seen warning.
+
+Run `node --test internal/server/owner_board_rows.test.cjs` to check the
+combined list in addition to the Go tests.
+
 ## Register an acceptance board
 
 Add one entry to the LCR host's TOML config. Use a stable board ID and the

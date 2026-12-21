@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"lcroom/internal/control"
 	"lcroom/internal/model"
 	"lcroom/internal/store"
 )
@@ -35,6 +36,11 @@ func ToolSchema() map[string]any {
 					"question": shortText, "recommendation": shortText, "default": shortText,
 					"options":  map[string]any{"type": "array", "minItems": 2, "maxItems": maxOptions, "items": shortText},
 					"deadline": map[string]any{"type": "string", "description": "RFC 3339 timestamp or an empty string"},
+					"board_item": map[string]any{
+						"type": "object", "additionalProperties": false, "required": []string{"board_id", "item_id", "view_revision"},
+						"description": "Only if the entire question is the same decision as an open item on your own registered project board. Supply its exact active ID and current /api/owner view_revision. Omit if uncertain.",
+						"properties":  map[string]any{"board_id": shortText, "item_id": shortText, "view_revision": shortText},
+					},
 					"check": map[string]any{
 						"type": "object", "additionalProperties": false, "required": []string{"kind"},
 						"description": "Only use when this exact Git fact resolves the entire owner decision. Checks refer to this checkout's current HEAD or branch.",
@@ -139,6 +145,11 @@ func validateText(input *model.ProjectBriefText) error {
 	if needs.Deadline != "" {
 		if _, err := time.Parse(time.RFC3339, needs.Deadline); err != nil {
 			return errors.New("needs.deadline must be an RFC 3339 timestamp or an empty string")
+		}
+	}
+	if ref := needs.BoardItem; ref != nil {
+		if needs.Check != nil || !control.ValidBoardIdentifier(ref.BoardID) || !control.ValidBoardIdentifier(ref.ItemID) || !control.ValidBoardIdentifier(ref.ViewRevision) {
+			return errors.New("needs.board_item requires exact board_id, item_id and view_revision without a Git check")
 		}
 	}
 	if check := needs.Check; check != nil {

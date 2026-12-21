@@ -40,7 +40,10 @@ store or posting work set `impact` to `release`, `store` or `post`, and supply
 and recommendation. Stage only the selected media in versioned files under
 `out/review/` and verify the copy. Do not expose a whole shared folder.
 If a card or project board owns the question, reference it in the brief's
-next step and keep `needs` null for that same question.
+next step and normally keep `needs` null for that same question. If a brief
+must carry that exact project-board question, set `needs.board_item` to the
+registered `board_id`, active `item_id` and exact `view_revision` from
+`/api/owner`. Never reuse the link for a new version or an additional decision.
 
 Use `get` on the original card to read all notes, answers and the entire comment.
 A standalone comment is feedback only. It leaves the question open and

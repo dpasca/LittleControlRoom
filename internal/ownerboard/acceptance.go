@@ -21,11 +21,12 @@ const maxBoardResponseBytes = 2 << 20
 const maxOwnerCards = 256
 
 type Card struct {
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	Kind        string `json:"kind"`
-	URL         string `json:"url"`
-	AnswerSaved bool   `json:"answer_saved"`
+	ViewRevision string `json:"view_revision,omitempty"`
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	Kind         string `json:"kind"`
+	URL          string `json:"url"`
+	AnswerSaved  bool   `json:"answer_saved"`
 }
 
 // The host config validates the base URL. The reader makes fixed GETs and
@@ -62,6 +63,24 @@ func ReadAcceptance(ctx context.Context, baseURL string, legacy bool) ([]Card, e
 	if state.Items == nil {
 		return nil, fmt.Errorf("board state has no items map")
 	}
+	// Some legacy boards also publish the structured revision. Their
+	// HTML remains authoritative for membership. Never guess a revision.
+	if legacy && len(cards) > 0 {
+		var feed ownerFeed
+		if readJSON(ctx, baseURL+"api/owner", &feed) == nil && control.ValidBoardIdentifier(feed.ViewRevision) {
+			active := map[string]int{}
+			for _, item := range feed.Items {
+				if item.Active != nil && *item.Active {
+					active[item.ID]++
+				}
+			}
+			for i := range cards {
+				if active[cards[i].ID] == 1 {
+					cards[i].ViewRevision = feed.ViewRevision
+				}
+			}
+		}
+	}
 	for i := range cards {
 		card := &cards[i]
 		card.URL = CardURL(baseURL, card.ID)
@@ -74,16 +93,22 @@ func CardURL(baseURL, id string) string {
 	return baseURL + "#" + url.PathEscape(id)
 }
 
+type ownerFeed struct {
+	ViewRevision string `json:"view_revision"`
+	Items        []struct {
+		ID     string `json:"id"`
+		Title  string `json:"title"`
+		Active *bool  `json:"active"`
+	} `json:"items"`
+}
+
 func readOwnerItems(ctx context.Context, baseURL string) ([]Card, error) {
-	var owner struct {
-		Items []struct {
-			ID     string `json:"id"`
-			Title  string `json:"title"`
-			Active *bool  `json:"active"`
-		} `json:"items"`
-	}
+	var owner ownerFeed
 	if err := readJSON(ctx, baseURL+"api/owner", &owner); err != nil {
 		return nil, err
+	}
+	if !control.ValidBoardIdentifier(owner.ViewRevision) {
+		owner.ViewRevision = ""
 	}
 	if owner.Items == nil {
 		return nil, fmt.Errorf("owner endpoint has no items list")
@@ -104,7 +129,7 @@ func readOwnerItems(ctx context.Context, baseURL string) ([]Card, error) {
 			return nil, fmt.Errorf("owner endpoint returned an invalid or duplicate card ID")
 		}
 		seen[item.ID] = true
-		cards = append(cards, Card{ID: item.ID, Title: cardTitle(item.Title, item.ID), Kind: "owner_action"})
+		cards = append(cards, Card{ID: item.ID, ViewRevision: owner.ViewRevision, Title: cardTitle(item.Title, item.ID), Kind: "owner_action"})
 	}
 	// Some board feeds expose only IDs. Use the same explicit HTML identity
 	// as legacy boards. Never let display enrichment decide membership.

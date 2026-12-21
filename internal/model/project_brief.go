@@ -9,7 +9,15 @@ type ProjectBriefText struct {
 	Next  string             `json:"next"`
 }
 
+// BoardItemRef pins a decision to an explicit version of the author's board.
+type BoardItemRef struct {
+	BoardID      string `json:"board_id"`
+	ItemID       string `json:"item_id"`
+	ViewRevision string `json:"view_revision"`
+}
+
 type ProjectBriefNeeds struct {
+	BoardItem      *BoardItemRef      `json:"board_item,omitempty"`
 	Question       string             `json:"question"`
 	Options        []string           `json:"options"`
 	Recommendation string             `json:"recommendation"`
@@ -25,6 +33,7 @@ type ProjectBriefCheck struct {
 }
 
 type ProjectBrief struct {
+	AuthorSessionID string `json:"-"`
 	ProjectBriefText
 	CheckoutPath string        `json:"checkout_path"`
 	Provider     SessionSource `json:"provider"`
