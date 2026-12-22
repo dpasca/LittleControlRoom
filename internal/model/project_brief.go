@@ -17,6 +17,7 @@ type BoardItemRef struct {
 }
 
 type ProjectBriefNeeds struct {
+	OwnerCardID    string             `json:"owner_card_id,omitempty"`
 	BoardItem      *BoardItemRef      `json:"board_item,omitempty"`
 	Question       string             `json:"question"`
 	Options        []string           `json:"options"`

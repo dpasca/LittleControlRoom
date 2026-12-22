@@ -72,13 +72,11 @@
   const finished = c => !!(c.answer || c.closed);
   const rank = c => c.kind==="upcoming" ? 4 : c.impact ? 0 : c.due ? 1 : c.kind==="brief" ? 3 : 2;
   function rows(data,historyMode) {
-    const result = data.cards.filter(c=>finished(c)===historyMode).map(c=>{
+    const cards = data.cards.map(c=>{
       const waiting = data.cards.find(x=>x.depends_on===c.id && !finished(x) && x.kind==="upcoming" && x.impact);
       return {...c,native:true,impact:c.impact || waiting?.impact};
     });
-    // Only the host can attest to a common author. Keep the brief until
-    // its matching board row actually exists in this response.
-    const paired = new Set();
+    const result=cards.filter(c=>finished(c)===historyMode);
     for(const b of data.boards) {
       if(historyMode) {
         for(const r of b.receipts) result.push({
@@ -86,23 +84,44 @@
           created:r.reviewed_at || r.requested_at, label:receipt(r)
         });
       } else for(const c of b.open_cards) {
-        const ref=data.brief_links?.[b.project_path];
-        const brief=ref && ref.board_id===b.id && ref.item_id===c.id && ref.view_revision===c.view_revision
-          ? data.briefs.find(item=>item.checkout_path===b.project_path) : null;
-        if(brief) paired.add(brief);
         result.push({
           project:b.title,kind:"board",id:JSON.stringify([b.id,c.id]),
-          title:brief?.needs.question || (c.title===c.id?"Review "+b.title+" item "+c.id:c.title),
+          title:c.title===c.id?"Review "+b.title+" item "+c.id:c.title,
           label:b.availability==="online" ? "Project board · "+c.id : "Last known "+visibleDate(b.last_seen_at)+" · Check source",
-          url:c.url, brief, due:brief?.needs.deadline, created:brief?.recorded_at
+          url:c.url, board:b.id, item:c.id, revision:c.view_revision, checkout:b.project_path
         });
       }
     }
+    // Only fold a brief if every host-bound destination is in this snapshot.
+    for(const b of data.briefs) {
+      const ref=data.desk_links?.[b.checkout_path];
+      if(ref && ref.recorded_at===b.recorded_at) {
+        const matches=ref.owner_card_id
+          ? [cards.find(c=>c.project===b.checkout_path && c.id===ref.owner_card_id)]
+          : (ref.items||[]).map(i=>result.find(c=>c.kind==="board" && c.board===i.board_id &&
+              c.item===i.item_id && c.revision===i.view_revision));
+        if(matches.length && matches.every(Boolean)) {
+          for(const c of matches) {
+            (c.briefs ||= []).push(b);
+            if(byTime(b.needs.deadline)<byTime(c.due)) c.due=b.needs.deadline;
+            if(!c.native && matches.length===1 && c.checkout===b.checkout_path) {
+              c.title=b.needs.question;
+              c.created=b.recorded_at;
+            }
+          }
+          continue;
+        }
+      }
+      if(!historyMode) result.push({
+        kind:"brief",project:b.checkout_path,title:b.needs.question,id:JSON.stringify([b.checkout_path,b.recorded_at]),
+        created:b.recorded_at,due:b.needs.deadline,brief:b,
+        label:"Director brief · "+(b.newer_session || b.git_changed || b.needs_status==="unverified" ? "Verify current state" : "Check in chat")
+      });
+    }
     if(historyMode) return result.sort((a,b)=>byTime(b.closed||b.answered||b.created)-byTime(a.closed||a.answered||a.created));
-    for(const b of data.briefs) if(!paired.has(b)) result.push({
-      kind:"brief",project:b.checkout_path,title:b.needs.question,id:JSON.stringify([b.checkout_path,b.recorded_at]),
-      created:b.recorded_at,due:b.needs.deadline,brief:b,
-      label:"Director brief · "+(b.newer_session || b.git_changed || b.needs_status==="unverified" ? "Verify current state" : "Check in chat")
+    for(const item of data.followups?.items||[]) result.push({
+      kind:"followup",id:"followup-"+item.id,project:item.project_path,title:item.title,
+      created:item.since,due:item.due,url:item.url,label:"Personal follow-up"
     });
     for(const b of data.requests) result.push({...b,kind:"request",id:"request-"+b.id,created:b.since,label:"Requires "+b.route});
     return result.sort((a,b)=>rank(a)-rank(b) || byTime(a.due)-byTime(b.due) || byTime(a.created)-byTime(b.created));
@@ -148,15 +167,8 @@
         const summary=node("div",null,"summary");
         summary.append(node("strong",c.title),node("small",meta.join(" · ")));
         if(c.url) {
-          if(c.brief) {
-            const details=node("details");
-            const n=c.brief.needs;
-            details.append(node("summary","Director’s brief"),node("p",c.brief.now),
-              node("p","Options · "+n.options.join(" / ")),node("p","Recommendation · "+n.recommendation),
-              node("p","If unanswered · "+n.default));
-            summary.append(details);
-          }
-          row.append(summary,link(historyMode ? "View source" : "Open board",c.url));
+          for(const b of c.briefs||[]) summary.append(briefDetails(b));
+          row.append(summary,link(historyMode ? "View source" : c.kind==="followup" ? "Open follow-up" : "Open board",c.url));
         }
         else if(c.kind==="request") row.append(summary,node("b",c.route));
         else {
@@ -179,6 +191,15 @@
     }
   }
 
+  function briefDetails(b) {
+    const details=node("details"), n=b.needs;
+    details.append(node("summary","Director’s brief · "+b.checkout_path.split("/").pop()),
+      node("p",n.question),node("p",b.now),node("p","Options · "+n.options.join(" / ")),
+      node("p","Recommendation · "+n.recommendation),node("p","If unanswered · "+n.default),
+      node("small",local(b.recorded_at)+(n.deadline ? " · Due "+local(n.deadline) : "")));
+    return details;
+  }
+
   function render(viewer,c,meta) {
     const top=node("div",null,"top");
     top.append(node("b",meta.join(" · ")),link("Permalink","#"+c.id));
@@ -190,6 +211,7 @@
       split.append(gallery);
     }
     content.append(node("h2",c.title),node("p",c.detail,"prose"));
+    for(const b of c.briefs||[]) content.append(briefDetails(b));
     const parent=data.cards.find(p=>p.id===c.depends_on);
     if(parent) content.append(button("Linked review · "+parent.title+" · "+opened(parent)+" →",()=>show(parent.id)));
     for(const item of data.cards.filter(d=>d.depends_on===c.id && !d.closed)) {
@@ -326,6 +348,10 @@
       for(const b of next.boards) if(b.availability!=="online"){
         warnings.push(b.title+" offline · Last successful check "+visibleDate(b.last_seen_at)+". Showing last known items.");
       }
+      const feed=next.followups;
+      if(feed?.state==="current") lastSuccess.followups=new Date().toLocaleTimeString();
+      else if(feed) warnings.push("Personal follow-ups "+feed.state+" · Last successful check "+(lastSuccess.followups||"unknown")+". Check the original list.");
+      else delete lastSuccess.followups;
       const before=JSON.stringify(data);
       for(const c of next.cards){
         if(finished(c)) drafts.delete(c.id);
@@ -337,7 +363,10 @@
       for(const text of warnings)issues.append(node("p",text,"warning"));
       sync.textContent=(warnings.length ? "Partial coverage · " : "")+"Checked "+new Date().toLocaleTimeString();
       const sources=$("#sources");
-      sources.replaceChildren(node("span","Other sources · Check Palace for personal tasks and device status."));
+      sources.replaceChildren(node("span",feed?.state==="current"
+        ? "Check the original chat for chat-only questions and Palace for device status."
+        : "Check Palace for personal tasks and device status, and chats for chat-only questions."));
+      if(feed?.url) sources.append(link("Palace",feed.url));
       for(const b of data.boards) sources.append(link(b.title,b.url));
       busy=false;
       if(before!==JSON.stringify(data) || selected!==id || historyMode!==past || notice) show(id,past);

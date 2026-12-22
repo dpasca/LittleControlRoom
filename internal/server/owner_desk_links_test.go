@@ -77,8 +77,8 @@ func TestDeskBriefLinks(t *testing.T) {
 			if name == "private brief" {
 				briefs = nil
 			}
-			got := deskBriefLinks(briefs, boards, aliases)
-			if (len(got) == 1) != match || match && got[path] != ref {
+			got := deskBriefLinks(briefs, nil, boards, aliases)
+			if (len(got) == 1) != match || match && (len(got[path].Items) != 1 || got[path].Items[0] != ref) {
 				t.Fatal(got)
 			}
 			encoded, _ := json.Marshal(b)
@@ -87,4 +87,81 @@ func TestDeskBriefLinks(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDeskNativeLink(t *testing.T) {
+	brief := &model.ProjectBrief{Provider: model.SessionSourceCodex, AuthorSessionID: "author", CheckoutPath: "/one", RecordedAt: time.Now().UTC(),
+		ProjectBriefText: model.ProjectBriefText{Needs: &model.ProjectBriefNeeds{OwnerCardID: "card_A"}}}
+	card := ownerboard.Entry{Project: "/one", ID: "card_A", AuthorProvider: brief.Provider, AuthorSessionID: "author", Spec: ownerboard.Spec{Kind: "decision"}}
+	for _, name := range []string{"paired", "other provider", "other checkout", "other author", "new version", "answered", "lagging", "upcoming", "hidden", "alias", "changed brief", "ambiguous"} {
+		t.Run(name, func(t *testing.T) {
+			c, b := card, *brief
+			var aliases []deskAlias
+			switch name {
+			case "other provider":
+				c.AuthorProvider = model.SessionSourceClaudeCode
+			case "other checkout":
+				c.Project = "/another"
+			case "other author":
+				c.AuthorSessionID = "other"
+			case "new version":
+				c.ID = "card_B"
+			case "answered", "lagging":
+				c.Answer = &ownerboard.Answer{}
+				c.Answered = b.RecordedAt.Add(-time.Minute)
+				if name == "lagging" {
+					c.Answered = b.RecordedAt.Add(time.Minute)
+				}
+			case "upcoming":
+				c.Kind = "upcoming"
+			case "alias", "changed brief", "ambiguous":
+				b.Needs = &model.ProjectBriefNeeds{}
+				aliases = []deskAlias{{CheckoutPath: b.CheckoutPath, RecordedAt: b.RecordedAt, OwnerCardID: c.ID}}
+				if name == "changed brief" {
+					b.RecordedAt = b.RecordedAt.Add(time.Second)
+				}
+				if name == "ambiguous" {
+					aliases[0].BoardID = "board"
+				}
+			}
+			cards := []ownerboard.Entry{c}
+			if name == "hidden" {
+				cards = nil
+			}
+			got := deskBriefLinks([]*model.ProjectBrief{&b}, cards, nil, aliases)
+			if (got[b.CheckoutPath].OwnerCardID == c.ID) != (name == "paired" || name == "alias" || name == "lagging") {
+				t.Fatal(got)
+			}
+		})
+	}
+}
+
+func TestDeskHostRelayAndCombinedBrief(t *testing.T) {
+	b := &model.ProjectBrief{Provider: model.SessionSourceCodex, AuthorSessionID: "author", CheckoutPath: "/one", RecordedAt: time.Now().UTC(),
+		ProjectBriefText: model.ProjectBriefText{Needs: &model.ProjectBriefNeeds{}}}
+	source := service.OwnerBoardStatus{ID: "source", ProjectPath: "/one", Director: service.OwnerBoardDirector{ProjectPath: "/one", Provider: b.Provider, SessionID: "author", State: "assigned"}}
+	dst := service.OwnerBoardStatus{ID: "target", ProjectPath: "/two", Director: service.OwnerBoardDirector{ProjectPath: "/two", Provider: b.Provider, SessionID: "recipient", State: "assigned"},
+		OpenCards: []ownerboard.Card{{ID: "first", ViewRevision: "v1"}, {ID: "second", ViewRevision: "v1"}}}
+	a := deskAlias{CheckoutPath: b.CheckoutPath, RecordedAt: b.RecordedAt, TargetCheckout: "/two", TargetSession: "recipient", TargetProvider: b.Provider,
+		BoardItemRef: model.BoardItemRef{BoardID: "target", ItemID: "first", ViewRevision: "v1"}, AlsoItemIDs: []string{"second"}}
+	check := func(want int) {
+		t.Helper()
+		got := deskBriefLinks([]*model.ProjectBrief{b}, nil, []service.OwnerBoardStatus{source, dst}, []deskAlias{a})
+		if len(got["/one"].Items) != want {
+			t.Fatal(got)
+		}
+	}
+	check(2)
+	dst.OpenCards[1].AnswerSaved = true
+	check(0)
+	a.AlsoItemIDs = nil
+	check(1)
+	source.Director.State = "pending"
+	check(0)
+	source.Director.State = "assigned"
+	dst.Director.SessionID = "replacement"
+	check(0)
+	dst.Director.SessionID = "recipient"
+	b.Needs.BoardItem = &a.BoardItemRef
+	check(0)
 }

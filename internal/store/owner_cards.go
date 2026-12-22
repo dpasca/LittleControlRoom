@@ -35,6 +35,7 @@ func scanReview(row interface{ Scan(...any) error }) (ownerboard.Entry, Engineer
 		return e, ref, err
 	}
 	e.Project = ref.ProjectPath
+	e.AuthorProvider, e.AuthorSessionID = ref.Provider, ref.SessionID
 	e.Delivered = unixTime(delivered)
 	e.Created, e.Answered, e.Closed = unixTime(created), unixTime(answered), unixTime(closed)
 	if err = json.Unmarshal([]byte(spec), &e.Spec); err != nil {

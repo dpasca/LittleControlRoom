@@ -34,8 +34,9 @@ func ToolSchema() map[string]any {
 				"required":    []string{"question", "options", "recommendation", "default", "deadline"},
 				"properties": map[string]any{
 					"question": shortText, "recommendation": shortText, "default": shortText,
-					"options":  map[string]any{"type": "array", "minItems": 2, "maxItems": maxOptions, "items": shortText},
-					"deadline": map[string]any{"type": "string", "description": "RFC 3339 timestamp or an empty string"},
+					"options":       map[string]any{"type": "array", "minItems": 2, "maxItems": maxOptions, "items": shortText},
+					"deadline":      map[string]any{"type": "string", "description": "RFC 3339 timestamp or an empty string"},
+					"owner_card_id": map[string]any{"type": "string", "minLength": 6, "maxLength": 128, "description": "Only for the exact same question as your own open LCR review. Use the immutable card ID returned by owner_card. Omit for new versions or additional questions."},
 					"board_item": map[string]any{
 						"type": "object", "additionalProperties": false, "required": []string{"board_id", "item_id", "view_revision"},
 						"description": "Only if the entire question is the same decision as an open item on your own registered project board. Supply its exact active ID and current /api/owner view_revision. Omit if uncertain.",
@@ -145,6 +146,11 @@ func validateText(input *model.ProjectBriefText) error {
 	if needs.Deadline != "" {
 		if _, err := time.Parse(time.RFC3339, needs.Deadline); err != nil {
 			return errors.New("needs.deadline must be an RFC 3339 timestamp or an empty string")
+		}
+	}
+	if id := needs.OwnerCardID; id != "" {
+		if needs.Check != nil || needs.BoardItem != nil || !strings.HasPrefix(id, "card_") || len(id) < 6 || !control.ValidBoardIdentifier(id) {
+			return errors.New("needs.owner_card_id requires a card ID without a board item or Git check")
 		}
 	}
 	if ref := needs.BoardItem; ref != nil {

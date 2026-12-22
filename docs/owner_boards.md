@@ -82,8 +82,9 @@ Accept and Reject, or multiple questions. Nothing is preselected.
   handoff, with a 24-hour delivery deadline. If delivery fails, the saved
   answer stays available. The director should read it on return.
 
-The desk is a partial view. Keep personal tasks, device automation and
-chat-only questions on their original surfaces. A newer brief replaces the
+The desk is a starting point for registered questions. The optional Palace
+feed below adds independent follow-ups. Device automation, human handoffs
+and chat-only questions still need their original surfaces. A newer brief replaces the
 previous snapshot and cannot establish an answer. Avoid repeating the same
 card in brief needs. No titles or votes are inferred from chat. Palace can link
 to `/boards` without maintaining a second count or answer store.
@@ -114,7 +115,16 @@ programs. Do not use it as a security boundary or submit on the owner's
 behalf. Existing holds, provider confirmations and external permissions still
 apply. The desk does not publish, install builds or change grants.
 
-## Link a director brief to a project-board decision
+## Keep one row per decision
+
+When a card already owns the whole question, prefer `needs: null` and link
+it in the brief's next step. If the question also belongs in the brief, use
+`"owner_card_id":"card_EXAMPLE"` inside `record_project_brief.needs`. Use
+the exact ID returned by `owner_card` for that version. Only the same visible
+checkout, provider and author session can pair them. A newer card gets a new
+ID. An older linked brief follows a saved answer into History. Newer briefs,
+withdrawals and uncertain matches stay separate. An ID in prose cannot fold
+anything. Use just one of a card ID, a board reference or a Git check.
 
 If a brief repeats a decision that already has a project board, the director
 can include this optional field inside `record_project_brief.needs`.
@@ -142,11 +152,62 @@ local file private. Each entry pins one checkout and exact recorded timestamp.
 ]
 ```
 
+For a native card, replace the three board fields with `owner_card_id`.
+A host-reviewed brief covering several items on the same board can include
+`also_item_ids` with the other IDs. All must be open at the same revision.
+Each item keeps its own answer page and the full brief is available on each.
+For a relay from another registered director, pin `target_checkout`,
+`target_provider` and `target_session` in the private mapping as well.
+Both board assignments must still match. Only the host can supply relays.
+
 A new brief invalidates its old pairing. Multiple mappings for the same brief
 are ignored. Closed items, an unconfirmed owner or a changed board revision
 leave the brief separate. Even an unrelated board edit may change the view
 revision. Recheck before supplying a new link. An offline board can retain a
 pair from the same cached revision with its last-seen warning.
+
+## Optional personal follow-ups
+
+A trusted local assistant can supply independent tasks such as a separate
+playtest. To opt in, place a private regular file named `owner-desk-source.json`
+(mode 0600) in the LCR data directory beside `owner-desk-links.json`.
+
+```json
+{"project_path":"/absolute/path/to/assistant","url":"http://127.0.0.1:8770/"}
+```
+
+Use the exact assistant checkout and a numeric loopback HTTP origin with a
+port. The desk reads both files on Refresh. Remove them and refresh to undo
+the integration. Keep them out of repositories. Older hosts need the new
+code running first. Keep Palace available until live parity is checked.
+
+The host requests `GET /api/owner-followups` directly, without credentials,
+proxies or redirects. The adapter checks current visibility independently
+and emits only unsnoozed personal actions. It must exclude board and chat
+copies, answers, receipts and controls. A sample response follows.
+
+```json
+{"version":1,"as_of":"2026-12-22T10:00:00+09:00","complete":true,
+ "items":[{"id":"drive-2","title":"Try the updated drive",
+           "project_path":"/absolute/path/to/game","url":"/#today",
+           "since":"2026-12-19T00:00:00+09:00"}]}
+```
+
+Use stable IDs and RFC 3339 timestamps. Both `since` and `due` are optional.
+The host checks the source and item checkouts again. Only visible, in-scope
+projects on disk qualify. The only link is the registered origin's `/#today`.
+The feed has an eight-second timeout and a two-minute freshness limit.
+The desk warns on partial, stale, invalid or unavailable data and gives the
+last successful check in this tab when known. A partial response can show
+verified items. Old personal data is never reused after a failed adapter
+check. A successful check covers this feed only. It cannot attest to every
+chat or device, or establish that a missing task was completed.
+
+Before switching, compare IDs, versions, destinations and comments against
+the original sources. Check that an independent follow-up survives beside
+a board decision for the same project, that privacy changes remove both links
+and rows, and that offline sources warn after refresh and restart. Confirm
+delivery and execution separately. Keep the previous routes available.
 
 Run `node --test internal/server/owner_board_rows.test.cjs` to check the
 combined list in addition to the Go tests.

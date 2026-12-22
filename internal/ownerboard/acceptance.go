@@ -31,10 +31,14 @@ type Card struct {
 
 // The host config validates the base URL. The reader makes fixed GETs and
 // connects directly to that host even when proxy variables are configured.
-var boardClient = &http.Client{
-	Timeout:       2 * time.Second,
-	Transport:     &http.Transport{DisableKeepAlives: true},
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+var boardClient = newBoardClient(2 * time.Second)
+
+func newBoardClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout:       timeout,
+		Transport:     &http.Transport{DisableKeepAlives: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 }
 
 func ReadAcceptance(ctx context.Context, baseURL string, legacy bool) ([]Card, error) {
@@ -291,11 +295,15 @@ func readJSON(ctx context.Context, endpoint string, value any) error {
 }
 
 func readBoard(ctx context.Context, endpoint string) ([]byte, error) {
+	return readBoardWithClient(ctx, boardClient, endpoint)
+}
+
+func readBoardWithClient(ctx context.Context, client *http.Client, endpoint string) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
-	response, err := boardClient.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		return nil, err
 	}

@@ -82,6 +82,9 @@ func (s *Server) handleOwnerCards(w http.ResponseWriter, r *http.Request) {
 			paths[path] = true
 		}
 
+		followups := make(chan *ownerboard.Followups, 1)
+		dir := s.svc.Config().DataDir
+		go func() { followups <- deskFollowups(ctx, dir, projects) }()
 		briefs, err := projectbrief.OpenNeeds(ctx, st, projects)
 		if err != nil {
 			payload["retained_paths"] = visibleCardPaths(projects)
@@ -117,9 +120,12 @@ func (s *Server) handleOwnerCards(w http.ResponseWriter, r *http.Request) {
 			payload["retained_paths"] = visibleCardPaths(projects)
 		} else {
 			payload["boards"] = boards
-			if len(briefs) > 0 {
-				payload["brief_links"] = deskBriefLinks(briefs, boards, readDeskAliases(s.svc.Config().DataDir))
-			}
+		}
+		if len(briefs) > 0 {
+			payload["desk_links"] = deskBriefLinks(briefs, cards, boards, readDeskAliases(dir))
+		}
+		if feed := <-followups; feed != nil {
+			payload["followups"] = feed
 		}
 
 	}

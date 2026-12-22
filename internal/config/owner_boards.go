@@ -2,13 +2,12 @@ package config
 
 import (
 	"fmt"
-	"net"
 	"net/url"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"lcroom/internal/control"
+	"lcroom/internal/ownerboard"
 )
 
 const maxOwnerBoards = 32
@@ -46,7 +45,7 @@ func normalizeOwnerBoards(boards []OwnerBoard) error {
 		board.ProjectPath = filepath.Clean(board.ProjectPath)
 
 		u, err := url.Parse(board.URL)
-		if err != nil || !validOwnerBoardURL(u) {
+		if err != nil || !ownerboard.ValidOwnerBoardURL(u) {
 			return fmt.Errorf("owner board %q needs an http:// loopback URL with an explicit port", board.ID)
 		}
 		u.Path = "/"
@@ -70,14 +69,4 @@ func validBoardDirectorProvider(provider control.Provider) bool {
 	default:
 		return false
 	}
-}
-
-func validOwnerBoardURL(u *url.URL) bool {
-	if u == nil || u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.ForceQuery ||
-		u.Fragment != "" || u.RawPath != "" || (u.Path != "" && u.Path != "/") {
-		return false
-	}
-	ip := net.ParseIP(u.Hostname())
-	port, err := strconv.Atoi(u.Port())
-	return ip != nil && ip.IsLoopback() && err == nil && port > 0 && port <= 65535
 }

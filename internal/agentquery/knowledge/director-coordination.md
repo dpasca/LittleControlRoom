@@ -41,9 +41,12 @@ and recommendation. Stage only the selected media in versioned files under
 `out/review/` and verify the copy. Do not expose a whole shared folder.
 If a card or project board owns the question, reference it in the brief's
 next step and normally keep `needs` null for that same question. If a brief
-must carry that exact project-board question, set `needs.board_item` to the
-registered `board_id`, active `item_id` and exact `view_revision` from
-`/api/owner`. Never reuse the link for a new version or an additional decision.
+must repeat your own exact decision, set `needs.owner_card_id` to the immutable
+ID returned by `owner_card`, or set `needs.board_item` to the registered
+`board_id`, active `item_id` and exact `view_revision` from `/api/owner`.
+Writing an ID in prose alone leaves a separate row. Never reuse a link for
+new evidence or an independent decision. Put chat-only decisions on a card.
+Keep personal follow-ups independent and read their current source before acting.
 
 Use `get` on the original card to read all notes, answers and the entire comment.
 A standalone comment is feedback only. It leaves the question open and

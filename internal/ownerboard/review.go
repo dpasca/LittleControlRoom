@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"lcroom/internal/control"
+	"lcroom/internal/model"
 )
 
 const ToolName = "owner_card"
@@ -69,6 +70,9 @@ type Note struct {
 }
 
 type Entry struct {
+	AuthorProvider  model.SessionSource `json:"-"`
+	AuthorSessionID string              `json:"-"`
+
 	Notes []Note `json:"notes,omitempty"`
 
 	ID      string `json:"id"`
