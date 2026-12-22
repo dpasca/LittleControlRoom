@@ -27,7 +27,17 @@ its wakeups.
    see the project can discover the role. `Esc` goes back without applying.
    If setup fails after creating a folder, inspect the retained files. Once
    the project is tracked, use the existing-project option to finish.
-4. Select the project and open an engineer when ready. Ask it to check
+4. Integration Manager setup offers a daily Git review at 09:00 for up to
+   30 days, capped by role expiry. Check the displayed time zone (`t` to
+   change it, UTC if detection fails). Choose the exact saved conversation
+   with the arrow keys. If none exists, choose a provider, press `Enter`,
+   send a first message and hide the pane with `alt+up` to return.
+   Press `ctrl+s` to approve daily checks with automatic resume of that
+   conversation, or `Esc` to skip. Reopen with `s` in `/managers`.
+   Follow-ups and overdue desk reports are duties for the engineer. They
+   depend on visibility and existing permissions. Check delivery in
+   `/wakeups` and read the manager's brief to verify actual review.
+5. For other managers, select the project and open an engineer when ready. Ask it to check
    `responsibility.lookup`, carry out its duty and record a brief.
    Background checks require a separate schedule approval bound to a saved
    conversation. Registration itself starts no session and grants no tools.

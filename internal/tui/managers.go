@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"lcroom/internal/control"
+	"lcroom/internal/model"
 	"lcroom/internal/service"
+	"lcroom/internal/store"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -19,6 +21,9 @@ type managerRow struct {
 	present  bool
 	brief    time.Time
 	schedule *control.ManagerSchedule
+	targets  []store.EngineerSessionRef
+	project  model.ProjectSummary
+	eligible bool
 }
 
 type managerStep int
@@ -29,10 +34,15 @@ const (
 	managerNew
 	managerExisting
 	managerReview
+	managerDaily
+	managerZone
 )
 
 type managersDialog struct {
 	step                        managerStep
+	dailyAfterLoad              bool
+	zone                        string
+	target                      int
 	rows                        []managerRow
 	projects                    []string
 	selected, template, project int
@@ -46,6 +56,7 @@ type managersMsg struct {
 	rows     []managerRow
 	projects []string
 	focus    string
+	zone     string
 	plan     service.ManagerPlan
 	err      error
 }
@@ -68,13 +79,13 @@ func (m *Model) openManagers(focus string) tea.Cmd {
 		if err != nil {
 			return managersMsg{err: err}
 		}
-		result := managersMsg{focus: focus}
-		visible := make(map[string]bool)
+		result := managersMsg{focus: focus, zone: managerLocalZone()}
+		visible := make(map[string]model.ProjectSummary)
 		for _, p := range filterProjectsByName(projects, excluded) {
 			if p.WorktreePrivate || privacy && p.CategoryPrivate {
 				continue
 			}
-			visible[p.Path] = p.PresentOnDisk
+			visible[p.Path] = p
 			if service.ManagerProjectEligible(p, privacy) {
 				result.projects = append(result.projects, p.Path)
 			}
@@ -91,11 +102,11 @@ func (m *Model) openManagers(focus string) tea.Cmd {
 			return managersMsg{err: err}
 		}
 		for _, role := range roles {
-			present, ok := visible[role.ProjectPath]
+			project, ok := visible[role.ProjectPath]
 			if !ok {
 				continue
 			}
-			row := managerRow{role: role, present: present}
+			row := managerRow{role: role, present: project.PresentOnDisk, project: project, eligible: service.ManagerProjectEligible(project, true)}
 			for _, b := range briefs {
 				if b.CheckoutPath == role.ProjectPath {
 					row.brief = b.RecordedAt
@@ -107,9 +118,18 @@ func (m *Model) openManagers(focus string) tea.Cmd {
 				return managersMsg{err: err}
 			}
 			for _, s := range schedules {
+				if s.State == "active" {
+					row.eligible = false
+				}
 				if s.Role == role.Role && s.Revision == role.Revision {
 					row.schedule = &s
 					break
+				}
+			}
+			if row.canSchedule(time.Now()) {
+				row.targets, err = st.ManagerScheduleTargets(ctx, role.ProjectPath)
+				if err != nil {
+					return managersMsg{err: err}
 				}
 			}
 			result.rows = append(result.rows, row)
@@ -132,9 +152,19 @@ func (m Model) applyManagers(msg managersMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if d.step == managerZone {
+		d.step, d.zone = managerDaily, msg.zone
+		return m, nil
+	}
 	if d.saving {
+		if d.step == managerDaily {
+			cmd := m.openManagers(integrationRole)
+			m.managersDialog.notice = "Daily review enabled. Use /wakeups to pause or cancel."
+			return m, cmd
+		}
 		role := d.plan.Template.Role
 		cmd := m.openManagers(role)
+		m.managersDialog.dailyAfterLoad = role == integrationRole
 		m.managersDialog.notice = role + " added. Open the project to choose an engineer when ready."
 		return m, tea.Batch(cmd, m.requestProjectsReloadCmd())
 	}
@@ -144,9 +174,16 @@ func (m Model) applyManagers(msg managersMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	d.rows, d.projects = msg.rows, msg.projects
+	if d.zone == "" {
+		d.zone = msg.zone
+	}
 	for i, r := range d.rows {
 		if r.role.Role == msg.focus {
 			d.selected = i
+			if d.dailyAfterLoad && r.canSchedule(m.currentTime()) {
+				d.step = managerDaily
+				d.notice = ""
+			}
 		}
 	}
 	return m, nil
@@ -201,6 +238,11 @@ func (m Model) updateManagers(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch d.step {
 		case managerList:
 			m.managersDialog = nil
+		case managerZone:
+			d.step = managerDaily
+		case managerDaily:
+			d.step = managerList
+			d.notice = "No new schedule. Press s for daily review setup."
 		case managerTemplates:
 			d.step = managerList
 		case managerReview:
@@ -235,6 +277,10 @@ func (m Model) updateManagers(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if d.errorText == "" {
 				d.step = managerTemplates
 				d.notice = ""
+			}
+		case "s":
+			if len(d.rows) > 0 && d.rows[d.selected].canSchedule(m.currentTime()) {
+				d.step, d.target, d.errorText = managerDaily, 0, ""
 			}
 		case "w", "enter":
 			if len(d.rows) == 0 {
@@ -297,6 +343,8 @@ func (m Model) updateManagers(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			plan, err := m.svc.PreviewManager(ctx, role, path, existing, m.privacyMode)
 			return managersMsg{plan: plan, err: err}
 		}
+	case managerDaily, managerZone:
+		return m.updateDailyReview(key)
 	case managerReview:
 		if k == "y" && d.reviewFits(m.width, m.height) {
 			d.busy, d.saving = true, true

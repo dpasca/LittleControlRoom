@@ -170,6 +170,8 @@ type Model struct {
 	externalControlConfirmation         *externalControlConfirmationState
 	projectCollaborationDialog          *projectCollaborationDialog
 	managersDialog                      *managersDialog
+	managerSetupReturn                  string
+	managerSetupZone                    string
 	wakeupsDialog                       *wakeupsDialog
 	engineerDeliveriesDialog            *engineerDeliveriesDialog
 	controlContinuationsInFlight        bool

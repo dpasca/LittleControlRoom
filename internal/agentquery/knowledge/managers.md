@@ -11,6 +11,16 @@ a resource or integration manager. New projects get a local Git repository
 by default. Existing tracked projects keep their files. Registration alone
 does not launch an engineer or approve a schedule.
 
+Include the daily review offer when setting up Integration Manager. Check
+for an existing schedule first. The dashboard offers it during setup and
+with `s` on the role. For MCP setup, offer the same `responsibility.schedule`
+after verifying the exact saved conversation and local IANA time zone.
+Default to 09:00 for 30 days with explicit auto-resume approval. Track
+uncommitted, unmerged and unpushed work read-only, follow up with exact
+directors and record exceptions with owner, reason and retry trigger.
+After a missed trigger or a day without a director response, raise one
+actionable desk card, reusing outstanding requests. Respect all holds.
+
 ## When the user asks for something to be managed
 
 Set up a manager when the user wants an ongoing concern watched, coordinated

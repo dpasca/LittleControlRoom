@@ -2632,7 +2632,14 @@ func (m Model) hideCodexSession() (tea.Model, tea.Cmd) {
 	m.codexInput.Blur()
 	m.syncDetailViewport(false)
 	m.status = label + " hidden."
-	return m, batchCmds(
+	var setup tea.Cmd
+	if m.managerSetupReturn == projectPath && projectPath != "" {
+		m.managerSetupReturn = ""
+		setup = m.openManagers(integrationRole)
+		m.managersDialog.dailyAfterLoad = true
+		m.managersDialog.zone, m.managerSetupZone = m.managerSetupZone, ""
+	}
+	return m, batchCmds(setup,
 		m.focusProjectPath(projectPath),
 		m.markProjectSessionSeen(projectPath),
 		refreshCmd,

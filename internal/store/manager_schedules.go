@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"lcroom/internal/control"
 )
@@ -418,4 +419,34 @@ func (s *Store) ListManagerSchedules(ctx context.Context, project string) ([]con
 		}
 	}
 	return items, nil
+}
+
+// ManagerScheduleTargets lists only host-bound conversations. The operator
+// chooses one identity, and CreateManagerSchedule checks it again at commit.
+func (s *Store) ManagerScheduleTargets(ctx context.Context, path string) ([]EngineerSessionRef, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT b.provider,b.provider_session_id
+		FROM engineer_session_bindings b
+		WHERE b.project_path=? AND b.provider_session_id<>''
+		AND NOT EXISTS (SELECT 1 FROM engineer_session_successions x WHERE
+			x.project_path=b.project_path AND x.provider=b.provider AND x.session_id=b.provider_session_id)
+		GROUP BY b.provider,b.provider_session_id ORDER BY max(b.rowid) DESC LIMIT 50`, path)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var targets []EngineerSessionRef
+	for rows.Next() {
+		r := EngineerSessionRef{ProjectPath: path}
+		if err := rows.Scan(&r.Provider, &r.SessionID); err != nil {
+			return nil, err
+		}
+		provider := control.Provider(r.Provider)
+		if provider == "" || provider == control.ProviderAuto || control.NormalizeProvider(string(provider)) != provider {
+			continue
+		}
+		if len(r.SessionID) <= 250 && strings.TrimSpace(r.SessionID) == r.SessionID && strings.IndexFunc(r.SessionID, func(r rune) bool { return !unicode.IsPrint(r) }) == -1 {
+			targets = append(targets, r)
+		}
+	}
+	return targets, rows.Err()
 }

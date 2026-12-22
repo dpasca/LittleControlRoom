@@ -599,7 +599,7 @@ The TUI command palette opens with `/` and supports autocomplete with `Tab`.
 
 ### Organization and display
 
-- `/managers` opens [manager duties and schedules](responsibility_discovery.md). Press `a` for resource or integration setup.
+- `/managers` opens [manager duties and schedules](responsibility_discovery.md). Press `a` for resource or integration setup. Integration Manager includes an optional daily review. Press `s` to set it up later.
 - `/setup`: Open the Getting Started settings for first-run AI roles. Runs automatically on launch until you pick a backend.
 - `/settings`: Full preferences: Getting Started, Providers & Models, LCAgent, Project Scope, Mobile, Browser, and Advanced.
 - `/mobile`: Open the mobile access panel with the current listener, detected LAN phone URL, pairing code, and a direct jump to Mobile setup.

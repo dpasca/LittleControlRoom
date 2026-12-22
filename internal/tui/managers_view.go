@@ -52,10 +52,14 @@ func (d managersDialog) reviewLines(w int) []string {
 	if p.Existing {
 		effect = "Use this tracked project as it is. No file or Git changes."
 	}
+	next := "No engineer starts. No schedule or permissions are added."
+	if p.Template.Role == integrationRole {
+		next = "Next, choose a conversation and approve or skip daily Git reviews at 09:00. No engineer starts yet."
+	}
 	lines := []string{renderDialogHeader("Review manager", p.Template.Role, "", w), ""}
 	for _, s := range []string{p.Path, effect, p.Template.Scope,
 		fmt.Sprintf("Visible to sessions that can see this project for %d days.", control.ResponsibilityDefaultDays),
-		"No engineer starts. No schedule or permissions are added."} {
+		next} {
 		lines = append(lines, renderWrappedDialogTextLines(commandPaletteRowStyle, w, s)...)
 		lines = append(lines, "")
 	}
@@ -115,7 +119,11 @@ func (m Model) renderManagers(body string) string {
 	switch {
 	case d.busy:
 		if d.saving {
-			add("Adding manager…")
+			if d.step == managerDaily {
+				add("Enabling daily review…")
+			} else {
+				add("Adding manager…")
+			}
 		} else {
 			add("Loading…")
 		}
@@ -147,10 +155,14 @@ func (m Model) renderManagers(body string) string {
 		if s := row.schedule; s != nil {
 			add(s.Cadence())
 			add(fmt.Sprintf("%s · last %s · %d missed · %d failed", row.scheduleLabel(now), firstNonEmptyTrimmed(s.LastOutcome, "pending"), s.Missed, s.Failed))
-		} else if row.state(now) == "active" {
+		} else if row.state(now) == "active" && row.role.Role != integrationRole {
 			add("On demand. Ask an engineer to propose a recurring check.")
 		}
-		hints("a", "Add manager", "↑↓", "choose", "Enter", "project", "w", "wakeups", "r", "refresh", "Esc", "close")
+		actions := []string{"a", "Add manager", "↑↓", "choose", "Enter", "project", "w", "wakeups", "r", "refresh", "Esc", "close"}
+		if row.canSchedule(now) {
+			actions = append([]string{"s", "daily review"}, actions...)
+		}
+		hints(actions...)
 	case d.step == managerTemplates:
 		lines = header("Add manager", "Choose a duty")
 		templates := service.ManagerTemplates()
@@ -188,6 +200,18 @@ func (m Model) renderManagers(body string) string {
 			}
 			hints("Enter", "review", "↑↓", "choose", "Tab", "new repository", "Esc", "back")
 		}
+	case d.step == managerDaily:
+		if d.dailyFits(m.width, h) {
+			lines = d.dailyLines(w)
+		} else {
+			add("Enlarge the terminal to review the schedule, or press Esc to skip.")
+		}
+	case d.step == managerZone:
+		lines = header("Daily Git review", "Time zone")
+		add("Enter an IANA time zone such as America/New_York or UTC.")
+		d.input.Width = w - 4
+		lines = append(lines, "> "+d.input.View())
+		hints("Enter", "review", "Esc", "back")
 	case d.step == managerReview:
 		if d.reviewFits(m.width, h) {
 			lines = d.reviewLines(w)

@@ -161,3 +161,116 @@ func TestManagersDialogPrivacyAdoptionAndSchedule(t *testing.T) {
 		t.Fatal("wrong wakeups project")
 	}
 }
+
+func TestIntegrationManagerSetupIncludesDailyReview(t *testing.T) {
+	t.Setenv("TZ", "Asia/Tokyo")
+	t.Setenv("HOME", t.TempDir())
+	m, st := wakeupsTestModel(t)
+	m = loadManagersTest(t, m)
+	press := func(k tea.KeyType, s string) tea.Cmd {
+		t.Helper()
+		u, cmd := m.Update(tea.KeyMsg{Type: k, Runes: []rune(s)})
+		m = u.(Model)
+		return cmd
+	}
+	run := func(cmd tea.Cmd) tea.Cmd {
+		t.Helper()
+		if cmd == nil {
+			t.Fatal("expected background command")
+		}
+		u, follow := m.Update(cmd())
+		m = u.(Model)
+		return follow
+	}
+	letter := func(s string) tea.Cmd { return press(tea.KeyRunes, s) }
+	letter("a")
+	press(tea.KeyDown, "")
+	press(tea.KeyEnter, "")
+	run(press(tea.KeyEnter, ""))
+	if !strings.Contains(ansi.Strip(m.renderManagers("")), "09:00") {
+		t.Fatal("missing schedule preview")
+	}
+	batch := run(letter("y"))
+	if batch == nil {
+		t.Fatal(m.managersDialog.errorText)
+	}
+	for _, cmd := range batch().(tea.BatchMsg) {
+		run(cmd)
+	}
+	d := m.managersDialog
+	if d.step != managerDaily || d.zone != "Asia/Tokyo" || len(d.rows[0].targets) != 0 {
+		t.Fatalf("missing schedule step %+v", d)
+	}
+	path := d.rows[0].role.ProjectPath
+	if press(tea.KeyCtrlS, "") != nil {
+		t.Fatal("enabled before host binding")
+	}
+	if !strings.Contains(ansi.Strip(m.renderManagers("")), "open engineer") {
+		t.Fatal("no guided launch")
+	}
+	press(tea.KeyEsc, "")
+	if schedules, err := st.ListManagerSchedules(t.Context(), path); err != nil || len(schedules) != 0 {
+		t.Fatal(schedules, err)
+	}
+	// After the initial conversation, only exact observed identities qualify.
+	for _, b := range []struct{ key, id string }{{"first", "session-a"}, {"second", "session-b"}, {"rebind", "session-b"}} {
+		if err := st.BindEngineerSession(t.Context(), path, model.SessionSourceClaudeCode, b.key, b.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m = loadManagersTest(t, m)
+	letter("s")
+	d = m.managersDialog
+	if len(d.rows[0].targets) != 2 || d.dailyInput().SessionID != "session-b" {
+		t.Fatal(d)
+	}
+	press(tea.KeyDown, "")
+	letter("t")
+	d.input.SetValue("invalid")
+	run(press(tea.KeyEnter, ""))
+	if d.step != managerZone || d.errorText == "" {
+		t.Fatal("accepted invalid timezone")
+	}
+	d.input.SetValue("Europe/Rome")
+	run(press(tea.KeyEnter, ""))
+	view := ansi.Strip(m.renderManagers(""))
+	for _, s := range []string{"session-a", "claude_code", "09:00 Europe/Rome", "30 days", "Auto-resume", "enable daily review"} {
+		if !strings.Contains(view, s) {
+			t.Fatal(s, view)
+		}
+	}
+	if press(tea.KeyEnter, "") != nil || letter("y") != nil {
+		t.Fatal("implicit approval")
+	}
+	m.height = 9
+	if press(tea.KeyCtrlS, "") != nil {
+		t.Fatal("approved clipped preview")
+	}
+	m.height = 40
+	save := press(tea.KeyCtrlS, "")
+	if save == nil || press(tea.KeyCtrlS, "") != nil {
+		t.Fatal("busy guard")
+	}
+	run(run(save))
+	items, err := st.ListManagerSchedules(t.Context(), path)
+	if err != nil || len(items) != 1 {
+		t.Fatal(items, err)
+	}
+	s := items[0]
+	if s.Role != integrationRole || s.Provider != control.ProviderClaudeCode || s.SessionID != "session-a" || !s.AutoResume || s.Next.Hour() != 9 || s.Timezone != "Europe/Rome" || s.Days != 30 || s.Duty != integrationDuty {
+		t.Fatal(s)
+	}
+	letter("s")
+	if m.managersDialog.step != managerList {
+		t.Fatal("offered duplicate schedule")
+	}
+}
+
+func TestManagerLocalZone(t *testing.T) {
+	for _, tc := range []struct{ zone, want string }{{"America/New_York", "America/New_York"}, {":Europe/Rome", "Europe/Rome"}, {"bad/zone", "UTC"}, {"PST", "UTC"}} {
+		t.Setenv("TZ", tc.zone)
+		if got := managerLocalZone(); got != tc.want {
+			t.Fatal(tc, got)
+		}
+	}
+}
