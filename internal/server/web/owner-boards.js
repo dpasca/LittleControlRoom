@@ -77,13 +77,18 @@
       return {...c,native:true,impact:c.impact || waiting?.impact};
     });
     const result=cards.filter(c=>finished(c)===historyMode);
+    const receipts=new Map();
     for(const b of data.boards) {
-      if(historyMode) {
-        for(const r of b.receipts) result.push({
-          ...r, project:b.title, kind:"receipt", id:JSON.stringify([b.id,r.item_id,r.event_id]),
+      for(const r of b.receipts||[]) {
+        const key=JSON.stringify([b.id,r.item_id,r.event_id]);
+        const row={
+          ...r, project:b.title, kind:"receipt", id:key,
           created:r.reviewed_at || r.requested_at, label:receipt(r)
-        });
-      } else for(const c of b.open_cards) {
+        };
+        if(historyMode) result.push(row);
+        if(b.availability==="online" && r.delivery==="delivered" && r.review==="reviewed") receipts.set(key,row);
+      }
+      if(!historyMode) for(const c of b.open_cards) {
         result.push({
           project:b.title,kind:"board",id:JSON.stringify([b.id,c.id]),
           title:c.title===c.id?"Review "+b.title+" item "+c.id:c.title,
@@ -96,6 +101,16 @@
     for(const b of data.briefs) {
       const ref=data.desk_links?.[b.checkout_path];
       if(ref && ref.recorded_at===b.recorded_at) {
+        if(ref.receipt) {
+          const r=ref.receipt;
+          const row=receipts.get(JSON.stringify([r.board_id,r.item_id,r.event_id]));
+          if(row) {
+            (row.briefs ||= []).push(b);
+            row.title=b.needs.question;
+            row.url=r.url;
+            continue;
+          }
+        }
         const matches=ref.owner_card_id
           ? [cards.find(c=>c.project===b.checkout_path && c.id===ref.owner_card_id)]
           : (ref.items||[]).map(i=>result.find(c=>c.kind==="board" && c.board===i.board_id &&

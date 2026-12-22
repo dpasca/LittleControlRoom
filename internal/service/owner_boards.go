@@ -39,14 +39,15 @@ type OwnerBoardDirector struct {
 }
 
 type OwnerBoardReceipt struct {
-	ItemID      string    `json:"item_id"`
-	Title       string    `json:"title"`
-	URL         string    `json:"url"`
-	EventID     string    `json:"event_id,omitempty"`
-	Review      string    `json:"review"`
-	Delivery    string    `json:"delivery"`
-	RequestedAt time.Time `json:"requested_at,omitzero"`
-	ReviewedAt  time.Time `json:"reviewed_at,omitzero"`
+	CurrentWatch bool      `json:"-"`
+	ItemID       string    `json:"item_id"`
+	Title        string    `json:"title"`
+	URL          string    `json:"url"`
+	EventID      string    `json:"event_id,omitempty"`
+	Review       string    `json:"review"`
+	Delivery     string    `json:"delivery"`
+	RequestedAt  time.Time `json:"requested_at,omitzero"`
+	ReviewedAt   time.Time `json:"reviewed_at,omitzero"`
 }
 
 // OwnerBoards projects the same configured inventory for the owner page and
@@ -118,7 +119,7 @@ func (s *Service) ownerBoardStatus(ctx context.Context, board config.OwnerBoard,
 	if watch.ID != "" {
 		status.ReviewWatch = string(watch.State)
 	}
-	status.addCardsAndReceipts(observation.Cards, events, time.Now())
+	status.addCardsAndReceipts(observation.Cards, events, watch.ID, time.Now())
 	return status, nil
 }
 
@@ -181,7 +182,7 @@ func (s *Service) ownerBoardDirector(ctx context.Context, board config.OwnerBoar
 	return director, err
 }
 
-func (status *OwnerBoardStatus) addCardsAndReceipts(cards []ownerboard.Card, events []control.BoardWatchEventStatus, now time.Time) {
+func (status *OwnerBoardStatus) addCardsAndReceipts(cards []ownerboard.Card, events []control.BoardWatchEventStatus, watchID string, now time.Time) {
 	titles := make(map[string]string, len(cards))
 	for _, card := range cards {
 		titles[card.ID] = card.Title
@@ -205,7 +206,8 @@ func (status *OwnerBoardStatus) addCardsAndReceipts(cards []ownerboard.Card, eve
 		}
 		status.Receipts = append(status.Receipts, OwnerBoardReceipt{
 			ItemID: event.ItemID, Title: title, URL: ownerboard.CardURL(status.URL, event.ItemID),
-			EventID: event.EventID, Review: review, Delivery: event.Delivery(now),
+			CurrentWatch: watchID != "" && event.WatchID == watchID,
+			EventID:      event.EventID, Review: review, Delivery: event.Delivery(now),
 			RequestedAt: event.EventCreatedAt, ReviewedAt: event.ReviewedAt,
 		})
 	}

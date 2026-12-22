@@ -166,6 +166,17 @@ leave the brief separate. Even an unrelated board edit may change the view
 revision. Recheck before supplying a new link. An offline board can retain a
 pair from the same cached revision with its last-seen warning.
 
+For a legacy brief that still asks a reviewed question, first verify the
+original answer and the director's review. An explicit mapping can then
+replace `view_revision` with `review_event_id` and `review_item_id` from
+that receipt. Keep the original `item_id` for the source link. The watch
+may use a different identifier for the receipt. Never derive it from text.
+This works only for a single item from the same director. The desk moves
+the brief to History with the delivered, reviewed receipt while the current
+watch, timestamps and online board confirm the match. If the receipt leaves
+the visible history, the item reopens or evidence conflicts, the brief is
+shown again. Refresh the original brief once the question is settled.
+
 ## Optional personal follow-ups
 
 A trusted local assistant can supply independent tasks such as a separate

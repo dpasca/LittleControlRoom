@@ -165,3 +165,54 @@ func TestDeskHostRelayAndCombinedBrief(t *testing.T) {
 	b.Needs.BoardItem = &a.BoardItemRef
 	check(0)
 }
+
+func TestDeskReviewedBriefNeedsExactCurrentEvidence(t *testing.T) {
+	now := time.Now().UTC()
+	for _, name := range []string{"reviewed", "missing mapping", "new brief", "offline", "new owner", "old watch", "paused", "different event", "different item", "not delivered", "unreviewed", "old request", "reopened", "ambiguous", "mixed link"} {
+		t.Run(name, func(t *testing.T) {
+			b := &model.ProjectBrief{Provider: model.SessionSourceCodex, AuthorSessionID: "session", CheckoutPath: "/studio", RecordedAt: now, ProjectBriefText: model.ProjectBriefText{Needs: &model.ProjectBriefNeeds{Question: "Check the clip?"}}}
+			a := deskAlias{CheckoutPath: b.CheckoutPath, RecordedAt: now, BoardItemRef: model.BoardItemRef{BoardID: "demo", ItemID: "clip"}, ReviewEventID: "event", ReviewItemID: "decision:clip"}
+			board := service.OwnerBoardStatus{ID: "demo", ProjectPath: b.CheckoutPath, URL: "http://127.0.0.1:1234/", Availability: "online", ReviewWatch: "active", Director: service.OwnerBoardDirector{State: "assigned", Provider: b.Provider, SessionID: b.AuthorSessionID, ProjectPath: b.CheckoutPath}}
+			r := service.OwnerBoardReceipt{CurrentWatch: true, ItemID: a.ReviewItemID, EventID: a.ReviewEventID, Delivery: "delivered", Review: "reviewed", RequestedAt: now.Add(time.Minute), ReviewedAt: now.Add(time.Hour)}
+			switch name {
+			case "missing mapping":
+				a = deskAlias{}
+			case "new brief":
+				b.RecordedAt = now.Add(time.Second)
+			case "offline":
+				board.Availability = "unavailable"
+			case "new owner":
+				board.Director.SessionID = "other"
+			case "old watch":
+				r.CurrentWatch = false
+			case "paused":
+				board.ReviewWatch = "paused"
+			case "different event":
+				r.EventID = "other"
+			case "different item":
+				r.ItemID = "other"
+			case "not delivered":
+				r.Delivery = "expired"
+			case "unreviewed":
+				r.Review = "awaiting_review"
+			case "old request":
+				r.RequestedAt = now.Add(-time.Minute)
+			case "reopened":
+				board.OpenCards = []ownerboard.Card{{ID: "clip"}}
+			case "ambiguous":
+				board.Receipts = []service.OwnerBoardReceipt{r}
+			case "mixed link":
+				a.ViewRevision = "v1"
+			}
+			board.Receipts = append(board.Receipts, r)
+			got := deskBriefLinks([]*model.ProjectBrief{b}, nil, []service.OwnerBoardStatus{board}, []deskAlias{a})[b.CheckoutPath].Receipt
+			if name == "reviewed" {
+				if got == nil || got.EventID != "event" || got.URL != board.URL+"#clip" {
+					t.Fatal(got)
+				}
+			} else if got != nil {
+				t.Fatal("hid unverified question", got)
+			}
+		})
+	}
+}

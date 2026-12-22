@@ -96,3 +96,22 @@ test("a confirmed older brief follows its answered review to history only",()=>{
   d.cards=[];
   assert.equal(rows(d,false).filter(c=>c.kind==="brief").length,3);
 });
+
+test("a paired review retains the original brief in History only while the exact receipt is visible",()=>{
+  const d=fixture();
+  const r={board_id:"a",item_id:"previous",event_id:"answered",url:"/a#original"};
+  d.desk_links={"/a":{recorded_at:d.briefs[0].recorded_at,receipt:r}};
+  assert.equal(rows(d,false).length,5);
+  const history=rows(d,true);
+  assert.equal(history.length,2);
+  const entry=history.find(c=>c.url===r.url);
+  assert.equal(entry.briefs[0].needs.recommendation,"Keep a");
+  assert.equal(entry.title,d.briefs[0].needs.question);
+  d.boards[0].availability="unavailable";
+  assert.equal(rows(d,false).length,6);
+  d.boards[0].availability="online";
+  d.boards[0].receipts[0].review="canceled";
+  assert.equal(rows(d,false).length,6);
+  d.boards[0].receipts=[];
+  assert.equal(rows(d,false).length,6);
+});

@@ -18,6 +18,8 @@ type deskAlias struct {
 	CheckoutPath string    `json:"checkout_path"`
 	RecordedAt   time.Time `json:"recorded_at"`
 	model.BoardItemRef
+	ReviewEventID  string              `json:"review_event_id,omitempty"`
+	ReviewItemID   string              `json:"review_item_id,omitempty"`
 	OwnerCardID    string              `json:"owner_card_id,omitempty"`
 	AlsoItemIDs    []string            `json:"also_item_ids,omitempty"`
 	TargetCheckout string              `json:"target_checkout,omitempty"`
@@ -26,7 +28,15 @@ type deskAlias struct {
 }
 
 // Send the browser only matched, visible identities, never session identifiers.
+type deskReceipt struct {
+	BoardID string `json:"board_id"`
+	ItemID  string `json:"item_id"`
+	EventID string `json:"event_id"`
+	URL     string `json:"url"`
+}
+
 type deskLink struct {
+	Receipt     *deskReceipt         `json:"receipt,omitempty"`
 	RecordedAt  time.Time            `json:"recorded_at"`
 	OwnerCardID string               `json:"owner_card_id,omitempty"`
 	Items       []model.BoardItemRef `json:"items,omitempty"`
@@ -118,11 +128,52 @@ func (a deskAlias) boardItems(b *model.ProjectBrief, boards []service.OwnerBoard
 	return nil
 }
 
+// A review receipt has no board view revision. Only an explicit host
+// pairing can identify it. Closing an item alone proves nothing.
+func (a deskAlias) reviewedReceipt(b *model.ProjectBrief, boards []service.OwnerBoardStatus) *deskReceipt {
+	if !control.ValidBoardIdentifier(a.ReviewEventID) || !control.ValidBoardIdentifier(a.ReviewItemID) || !control.ValidBoardIdentifier(a.ItemID) ||
+		a.ViewRevision != "" || a.OwnerCardID != "" || len(a.AlsoItemIDs) != 0 || a.TargetCheckout != "" || a.TargetProvider != "" || a.TargetSession != "" {
+		return nil
+	}
+	for _, board := range boards {
+		d := board.Director
+		if board.ID != a.BoardID || board.ProjectPath != b.CheckoutPath || d.ProjectPath != b.CheckoutPath ||
+			d.State != "assigned" || d.Provider != b.Provider || d.SessionID != b.AuthorSessionID ||
+			board.Availability != "online" || board.ReviewWatch != "active" {
+			continue
+		}
+		for _, card := range board.OpenCards {
+			if card.ID == a.ItemID || card.ID == a.ReviewItemID {
+				return nil
+			}
+		}
+		var match *deskReceipt
+		for _, r := range board.Receipts {
+			if r.ItemID != a.ReviewItemID && r.ItemID != a.ItemID || r.RequestedAt.Before(b.RecordedAt) {
+				continue
+			}
+			if match != nil || !r.CurrentWatch || r.EventID != a.ReviewEventID || r.ItemID != a.ReviewItemID ||
+				r.Review != "reviewed" || r.Delivery != "delivered" || !r.RequestedAt.After(b.RecordedAt) || r.ReviewedAt.Before(r.RequestedAt) {
+				return nil
+			}
+			match = &deskReceipt{BoardID: board.ID, ItemID: r.ItemID, EventID: r.EventID, URL: ownerboard.CardURL(board.URL, a.ItemID)}
+		}
+		return match
+	}
+	return nil
+}
+
 func deskBriefLinks(briefs []*model.ProjectBrief, cards []ownerboard.Entry, boards []service.OwnerBoardStatus, aliases []deskAlias) map[string]deskLink {
 	result := make(map[string]deskLink)
 	for _, b := range briefs {
 		a, ok := briefAlias(b, aliases)
 		if !ok {
+			continue
+		}
+		if a.ReviewEventID != "" || a.ReviewItemID != "" {
+			if receipt := a.reviewedReceipt(b, boards); receipt != nil {
+				result[b.CheckoutPath] = deskLink{RecordedAt: b.RecordedAt, Receipt: receipt}
+			}
 			continue
 		}
 		if a.OwnerCardID == "" {
