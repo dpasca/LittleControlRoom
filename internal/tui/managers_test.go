@@ -251,7 +251,13 @@ func TestIntegrationManagerSetupIncludesDailyReview(t *testing.T) {
 	if save == nil || press(tea.KeyCtrlS, "") != nil {
 		t.Fatal("busy guard")
 	}
-	run(run(save))
+	refresh := run(save)
+	for _, cmd := range refresh().(tea.BatchMsg) {
+		run(cmd)
+	}
+	if summary := m.managerOverviews[normalizeProjectPath(path)]; summary.State != "active" || !summary.AutoResume {
+		t.Fatalf("dashboard did not refresh after approval: %+v", summary)
+	}
 	items, err := st.ListManagerSchedules(t.Context(), path)
 	if err != nil || len(items) != 1 {
 		t.Fatal(items, err)

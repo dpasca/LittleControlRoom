@@ -160,7 +160,7 @@ func (m Model) applyManagers(msg managersMsg) (tea.Model, tea.Cmd) {
 		if d.step == managerDaily {
 			cmd := m.openManagers(integrationRole)
 			m.managersDialog.notice = "Daily review enabled. Use /wakeups to pause or cancel."
-			return m, cmd
+			return m, tea.Batch(cmd, m.requestProjectsReloadCmd())
 		}
 		role := d.plan.Template.Role
 		cmd := m.openManagers(role)
