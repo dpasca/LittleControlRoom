@@ -867,11 +867,24 @@ func RestartManagedPlaywrightSessionBrowser(dataDir, sessionKey string) (Managed
 	if err != nil {
 		return restart, fmt.Errorf("read managed browser state: %w", err)
 	}
-	if strings.TrimSpace(state.ProfileKey) == "" {
-		return restart, fmt.Errorf("managed browser state for session %s has no profile", sessionKey)
+	if state.SessionKey != sessionKey || state.ProfileKey == "" || !filepath.IsLocal(state.ProfileKey) || state.ProfileKey == "." || filepath.Base(state.ProfileKey) != state.ProfileKey || strings.TrimSpace(state.ProfileKey) != state.ProfileKey {
+		return restart, fmt.Errorf("managed browser state for session %s has no valid profile", sessionKey)
 	}
 	profileDir := managedPlaywrightProfileDir(dataDir, state.ProfileKey)
 	restart.ProfileDir = profileDir
+	// Serialize the ownership check and release with guarded Chromium launches.
+	info, err := os.Lstat(profileDir)
+	if err != nil || !info.IsDir() {
+		return restart, fmt.Errorf("managed browser profile unavailable")
+	}
+	lock, err := lockManagedPlaywrightState(filepath.Join(profileDir, ".lcr-launch.lock"))
+	if err != nil {
+		return restart, err
+	}
+	defer unlockManagedPlaywrightState(lock)
+	if handled, err := recoverRenamedHost(dataDir, state, &restart); handled || err != nil {
+		return restart, err
+	}
 
 	processes, err := managedProcessTable()
 	if err != nil {
@@ -916,6 +929,11 @@ func RestartManagedPlaywrightSessionBrowser(dataDir, sessionKey string) (Managed
 		holder := *release.LiveHolder
 		loadManagedBrowserSessionIndex(dataDir).attribute(&holder)
 		restart.HeldBy = &holder
+	}
+	if restart.HeldBy == nil {
+		if err := checkManagedBrowserProfileOwner(profileDir); err != nil {
+			errs = append(errs, fmt.Errorf("managed browser profile still blocked: %w", err))
+		}
 	}
 	return restart, errors.Join(errs...)
 }

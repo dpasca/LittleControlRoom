@@ -1181,6 +1181,30 @@ func TestRuntimeMCPRestartBrowserClosesOwnBrowserAndNamesForeignHolder(t *testin
 		return decodeToolJSON(t, responses[0].Result)
 	}
 
+	// Exercise the real restart path for a foreign orphan with no trusted
+	// launch record. No local holder does not mean this profile is ready.
+	lock := filepath.Join(paths.ProfileDir, "SingletonLock")
+	if err := os.Symlink("unverified-fixture-host-99999999", lock); err != nil {
+		t.Fatal(err)
+	}
+	if r := run(); r["success"] != false || !strings.Contains(fmt.Sprint(r["error"]), "another hostname") || r["held_by"] != nil {
+		t.Fatalf("unresolved restart = %#v", r)
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	restartManagedPlaywrightSessionBrowser = func(_, _ string) (browserctl.ManagedBrowserRestart, error) {
+		return browserctl.ManagedBrowserRestart{}, nil
+	}
+	if r := run(); r["success"] != true || strings.Contains(fmt.Sprint(r["message"]), "cleared") {
+		t.Fatalf("no-op = %#v", r)
+	}
+	restartManagedPlaywrightSessionBrowser = func(_, _ string) (browserctl.ManagedBrowserRestart, error) {
+		return browserctl.ManagedBrowserRestart{RemovedSingletonFiles: []string{"SingletonLock"}}, nil
+	}
+	if r := run(); r["success"] != true || !strings.Contains(fmt.Sprint(r["message"]), "lock cleared") {
+		t.Fatalf("recovered = %#v", r)
+	}
 	restartManagedPlaywrightSessionBrowser = func(gotDataDir, gotKey string) (browserctl.ManagedBrowserRestart, error) {
 		if gotDataDir != dataDir || gotKey != sessionKey {
 			t.Fatalf("restart(%q, %q)", gotDataDir, gotKey)

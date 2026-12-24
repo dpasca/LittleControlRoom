@@ -88,12 +88,13 @@ const managedBrowserLaunchOwnerFile = ".lcr-launch-owner.json"
 // reservation; ParentPID and SessionKey identify the browser's owner for as
 // long as that PID holds the profile.
 type managedBrowserLaunchOwner struct {
-	Host       string    `json:"host"`
-	PID        int       `json:"pid"`
-	ParentPID  int       `json:"parent_pid,omitempty"`
-	SessionKey string    `json:"session_key,omitempty"`
-	LaunchedAt time.Time `json:"launched_at,omitempty"`
-	ExpiresAt  time.Time `json:"expires_at"`
+	LocalOrigin string    `json:"local_origin,omitempty"`
+	Host        string    `json:"host"`
+	PID         int       `json:"pid"`
+	ParentPID   int       `json:"parent_pid,omitempty"`
+	SessionKey  string    `json:"session_key,omitempty"`
+	LaunchedAt  time.Time `json:"launched_at,omitempty"`
+	ExpiresAt   time.Time `json:"expires_at"`
 }
 
 func reserveManagedBrowserLaunch(profileDir string, args []string) error {
@@ -130,12 +131,13 @@ func reserveManagedBrowserLaunchForSession(profileDir, sessionKey string, args [
 	}
 	now := time.Now()
 	owner, err := json.Marshal(managedBrowserLaunchOwner{
-		Host:       host,
-		PID:        os.Getpid(),
-		ParentPID:  os.Getppid(),
-		SessionKey: strings.TrimSpace(sessionKey),
-		LaunchedAt: now.UTC(),
-		ExpiresAt:  now.Add(time.Minute),
+		LocalOrigin: localLaunchOrigin(profileDir),
+		Host:        host,
+		PID:         os.Getpid(),
+		ParentPID:   os.Getppid(),
+		SessionKey:  strings.TrimSpace(sessionKey),
+		LaunchedAt:  now.UTC(),
+		ExpiresAt:   now.Add(time.Minute),
 	})
 	if err != nil {
 		return err

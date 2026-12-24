@@ -745,8 +745,10 @@ func (s *Server) restartBrowser() (map[string]any, bool) {
 		return report, true
 	}
 	report["success"] = true
-	if len(closed) == 0 {
-		report["message"] = "No browser was holding this session's profile; any stale profile lock was cleared. The next Playwright call launches a fresh browser."
+	if len(restart.RemovedSingletonFiles) > 0 {
+		report["message"] = "Stale browser lock cleared. The next Playwright call launches a fresh browser on the same profile."
+	} else if len(closed) == 0 {
+		report["message"] = "No browser or blocking lock was found. The next Playwright call launches a fresh browser on the same profile."
 	} else {
 		report["message"] = "Closed this session's managed browser. The next Playwright call launches a fresh browser on the same profile; reopen the page you need. If Playwright first reports that another browser context is being closed, retry that call once."
 	}

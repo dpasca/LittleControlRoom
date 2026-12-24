@@ -64,6 +64,15 @@ For managed-browser debugging outside the TUI, Little Control Room also exposes:
 - `lcroom browser list` prints every running managed browser as JSON: PID, process group, age, profile, project, session key, owner (`attached` or `orphaned`) and remote-debugging port.
 - `lcroom browser close --pid <pid>` closes one managed browser. Only browsers on profiles under this data dir are accepted.
 
+A successful restart means the profile passed its launch checks. It does
+not start Chrome or verify a login. After a Mac hostname change, an explicit
+restart can clear a stale `SingletonLock` only with evidence from this same
+session, local directory and boot. The lock must match an expired guarded
+launch, the PID must be gone and the profile must have no other active user.
+An older launch without this evidence, an ambiguous owner or a changed lock
+stays blocked. A matching hostname alias alone is insufficient. Leave the
+profile intact and stop retrying if ownership cannot be verified.
+
 Managed browsers live only as long as their session. Playwright starts Chromium as its own process-group leader, so killing an embedded session's process group never reaches it; LCR therefore closes the browser itself. Every close sends SIGTERM first, so Chromium can flush cookies and logins to the profile, and sends SIGKILL to the browser's whole process group only if it has not exited within five seconds. LCR closes a browser:
 
 - after an embedded session's provider process exits for any reason (close, restart, replacement, idle shutdown, crash), once the provider's process group is gone and if the browser's owner went with it;
