@@ -87,13 +87,13 @@ test("the desk acknowledges only a successfully displayed notification target",a
   const alerts=[],storage=new Map();
   const element=()=>({children:[],append(...items){this.children.push(...items)},
     replaceChildren(...items){this.children=items},setAttribute(){},scrollIntoView(){}});
-  const desk=element(),location={hash:"",pathname:"/boards"};
-  const document={createElement:tag=>tag==="textarea"?(formDraft=element()):element(),querySelector:s=>s==="dialog"?null:s==="#desk"?desk:s==="dialog,form:focus-within"?null:element(),
+  const desk=element(),issues=element(),events={},location={hash:"",pathname:"/boards"};
+  const document={createElement:tag=>tag==="textarea"?(formDraft=element()):element(),querySelector:s=>s==="dialog"?null:s==="#desk"?desk:s==="#issues"?issues:s==="dialog,form:focus-within"?null:element(),
     getElementById:id=>desk.children.find(row=>row.id===id)};
   const serve=async()=>({ok:true,json:async()=>({cards:[{id:"card_X",project:"/demo",kind:"decision"}]})});
   fetchPage=serve;
   require("node:vm").runInNewContext(require("node:fs").readFileSync(require.resolve("./web/owner-boards.js"),"utf8"),{
-    location,document,window:{Notification:{},addEventListener(){}},Notification:{permission:"granted"},
+    location,document,window:{Notification:{},addEventListener:(name,fn)=>events[name]=fn},Notification:{permission:"granted"},
     localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
     navigator:{serviceWorker:{addEventListener:(name,fn)=>listener=fn,
       register:async()=>({active:true,showNotification:async(_,opts)=>alerts.push(opts.tag)})}},
@@ -120,7 +120,8 @@ test("the desk acknowledges only a successfully displayed notification target",a
   formDraft.value="unfinished";
   formDraft.oninput();
   const original=formDraft, originalRow=document.getElementById("card_X");
-  fetchPage=async()=>({ok:true,json:async()=>({cards:[{id:"card_X",project:"/demo",kind:"decision"},{id:"card_Y",project:"/demo",kind:"decision"}],
+  let notes=[],open=true;
+  fetchPage=async()=>({ok:true,json:async()=>({cards:[...open?[{id:"card_X",project:"/demo",kind:"decision",notes}]:[],{id:"card_Y",project:"/demo",kind:"decision"}],
     controls:[{id:17,title:"Confirm",project:"/demo"}]})});
   poll();
   await new Promise(resolve=>setImmediate(resolve));
@@ -129,6 +130,18 @@ test("the desk acknowledges only a successfully displayed notification target",a
   assert.ok(document.getElementById("control_17"));
   assert.equal(document.getElementById("card_X"), originalRow);
   assert.equal(original.value,"unfinished");
+  notes=[{comment:"new condition",created:1}];
+  poll();
+  await new Promise(resolve=>setImmediate(resolve));
+  const contains=(el,text)=>el.textContent?.includes(text)||el.children.some(child=>contains(child,text));
+  assert.ok(contains(originalRow,"new condition"));
+  open=false;
+  originalRow.remove=()=>{desk.children=desk.children.filter(child=>child!==originalRow)};
+  poll();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(!document.getElementById("card_X"));
+  assert.ok(contains(issues,"draft was not sent"));
+  events.beforeunload({preventDefault:()=>assert.fail("withdrawn draft prompted on leave")});
   await request("control_17");
   assert.equal(location.hash,"#control_17");
   assert.equal(replies.at(-1),"control_17");

@@ -9,12 +9,7 @@
     if (cls) el.className = cls;
     return el;
   };
-  const button = (label, fn) => {
-    const el = node("button", label);
-    el.type = "button";
-    el.onclick = fn;
-    return el;
-  };
+  const button = (label, fn) => Object.assign(node("button",label), {type:"button", onclick:fn});
   const local = date => new Date(date).toLocaleString(undefined, {
     weekday:"short", month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"
   });
@@ -113,18 +108,14 @@
       e.ports[0]?.postMessage(ready ? id : null);
     });
     const enable = async () => {
-      if(Notification.permission==="granted") {
-        alerts=await navigator.serviceWorker.register("/owner-desk-sw.js",{scope:"/boards"});
-        await navigator.serviceWorker.ready;
-        return true;
-      }
+      alerts=await navigator.serviceWorker.register("/owner-desk-sw.js",{scope:"/boards"});
+      await navigator.serviceWorker.ready;
     };
     if(Notification.permission==="granted") enable().catch(()=>{});
     else if(Notification.permission==="default"){
       const opt=button("Enable alerts",async()=>{
-        await Notification.requestPermission();
-        if(await enable()) opt.remove();
-        else opt.textContent="Alerts disabled";
+        if(await Notification.requestPermission()!=="granted") return opt.textContent="Alerts disabled";
+        try {await enable();opt.remove();} catch {opt.textContent="Retry alerts";}
       });
       $("header").append(opt);
     }
@@ -183,11 +174,15 @@
   function appendRows(batch,past) {
     const items=rows(batch,past), controls=past ? [] : batch.controls||[];
     const visible=new Set([...items.map(c=>c.id),...controls.map(controlID)]);
-    for(const row of [...desk.children]) if(row.id && !visible.has(row.id)) row.remove();
+    for(const row of [...desk.children]) if(row.id && !visible.has(row.id)) {
+      if(drafts.delete(row.id)) issues.append(node("p","A draft was not sent. The question was resolved or is no longer available.","warning"));
+      row.remove();
+    }
     for(const c of controls) if(!document.getElementById(controlID(c))) desk.append(controlRow(c));
     if(!items.length && !desk.childElementCount) desk.append(node("p",past ? "No history yet." : "No open questions for "+(batch.user||"user")+".","empty"));
     for(const c of items) {
-      if(!past && document.getElementById(c.id)) continue;
+      const current=!past && document.getElementById(c.id);
+      if(current) {current.updateNotes(c.notes);continue;}
       const row=node("article");
       const meta=[source(c), c.label || (past ? opened(c) : c.kind==="review" ? "Review" : "Decision")];
       if(c.blocks) meta.unshift(c.blocks);
@@ -241,9 +236,13 @@
     if(historyMode) for(const item of data.cards.filter(d=>d.depends_on===c.id && !d.closed)) {
       content.append(button("Linked · "+item.title+" →",()=>load(item.id)));
     }
-    for(const note of c.notes||[]) {
-      content.append(node("h3","Comment · "+local(note.created*1000)),node("p",note.comment,"prose"));
-    }
+    const notes=node("div");
+    content.append(notes);
+    viewer.updateNotes=(latest=[])=>{
+      for(const note of latest.slice(notes.children.length/2)) notes.append(node("h3","Comment · "+local(note.created*1000)),node("p",note.comment,"prose"));
+      c.notes=latest;
+    };
+    viewer.updateNotes(c.notes);
     if(c.answer) {
       (c.questions||[]).forEach((q,i)=>content.append(node("h3",q.text),node("p",c.answer.choices[i],"choice")));
       if(c.answer.comment) content.append(node("h3","Your comment"),node("p",c.answer.comment,"prose"));
@@ -301,9 +300,7 @@
     const status=node("small","Comment sends feedback only. The question stays open.");
     status.setAttribute("role","status");
     const decision=!!c.questions?.length;
-    const submit=node("button",decision ? "Review answer…" : "Finish review…");
-    submit.type="submit";
-    actions.append(submit,button("Comment",()=>review(true)));
+    actions.append(node("button",decision ? "Review answer…" : "Finish review…"),button("Comment",()=>review(true)));
     form.append(comment,actions,status);
     form.onsubmit=e=>{e.preventDefault();review(false);};
     function review(note) {
@@ -313,7 +310,7 @@
         comment.focus();
         return;
       }
-      const dialog=node("dialog");
+      const dialog=node("dialog"), seen=c.notes.length;
       dialog.setAttribute("aria-label","Check response");
       const back=button("Back",()=>dialog.close());
       back.autofocus=true;
@@ -324,13 +321,14 @@
         "This response is final. Check the version, destination and conditions before sending.","warning"));
       const confirm=button(note ? "Send comment" : "Confirm response",()=>{
         dialog.close();
-        save(note);
+        if(seen!==c.notes.length) return status.textContent="A new comment arrived. Review it before sending.";
+        if(form.isConnected) save(note);
       });
       const controls=node("div",null,"actions");
       controls.append(back,confirm);
       dialog.append(controls);
       dialog.onclose=()=>dialog.remove();
-      document.body.append(dialog);
+      form.append(dialog);
       dialog.showModal();
     }
     async function save(note) {
