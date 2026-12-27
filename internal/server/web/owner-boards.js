@@ -56,13 +56,9 @@
     return figure;
   }
 
-  const link = (label,url) => {
-    const a = node("a",label+" ↗");
-    a.href=url;
-    if (!url.startsWith("#")) a.target="_blank";
-    a.rel="noreferrer";
-    return a;
-  };
+  const link = (label,url) => Object.assign(node("a",label+" ↗"),{
+    href:url, target:url.startsWith("#") ? "_self" : "_blank", rel:"noreferrer"
+  });
   const byTime = date => Date.parse(date) || Infinity;
   const finished = c => !!(c.answer || c.closed);
   const rank = c => c.impact ? 0 : c.due ? 1 : 2;
@@ -137,6 +133,10 @@
   }
   const desk = $("#desk"), sync = $("#sync"), issues = $("#issues");
 
+  const lostDraft=node("p","A draft was not sent. The question was resolved or is no longer available. ","warning");
+  lostDraft.append(button("Dismiss",()=>lostDraft.remove()));
+  const resetIssues=(...items)=>issues.replaceChildren(...(lostDraft.isConnected ? [lostDraft] : []),...items);
+
   function controlRow(control) {
     const row=node("article"), summary=node("div",null,"summary");
     row.id=controlID(control);
@@ -174,9 +174,10 @@
   function appendRows(batch,past) {
     const items=rows(batch,past), controls=past ? [] : batch.controls||[];
     const visible=new Set([...items.map(c=>c.id),...controls.map(controlID)]);
-    for(const row of [...desk.children]) if(row.id && !visible.has(row.id)) {
-      if(drafts.delete(row.id)) issues.append(node("p","A draft was not sent. The question was resolved or is no longer available.","warning"));
-      row.remove();
+    for(const row of [...desk.children]) if(row.id && !visible.has(row.id)) row.remove();
+    if(!past) for(const key of drafts.keys()) if(!visible.has(key)) {
+      drafts.delete(key);
+      if(!lostDraft.isConnected) issues.append(lostDraft);
     }
     for(const c of controls) if(!document.getElementById(controlID(c))) desk.append(controlRow(c));
     if(!items.length && !desk.childElementCount) desk.append(node("p",past ? "No history yet." : "No open questions for "+(batch.user||"user")+".","empty"));
@@ -381,9 +382,8 @@
       if(until && Date.now()>=until) {sync.textContent="Alert opened elsewhere";return false;}
       const changed=JSON.stringify(data)!==JSON.stringify(next);
       data=next;
-      if(!past) for(const key of drafts.keys()) if(!data.cards.some(c=>c.id===key)) drafts.delete(key);
       lastSuccess=new Date().toLocaleTimeString();
-      issues.replaceChildren();
+      resetIssues();
       if(notice)issues.append(node("p",notice,"choice"));
       sync.textContent="Checked "+lastSuccess;
       if(changed || selected!==id || historyMode!==past || notice) show(id,past);
@@ -407,7 +407,7 @@
       return !pendingNavigation && id===selected && !!document.getElementById(id);
     }catch{
       sync.textContent="Refresh failed";
-      issues.replaceChildren(node("p","Could not load questions. Last check "+(lastSuccess||"unknown")+". Refresh to retry.","warning"));
+      resetIssues(node("p","Could not load questions. Last check "+(lastSuccess||"unknown")+". Refresh to retry.","warning"));
     }finally{
       busy=false;
       $("#refresh").disabled=false;
