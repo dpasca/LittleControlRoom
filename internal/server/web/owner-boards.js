@@ -19,6 +19,7 @@
     weekday:"short", month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"
   });
   const source = card => card.project.split("/").pop();
+  const delivery = c => c.closed && c.delivery==="failed" ? "Outcome recorded · notification did not complete" : "Notification "+(c.delivery||"unknown");
   const opened = card => card.closed ? "Closed" : card.answer ? "Answered" : "Open";
   function preview(c, asset, index) {
     const figure = node("figure");
@@ -101,10 +102,7 @@
   };
 
   // Exercise the same projection in Node without starting a browser.
-  if(typeof document === "undefined") {
-    module.exports = rows;
-    return;
-  }
+  if(typeof document === "undefined") return module.exports = rows;
   let alerts;
   if ("serviceWorker" in navigator && "Notification" in window) {
     navigator.serviceWorker.addEventListener("message",async e=>{
@@ -178,17 +176,25 @@
     history.replaceState(null,"",requested ? "#"+id : past ? "#history" : location.pathname);
     desk.replaceChildren();
     if(id && !requested) desk.append(node("p","This review is unavailable.","warning"));
-    if(!past) for(const control of data.controls || []) desk.append(controlRow(control));
-    const items=rows(data,past);
-    if(!items.length && !desk.childElementCount) desk.append(node("p",past ? "No history yet." : "No open questions for "+(data.user||"user")+".","empty"));
+    appendRows(data,past);
+    if(selected) document.getElementById(selected)?.scrollIntoView({block:"start"});
+  }
+
+  function appendRows(batch,past) {
+    const items=rows(batch,past), controls=past ? [] : batch.controls||[];
+    const visible=new Set([...items.map(c=>c.id),...controls.map(controlID)]);
+    for(const row of [...desk.children]) if(row.id && !visible.has(row.id)) row.remove();
+    for(const c of controls) if(!document.getElementById(controlID(c))) desk.append(controlRow(c));
+    if(!items.length && !desk.childElementCount) desk.append(node("p",past ? "No history yet." : "No open questions for "+(batch.user||"user")+".","empty"));
     for(const c of items) {
+      if(!past && document.getElementById(c.id)) continue;
       const row=node("article");
       const meta=[source(c), c.label || (past ? opened(c) : c.kind==="review" ? "Review" : "Decision")];
       if(c.blocks) meta.unshift(c.blocks);
-      if(past && c.delivery) meta.push("Notification "+c.delivery);
+      if(past && c.delivery) meta.push(delivery(c));
       if(!past && c.due) meta.push("Due "+local(c.due));
       else if(c.created) meta.push(local(c.closed||c.answered||c.created));
-      if(c.native && (!past || c.id===id)) {
+      if(c.native && (!past || c.id===selected)) {
         row.className=c.id===selected?"active selected":"active";
         row.id=c.id;
         render(row,c,meta);
@@ -207,7 +213,6 @@
       }
       desk.append(row);
     }
-    if(selected) document.getElementById(selected)?.scrollIntoView({block:"start"});
   }
 
   function briefDetails(b) {
@@ -242,7 +247,7 @@
     if(c.answer) {
       (c.questions||[]).forEach((q,i)=>content.append(node("h3",q.text),node("p",c.answer.choices[i],"choice")));
       if(c.answer.comment) content.append(node("h3","Your comment"),node("p",c.answer.comment,"prose"));
-      content.append(node("p","Saved "+local(c.answered)+" · Notification "+(c.delivery||"unknown")+(c.delivered?" "+local(c.delivered):""),"receipt"));
+      content.append(node("p","Saved "+local(c.answered)+" · "+delivery(c)+(c.delivered?" "+local(c.delivered):""),"receipt"));
     }
     if(c.closed) content.append(node("h3","Outcome · "+local(c.closed)),node("p",c.outcome,"prose"));
     if(!historyMode && !finished(c)) content.append(formFor(c));
@@ -268,7 +273,7 @@
       }
     }
     const draft=drafts.get(c.id)||{choices:[],comment:""};
-    const remember=()=>drafts.set(c.id,draft);
+    const remember=()=>draft.comment || draft.choices.some(Boolean) ? drafts.set(c.id,draft) : drafts.delete(c.id);
     (c.questions||[]).forEach((q,i)=>{
       const field=node("fieldset");
       field.append(node("legend",q.text));
@@ -296,12 +301,9 @@
     const status=node("small","Comment sends feedback only. The question stays open.");
     status.setAttribute("role","status");
     const decision=!!c.questions?.length;
-    if(c.kind!=="upcoming") {
-      const submit=node("button",decision ? "Review answer…" : "Finish review…");
-      submit.type="submit";
-      actions.append(submit);
-    }
-    actions.append(button("Comment",()=>review(true)));
+    const submit=node("button",decision ? "Review answer…" : "Finish review…");
+    submit.type="submit";
+    actions.append(submit,button("Comment",()=>review(true)));
     form.append(comment,actions,status);
     form.onsubmit=e=>{e.preventDefault();review(false);};
     function review(note) {
@@ -350,7 +352,8 @@
         busy=false;
         return;
       }
-      drafts.delete(c.id);
+      if(note) {draft.comment="";remember();}
+      else drafts.delete(c.id);
       busy=false;
       status.textContent="Saved.";
       await load(note ? c.id : "",false,note ? "Comment saved. No vote recorded." : "Response saved.");
@@ -424,12 +427,16 @@
   window.addEventListener("hashchange",()=>load(target(),location.hash==="#history"));
   window.addEventListener("beforeunload",event=>{if(drafts.size){event.preventDefault();event.returnValue=true;}});
   setInterval(()=>{
-    if(document.querySelector("dialog,form:focus-within")||drafts.size||
-       [...document.querySelectorAll("video")].some(v=>!v.paused)) {
-      if(alerts?.active) read("inbox=1").then(notify).catch(()=>{sync.textContent="Alert check failed";});
-      return;
-    }
-    load(selected,historyMode);
+    if(busy) return;
+    if(!document.querySelector("dialog,form:focus-within") && !drafts.size &&
+       ![...document.querySelectorAll("video")].some(v=>!v.paused)) return load(selected,historyMode);
+    const before=data;
+    read("inbox=1").then(next=>{
+      if(busy || before!==data) return;
+      if(!historyMode) appendRows(next,false);
+      sync.textContent="Checked for new items "+new Date().toLocaleTimeString();
+      return notify(next);
+    }).catch(()=>{sync.textContent="New item check failed";});
   },15000);
   load(target(),location.hash==="#history");
 })();

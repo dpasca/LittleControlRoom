@@ -555,15 +555,6 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 		submissionCheck: func() error {
 			ctx, cancel := context.WithTimeout(context.Background(), engineerMessageStoreTimeout)
 			defer cancel()
-			if message.OwnerAnswer() {
-				card, err := m.svc.Store().OwnerCard(ctx, strings.TrimPrefix(message.OperationID, "owner-card:"))
-				if err != nil {
-					return err
-				}
-				if card.State() != "answered" {
-					return errors.New("owner review already resolved")
-				}
-			}
 			if control.IsManagerOccurrence(message.OperationID) {
 				return m.svc.Store().ValidateManagerOccurrence(ctx, message, time.Now())
 			}

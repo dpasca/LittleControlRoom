@@ -115,5 +115,15 @@ func checkExactMessageAuthorization(ctx context.Context, q collaborationQuerier,
 
 // ValidateExactMessageDelivery rechecks time and revocation at provider admission.
 func (s *Store) ValidateExactMessageDelivery(ctx context.Context, message control.EngineerMessage) error {
+	if message.OwnerAnswer() {
+		var ready bool
+		err := s.db.QueryRowContext(ctx, `SELECT state='delivering' AND attempt_count=? AND provider=? AND target_session_id=?
+			AND `+engineerMessageTargetNotReplaced+` AND EXISTS (SELECT 1 FROM owner_cards WHERE message_id=? AND closed_at=0 AND answered_at>0)
+			FROM engineer_messages WHERE id=?`, message.AttemptCount, message.Provider, message.TargetSessionID, message.ID, message.ID).Scan(&ready)
+		if err == nil && !ready {
+			return errors.New("owner review resolved or recipient changed")
+		}
+		return err
+	}
 	return checkExactMessageAuthorization(ctx, s.db, message)
 }

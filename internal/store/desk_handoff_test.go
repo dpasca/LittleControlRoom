@@ -12,7 +12,7 @@ import (
 )
 
 func TestDeskUncertainHandoff(t *testing.T) {
-	for _, mode := range []string{"restart-first", "handoff-first", "late-failure"} {
+	for _, mode := range []string{"restart-first", "handoff-first", "late-failure", "late-receipt"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			check := func(err error) {
@@ -36,16 +36,24 @@ func TestDeskUncertainHandoff(t *testing.T) {
 				t.Fatal(queued)
 			}
 			id := queued[0].ID
-			_, ok, err := st.ClaimEngineerMessage(ctx, id, "a")
+			claimed, ok, err := st.ClaimEngineerMessage(ctx, id, "a")
 			check(err)
 			if !ok {
 				t.Fatal("not claimed")
 			}
+			check(st.ValidateExactMessageDelivery(ctx, claimed))
 			if mode == "restart-first" {
 				check(st.RequeueDeliveringEngineerMessages(ctx))
 			}
 			_, err = st.RecordEngineerSessionSuccession(ctx, EngineerSessionSuccession{ProjectPath: root, Provider: model.SessionSourceCodex, SessionID: "a", SuccessorProvider: model.SessionSourceCodex, SuccessorSessionID: "b", SuccessorSessionKey: "next"})
 			check(err)
+			if st.ValidateExactMessageDelivery(ctx, claimed) == nil {
+				t.Fatal("predecessor allowed to submit")
+			}
+			if mode == "late-receipt" {
+				_, err = st.RecordEngineerMessageState(ctx, id, control.EngineerMessageDelivered, "a", "accepted", nil)
+				check(err)
+			}
 			if mode == "handoff-first" {
 				check(st.RequeueDeliveringEngineerMessages(ctx))
 			}

@@ -413,33 +413,21 @@ func (s *Store) RequeueStaleDeliveringTaskCallbacks(ctx context.Context, olderTh
 	}
 	// A succession may have finished while an answer was in flight. Unlike
 	// unrelated prompts this is a pointer to a single immutable answer.
-	rows, err = tx.QueryContext(ctx, `SELECT id,project_path,provider,target_session_id FROM engineer_messages WHERE state='queued' AND NOT `+engineerMessageTargetNotReplaced+` AND `+ownerAnswerMessage)
-	if err != nil {
-		return nil, err
-	}
-	pending := map[string]EngineerSessionRef{}
-	for rows.Next() {
-		var id string
-		var ref EngineerSessionRef
-		if err := rows.Scan(&id, &ref.ProjectPath, &ref.Provider, &ref.SessionID); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		pending[id] = ref
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	for id, ref := range pending {
-		dest, waiting, err := resolveEngineerSuccessorQuery(ctx, tx, ref)
+	// Follow only completed hops. An incomplete successor stays out of the poll.
+	for range engineerSuccessionMaxHops {
+		result, err := tx.ExecContext(ctx, `UPDATE engineer_messages
+			SET provider=ss.successor_provider,target_session_id=ss.successor_session_id,submission_uncertain=1,
+				last_error='Handoff after possible submission. Verify prior action before continuing.'
+			FROM engineer_session_successions ss WHERE engineer_messages.state='queued' AND `+ownerAnswerMessage+`
+				AND ss.project_path=engineer_messages.project_path AND ss.provider=engineer_messages.provider
+				AND ss.session_id=engineer_messages.target_session_id AND ss.successor_session_id<>''`)
 		if err != nil {
 			return nil, err
 		}
-		if waiting || dest == ref {
-			continue
-		}
-		if _, err = tx.ExecContext(ctx, "UPDATE engineer_messages SET provider=?,target_session_id=?,submission_uncertain=1,last_error=? WHERE id=? AND state='queued'", dest.Provider, dest.SessionID, "Handoff after possible submission. Verify prior action before continuing.", id); err != nil {
+		if n, err := result.RowsAffected(); err != nil {
 			return nil, err
+		} else if n == 0 {
+			break
 		}
 	}
 	return ids, tx.Commit()
@@ -540,14 +528,15 @@ func (s *Store) recordEngineerMessageState(ctx context.Context, id string, state
 	if current.State.Terminal() || (queuedOnly && current.State != control.EngineerMessageQueued) {
 		return current, nil
 	}
-	if state == control.EngineerMessageFailed && current.OwnerAnswer() && !errors.Is(stateErr, ErrExactMessagePermissionEnded) {
-		var pending bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM owner_cards WHERE message_id=? AND closed_at=0 AND answered_at>0)`, id).Scan(&pending); err != nil {
+	if current.OwnerAnswer() && state.Terminal() && !errors.Is(stateErr, ErrExactMessagePermissionEnded) {
+		var pending, replaced bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM owner_cards WHERE message_id=? AND closed_at=0 AND answered_at>0),
+			NOT `+engineerMessageTargetNotReplaced+` FROM engineer_messages WHERE id=?`, id, id).Scan(&pending, &replaced); err != nil {
 			return control.EngineerMessage{}, err
 		}
-		if pending {
-			state = control.EngineerMessageQueued
-			targetSessionID = current.TargetSessionID
+		if pending && (state == control.EngineerMessageFailed || replaced) {
+			state, targetSessionID = control.EngineerMessageQueued, current.TargetSessionID
+			current.SubmissionUncertain = true
 		}
 	}
 	now := time.Now()
@@ -568,11 +557,11 @@ func (s *Store) recordEngineerMessageState(ctx context.Context, id string, state
 		!current.SubmissionUncertain && state == control.EngineerMessageQueued && targetSessionID == ""
 	_, err = tx.ExecContext(ctx, `
 		UPDATE engineer_messages
-		SET state = ?,
+		SET state = ?, submission_uncertain = ?,
 			target_session_id = CASE WHEN ? THEN '' WHEN ? <> '' THEN ? ELSE target_session_id END,
 			last_error = ?, updated_at = ?, delivered_at = ?
 		WHERE id = ?
-	`, string(state), clearTarget, targetSessionID, targetSessionID, errText, now.Unix(), deliveredAt, id)
+	`, string(state), current.SubmissionUncertain, clearTarget, targetSessionID, targetSessionID, errText, now.Unix(), deliveredAt, id)
 	if err != nil {
 		return control.EngineerMessage{}, fmt.Errorf("record engineer message state: %w", err)
 	}

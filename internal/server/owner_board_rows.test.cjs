@@ -119,14 +119,16 @@ test("the desk acknowledges only a successfully displayed notification target",a
   assert.deepEqual(replies,[null,null,"card_X"]);
   formDraft.value="unfinished";
   formDraft.oninput();
-  const original=formDraft;
+  const original=formDraft, originalRow=document.getElementById("card_X");
   fetchPage=async()=>({ok:true,json:async()=>({cards:[{id:"card_X",project:"/demo",kind:"decision"},{id:"card_Y",project:"/demo",kind:"decision"}],
     controls:[{id:17,title:"Confirm",project:"/demo"}]})});
   poll();
   await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(alerts,["card_X","card_Y","control_17"]);
-  assert.equal(formDraft,original);
-  assert.equal(formDraft.value,"unfinished");
+  assert.ok(document.getElementById("card_Y"));
+  assert.ok(document.getElementById("control_17"));
+  assert.equal(document.getElementById("card_X"), originalRow);
+  assert.equal(original.value,"unfinished");
   await request("control_17");
   assert.equal(location.hash,"#control_17");
   assert.equal(replies.at(-1),"control_17");
