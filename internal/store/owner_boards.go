@@ -70,11 +70,13 @@ func (s *Store) OwnerBoardWatch(ctx context.Context, path, id string) (control.B
 	return watch, err
 }
 
+const ownerBoardReceiptSelection = `WHERE e.item_id <> '' AND e.watch_id IN (
+		SELECT id FROM board_watches WHERE project_path = ? AND board_id = ?
+	) ORDER BY CASE WHEN e.state IN ('pending', 'queued', 'expired') THEN 0 ELSE 1 END,
+		e.ingested_at DESC, e.event_id DESC LIMIT 20`
+
 // ListOwnerBoardReceipts includes previous watch registrations for the same
 // board so rebinding a director does not erase the review history.
 func (s *Store) ListOwnerBoardReceipts(ctx context.Context, path, id string) ([]control.BoardWatchEventStatus, error) {
-	return s.listBoardWatchEventStatuses(ctx, `WHERE e.item_id <> '' AND e.watch_id IN (
-		SELECT id FROM board_watches WHERE project_path = ? AND board_id = ?
-	) ORDER BY CASE WHEN e.state IN ('pending', 'queued', 'expired') THEN 0 ELSE 1 END,
-		e.ingested_at DESC, e.event_id DESC LIMIT 20`, path, id)
+	return s.listBoardWatchEventStatuses(ctx, ownerBoardReceiptSelection, path, id)
 }

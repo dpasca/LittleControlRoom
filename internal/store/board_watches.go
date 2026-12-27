@@ -607,11 +607,17 @@ func (s *Store) ListBoardWatchEventStatuses(ctx context.Context, watchID string,
 	return s.listBoardWatchEventStatuses(ctx, `WHERE e.watch_id = ? ORDER BY e.ingested_at DESC, e.event_id DESC LIMIT ?`, strings.TrimSpace(watchID), limit)
 }
 
-func (s *Store) listBoardWatchEventStatuses(ctx context.Context, selection string, args ...any) ([]control.BoardWatchEventStatus, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT e.watch_id, e.event_id, e.item_id, e.event_created_at, e.ingested_at, e.state, COALESCE(m.id, e.message_id), e.note, e.reviewed_at, e.wake_expired,
+func boardWatchEventStatusQuery(selection string) string {
+	// Match the partial operation index explicitly. Keep the predicate in ON
+	// so events without a mailbox message still appear in the receipt list.
+	return `SELECT e.watch_id, e.event_id, e.item_id, e.event_created_at, e.ingested_at, e.state, COALESCE(m.id, e.message_id), e.note, e.reviewed_at, e.wake_expired,
 			COALESCE(m.state, ''), COALESCE(m.last_error, ''), COALESCE(m.expires_at, 0), COALESCE(m.delivered_at, 0), COALESCE(m.attempt_count, 0)
-		FROM board_watch_events e LEFT JOIN engineer_messages m ON m.operation_id = `+boardWatchOperationIDSQL("e")+`
-		`+selection, args...)
+		FROM board_watch_events e LEFT JOIN engineer_messages m
+			ON m.operation_id <> '' AND m.operation_id = ` + boardWatchOperationIDSQL("e") + " " + selection
+}
+
+func (s *Store) listBoardWatchEventStatuses(ctx context.Context, selection string, args ...any) ([]control.BoardWatchEventStatus, error) {
+	rows, err := s.db.QueryContext(ctx, boardWatchEventStatusQuery(selection), args...)
 	if err != nil {
 		return nil, fmt.Errorf("list board watch events: %w", err)
 	}
