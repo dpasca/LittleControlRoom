@@ -110,6 +110,12 @@ func TestDeskActionThroughMailbox(t *testing.T) {
 			if receipt.State != control.EngineerMessageDelivered || len(live.submitted) != 1 || !strings.Contains(live.submitted[0], id) {
 				t.Fatalf("delivery %s %s submitted %d", receipt.State, receipt.LastError, len(live.submitted))
 			}
+			ref := store.EngineerSessionRef{ProjectPath: path, Provider: source, SessionID: target}
+			checks, err := st.DeskChecks(ctx, ref)
+			check(err)
+			if len(checks) != 1 || !strings.Contains(checks[0], id) {
+				t.Fatal("missing outstanding outcome", checks)
+			}
 			got, err := st.ManageOwnerCard(ctx, path, source, key, ownerboard.Request{Action: "get", ID: id}, false)
 			check(err)
 			card := got["card"].(ownerboard.Entry)
@@ -121,6 +127,11 @@ func TestDeskActionThroughMailbox(t *testing.T) {
 			check(err)
 			_, err = st.ManageOwnerCard(ctx, path, source, key, ownerboard.Request{Action: "close", ID: id, Outcome: "Verified marker " + string(effect)}, false)
 			check(err)
+			checks, err = st.DeskChecks(ctx, ref)
+			check(err)
+			if len(checks) != 0 {
+				t.Fatal("resolved answer flagged", checks)
+			}
 			if replay := m.loadEngineerMessagesCmd(true)().(engineerMessagesLoadedMsg); replay.err != nil || len(replay.messages) != 0 {
 				t.Fatal("replayed", replay.err)
 			}

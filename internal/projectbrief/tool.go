@@ -135,6 +135,11 @@ func (w Writer) Record(ctx context.Context, input model.ProjectBriefText) (map[s
 	if saved && cardID != "" {
 		result["url"] = "/boards#" + cardID
 	}
+	if checks, err := w.Store.DeskChecks(ctx, store.EngineerSessionRef{ProjectPath: project.Path, Provider: w.Provider, SessionID: sessionID}); err != nil {
+		result["desk_check_error"] = err.Error()
+	} else if len(checks) > 0 {
+		result["desk_checks"] = checks
+	}
 	return result, nil
 }
 

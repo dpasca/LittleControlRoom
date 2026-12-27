@@ -198,7 +198,10 @@ func (s *Store) AnswerOwnerCard(ctx context.Context, id string, answer ownerboar
 	if e.Answer == nil {
 		media, err := e.Inspect(e.Project)
 		if err != nil || !slices.Equal(media, e.Media) {
-			return errors.New("review media changed or is missing. Ask the director for a fresh version")
+			if repairErr := s.RequestMediaRepair(ctx, e); repairErr != nil {
+				return fmt.Errorf("preview unavailable, could not notify author: %w", repairErr)
+			}
+			return errors.New("review media changed or is missing. The author has been notified")
 		}
 	}
 	raw, _ := json.Marshal(answer)
@@ -342,4 +345,70 @@ func (s *Store) BindLegacyBrief(ctx context.Context, b *model.ProjectBrief) erro
 		return err
 	}
 	return tx.Commit()
+}
+
+// DeskChecks accompanies the executor's own status update. It grants no
+// permission, never wakes an interrupted session and returns no answer text.
+func (s *Store) DeskChecks(ctx context.Context, author EngineerSessionRef) ([]string, error) {
+	var checks []string
+	cards, err := s.OwnerCards(ctx, []string{author.ProjectPath})
+	if err != nil {
+		return nil, err
+	}
+	open := false
+	for _, c := range cards {
+		if !c.Closed.IsZero() || c.Kind == "upcoming" {
+			continue
+		}
+		dest, pending, err := s.ResolveEngineerSessionSuccessor(ctx, EngineerSessionRef{c.Project, c.AuthorProvider, c.AuthorSessionID})
+		if err != nil {
+			return nil, err
+		}
+		if pending || dest != author {
+			continue
+		}
+		open = true
+		if c.Answer != nil {
+			checks = append(checks, "Read owner_card "+c.ID+" and all conditions. Check prior action and holds before continuing. Record the verified effect or explicit blocker with close.")
+		}
+	}
+	if open {
+		return checks, nil
+	}
+	var turn string
+	err = s.db.QueryRowContext(ctx, `SELECT c.snapshot_hash FROM session_classifications c JOIN project_sessions p ON p.session_id=c.session_id AND p.project_path=c.project_path
+ WHERE c.project_path=? AND c.source=? AND c.raw_session_id=? AND c.status='completed' AND c.category='waiting_for_user'
+ AND c.source_updated_at>=p.last_event_at AND p.latest_turn_state_known AND p.latest_turn_completed
+ AND NOT EXISTS (SELECT 1 FROM human_blocks WHERE project=c.project_path AND provider=c.source AND resolved=0)
+ AND NOT EXISTS (SELECT 1 FROM control_operations WHERE project_path=c.project_path AND status IN (?,?))
+ AND NOT EXISTS (SELECT 1 FROM owner_cards WHERE project_path=c.project_path AND provider=c.source AND session_id=c.raw_session_id AND max(answered_at,closed_at)>=p.last_event_at)`,
+		author.ProjectPath, author.Provider, author.SessionID, control.OperationProposed, control.OperationWaitingForConfirmation).Scan(&turn)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err == nil && turn != "" {
+		checks = append(checks, "A completed turn was classified as waiting without a matching card or host action. Check for an omission and post only if a real question remains. This flag grants no authority.")
+	}
+	return checks, err
+}
+
+// Queue one repair request per immutable revision. The author must either
+// restore the exact bytes or withdraw the card and post a fresh version.
+func (s *Store) RequestMediaRepair(ctx context.Context, e ownerboard.Entry) error {
+	ref := EngineerSessionRef{e.Project, e.AuthorProvider, e.AuthorSessionID}
+	dest, _, err := s.ResolveEngineerSessionSuccessor(ctx, ref)
+	if err != nil {
+		return err
+	}
+	mid, err := control.NewEngineerMessageID()
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO engineer_messages
+ (id,operation_id,project_path,provider,session_mode,requested_target_session_id,target_session_id,prompt,state,created_at,updated_at,expires_at)
+ SELECT ?,?,?,?,'resume_or_new',?,?,?,'queued',unixepoch(),unixepoch(),unixepoch()+86400
+ FROM owner_cards WHERE id=? AND closed_at=0 AND answered_at=0
+ ON CONFLICT(operation_id) WHERE operation_id<>'' DO NOTHING`, mid, "review-media:"+e.ID, dest.ProjectPath, dest.Provider, ref.SessionID, dest.SessionID,
+		"Review media unavailable for "+e.ID+". Check owner_card get. If still open, restore the pinned bytes or withdraw and replace. No decision or authorization.", e.ID)
+	return err
 }

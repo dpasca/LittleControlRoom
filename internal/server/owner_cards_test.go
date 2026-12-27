@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"lcroom/internal/codexapp"
 	"lcroom/internal/config"
 	"lcroom/internal/control"
 	"lcroom/internal/events"
@@ -108,6 +109,14 @@ func TestOwnerCardDesk(t *testing.T) {
 	}
 	request(url+"/media/0", "", base, 409)
 	request(url+"/answer", answer, base, 409)
+	request(url+"/answer", answer, base, 409)
+	repairs, err := st.ListQueuedEngineerMessages(ctx, 10)
+	if err != nil || len(repairs) != 1 || repairs[0].OperationID != "review-media:"+id {
+		t.Fatal("expected one repair", repairs, err)
+	}
+	if _, err = st.RecordEngineerMessageState(ctx, repairs[0].ID, control.EngineerMessageDelivered, "director", "notified", nil); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(asset, []byte("original document"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -416,6 +425,10 @@ func TestDeskWorkerConfirmationSurvivesRestart(t *testing.T) {
 	if body := read(); strings.Contains(body, "git.submodule_align") {
 		t.Fatal(body)
 	}
+	dashboard := []model.AgentTask{task}
+	if err = st.ProjectTaskActivity(ctx, dashboard); err != nil || dashboard[0].Status != model.AgentTaskStatusWaiting {
+		t.Fatal(dashboard, err)
+	}
 	if got := task.DisplayState(activity, nil); got.Status != model.AgentTaskStatusWaiting || got.Workflow.Phase != "exited" {
 		t.Fatal(got)
 	}
@@ -452,5 +465,65 @@ func TestDeskUpgradeUnlinkedBrief(t *testing.T) {
 	cards, err = st.OwnerCards(ctx, []string{project})
 	if err != nil || len(cards) != 1 || cards[0].Answer.Comment != "Defer" {
 		t.Fatal(cards, err)
+	}
+}
+
+func TestDeskChatReplyBinding(t *testing.T) {
+	st, _, p := reviewFixture(t)
+	cfg := config.Default()
+	cfg.MobileInputEnabled = true
+	live := fakeLiveSessionMap{p: codexapp.Snapshot{ProjectPath: p, Provider: codexapp.ProviderClaudeCode, ThreadID: "director", Started: true}}
+	s := New(service.New(cfg, st, events.NewBus(), nil)).WithLiveSessions(live)
+	r := httptest.NewRequest("GET", "http://localhost/boards", nil)
+	r.Header.Set("X-LCR-Reply-Session", model.BuildCanonicalSessionID(model.SessionSourceClaudeCode, "director"))
+	c := ownerboard.Entry{Project: p, AuthorProvider: model.SessionSourceClaudeCode, AuthorSessionID: "director", Spec: ownerboard.Spec{Questions: []ownerboard.Question{{Text: "Choose", Options: []string{"A", "B"}}}}}
+	if !s.directChat(r, c) {
+		t.Fatal("original conversation lost")
+	}
+	for _, impact := range []string{"release", "store", "post"} {
+		c.Impact = impact
+		if s.directChat(r, c) {
+			t.Fatal("bypassed final review", impact)
+		}
+	}
+	c.Impact = ""
+	c.AuthorSessionID = "relay"
+	if s.directChat(r, c) {
+		t.Fatal("relay became approval")
+	}
+	c.AuthorSessionID = "director"
+	delete(live, p)
+	if s.directChat(r, c) {
+		t.Fatal("stale conversation accepted")
+	}
+}
+
+func TestDeskPathsNeverRestoreDeniedWorker(t *testing.T) {
+	root := model.ProjectSummary{Path: "/root", Name: "parent", InScope: true}
+	task := model.AgentTask{WorkspacePath: "/worker", OriginProjectPath: root.Path}
+	visible := []model.ProjectSummary{root}
+	paths := func(all []model.ProjectSummary, patterns ...string) bool {
+		return deskPaths(visible, all, []model.AgentTask{task}, true, patterns)[task.WorkspacePath]
+	}
+	if !paths(visible) {
+		t.Fatal("lost internal worker")
+	}
+	for _, p := range []model.ProjectSummary{
+		{Path: "/worker", InScope: true, WorktreePrivate: true},
+		{Path: "/worker", InScope: true, Archived: true},
+		{Path: "/worker", InScope: true, CategoryPrivate: true},
+		{Path: "/worker", InScope: false},
+		{Path: "/root", InScope: true, Archived: true},
+	} {
+		if paths([]model.ProjectSummary{p}) {
+			t.Fatalf("restored denied path %v", p)
+		}
+	}
+	if paths(visible, "worker") {
+		t.Fatal("worker exclusion ignored")
+	}
+	task.OriginWorktreePath = "/hidden"
+	if paths(visible) {
+		t.Fatal("missing origin")
 	}
 }

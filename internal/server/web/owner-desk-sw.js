@@ -8,8 +8,17 @@ self.addEventListener("notificationclick", event => {
 async function focusDesk(id) {
   if (!id.startsWith("card_")) return;
   const windows = await self.clients.matchAll({type:"window",includeUncontrolled:true});
-  const tab = windows.find(w => new URL(w.url).pathname === "/boards");
-  if (!tab) return self.clients.openWindow("/boards#"+encodeURIComponent(id));
-  tab.postMessage({review:id});
-  return tab.focus();
+  for (const tab of windows) {
+    if (new URL(tab.url).pathname !== "/boards") continue;
+    try {
+      const channel = new MessageChannel();
+      const ready = new Promise(resolve => {
+        channel.port1.onmessage = e => resolve(e.data === id);
+        setTimeout(() => resolve(false), 500);
+      });
+      tab.postMessage({review:id}, [channel.port2]);
+      if (await ready) return await tab.focus();
+    } catch { /* A closed or unfocusable tab must not swallow a click. */ }
+  }
+  return self.clients.openWindow("/boards#"+encodeURIComponent(id));
 }

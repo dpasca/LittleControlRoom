@@ -78,3 +78,29 @@ func (s *Store) AgentTaskActivity(ctx context.Context, task model.AgentTask, now
 	}
 	return map[string]any{"last_activity_at": formatted, "source": source, "state": state, "hint": hint, "age_seconds": age, "host_observed_at": observedAt}, nil
 }
+
+// ProjectTaskActivity updates dashboard copies only, in the background query.
+func (s *Store) ProjectTaskActivity(ctx context.Context, tasks []model.AgentTask) error {
+	if len(tasks) == 0 {
+		return nil
+	}
+	blocks, err := s.HumanBlocks(ctx)
+	if err != nil {
+		return err
+	}
+	for i, t := range tasks {
+		if t.Status != model.AgentTaskStatusActive {
+			continue
+		}
+		var exited bool
+		if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agent_task_activity WHERE task_id=? AND session_id=? AND exited=1)", t.ID, t.SessionID).Scan(&exited); err != nil {
+			return err
+		}
+		var activity map[string]any
+		if exited {
+			activity = map[string]any{"state": "exited"}
+		}
+		tasks[i] = t.DisplayState(activity, blocks)
+	}
+	return nil
+}

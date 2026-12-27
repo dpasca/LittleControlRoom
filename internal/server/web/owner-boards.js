@@ -108,7 +108,10 @@
   let alerts;
   if ("serviceWorker" in navigator && "Notification" in window) {
     navigator.serviceWorker.addEventListener("message",e=>{
-      if(e.data?.review?.startsWith("card_")) load(e.data.review);
+      if(e.data?.review?.startsWith("card_")) {
+        load(e.data.review);
+        e.ports[0]?.postMessage(e.data.review);
+      }
     });
     const enable = async () => {
       if(Notification.permission==="granted") {
@@ -132,8 +135,9 @@
     for(const c of cards) {
       const key="desk-alert-"+c.id;
       if(localStorage.getItem(key)) continue;
-      await alerts.showNotification("Decision ready",{body:"Open your review desk",tag:c.id});
       localStorage.setItem(key,"1");
+      try {await alerts.showNotification("Decision ready",{body:"Open your review desk",tag:c.id});}
+      catch(err) {localStorage.removeItem(key);throw err;}
     }
   }
   const desk = $("#desk"), sync = $("#sync"), issues = $("#issues");
@@ -240,6 +244,21 @@
 
   function formFor(c) {
     const form=node("form");
+    let fromChat=false;
+    if(!drafts.has(c.id) && c.id===selected) {
+      let transfer;
+      try {transfer=sessionStorage.getItem("lcr-review-reply");} catch { /* storage disabled */ }
+      if(transfer) {
+        sessionStorage.removeItem("lcr-review-reply");
+        const incoming=JSON.parse(transfer);
+        if(incoming.id===c.id && incoming.notes===(c.notes?.length||0)){
+          // Only an exact enumerated value can fill an option. No inference.
+          const single=c.questions?.length===1 && c.questions[0].options.includes(incoming.text);
+          fromChat=single||(!c.questions?.length&&incoming.text.trim());
+          drafts.set(c.id,{choices:single?[incoming.text]:[],comment:single?"":incoming.text});
+        }
+      }
+    }
     const draft=drafts.get(c.id)||{choices:[],comment:""};
     const remember=()=>drafts.set(c.id,draft);
     (c.questions||[]).forEach((q,i)=>{
@@ -328,6 +347,7 @@
       status.textContent="Saved.";
       await load(note ? c.id : "",false,note ? "Comment saved. No vote recorded." : "Response saved.");
     }
+    if(fromChat) queueMicrotask(()=>{if(form.isConnected && !document.querySelector("dialog"))review(false);});
     return form;
   }
   async function load(id="",past=false,notice="") {

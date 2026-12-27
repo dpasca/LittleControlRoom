@@ -40,6 +40,9 @@ func (m Model) loadStartupAgentTasksCmd() tea.Cmd {
 		ctx, cancel := m.actionContext(tuiProjectsReloadTimeout)
 		defer cancel()
 		msg.tasks, msg.err = m.svc.ListPersistedOpenAgentTasks(ctx, tuiOpenAgentTaskLimit)
+		if msg.err == nil {
+			msg.err = m.svc.Store().ProjectTaskActivity(ctx, msg.tasks)
+		}
 		return msg
 	}
 }

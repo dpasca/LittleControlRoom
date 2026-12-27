@@ -12,6 +12,7 @@ import (
 	"lcroom/internal/model"
 	"lcroom/internal/ownerboard"
 	"lcroom/internal/projectbrief"
+	"lcroom/internal/uisurface"
 )
 
 // The read-only inventory exposes links and status to Palace, never answers,
@@ -97,7 +98,15 @@ func (s *Server) handleOwnerCards(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-		writeJSON(w, map[string]any{"compatibility": err != nil || hasLegacy || len(s.svc.Config().OwnerBoards) > 0, "cards": open, "controls": controls, "user": s.svc.Config().UserLabel()})
+		var direct []string
+		if id := r.Header.Get("X-LCR-Reply-Session"); id != "" {
+			for _, c := range open {
+				if s.directChat(r, c) {
+					direct = append(direct, c.ID)
+				}
+			}
+		}
+		writeJSON(w, map[string]any{"direct": direct, "compatibility": err != nil || hasLegacy || len(s.svc.Config().OwnerBoards) > 0, "cards": open, "controls": controls, "user": s.svc.Config().UserLabel()})
 		return
 	}
 	if r.URL.Query().Get("desk") == "1" {
@@ -244,6 +253,26 @@ func (s *Server) handleOwnerComment(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"saved": true, "id": card.ID})
 }
 
+// Only explicit replies in the original local channel can skip the extra
+// dialog. Revalidate the live identity at submission, without a cached fallback.
+func (s *Server) directChat(r *http.Request, c ownerboard.Entry) bool {
+	if c.Impact != "" || len(c.Attachments) > 0 || len(c.Notes) > 0 || len(c.Questions) != 1 || !s.svc.Config().MobileInputEnabled {
+		return false
+	}
+	s.mobileLiveMu.Lock()
+	live := s.liveSessions
+	s.mobileLiveMu.Unlock()
+	if live == nil {
+		return false
+	}
+	snap, ok := live.TrySessionSnapshot(c.Project)
+	if !ok || snap.Closed || !snap.Started || snap.ThreadID == "" || snap.ProjectPath != c.Project {
+		return false
+	}
+	current := uisurface.BuildLiveEngineerSession(snap, time.Now())
+	return current.ID == r.Header.Get("X-LCR-Reply-Session") && c.AuthorSessionID == snap.ThreadID && string(c.AuthorProvider) == current.Provider
+}
+
 func (s *Server) handleOwnerAnswer(w http.ResponseWriter, r *http.Request) {
 	card, ok := s.reviewSubmission(w, r)
 	if !ok {
@@ -254,6 +283,10 @@ func (s *Server) handleOwnerAnswer(w http.ResponseWriter, r *http.Request) {
 	d.DisallowUnknownFields()
 	if d.Decode(&answer) != nil || ensureJSONEOF(d) != nil || card.ValidateAnswer(answer) != nil {
 		http.Error(w, "Check your choices and comment.", http.StatusBadRequest)
+		return
+	}
+	if r.Header.Get("X-LCR-Reply-Session") != "" && (!s.directChat(r, card) || answer.Comment != "") {
+		http.Error(w, "Open the current decision before confirming.", 409)
 		return
 	}
 	if err := s.svc.Store().AnswerOwnerCard(r.Context(), card.ID, answer); err != nil {
@@ -271,20 +304,16 @@ type deskControl struct {
 }
 
 func (s *Server) deskControls(r *http.Request, projects []model.ProjectSummary) ([]deskControl, error) {
-	paths, tasks, err := s.attentionScope(r.Context(), s.svc.Config(), projects)
+	cfg, st := s.svc.Config(), s.svc.Store()
+	tasks, err := st.ListAgentTasks(r.Context(), model.AgentTaskFilter{})
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range projects {
-		if p.WorktreePrivate || p.Archived || !p.InScope {
-			delete(paths, p.Path)
-		}
+	all, err := st.ListProjects(r.Context(), true)
+	if err != nil {
+		return nil, err
 	}
-	for _, task := range tasks {
-		if task.WorkspacePath != "" && (task.OriginProjectPath == "" || paths[task.OriginProjectPath]) && (task.OriginWorktreePath == "" || paths[task.OriginWorktreePath]) {
-			paths[task.WorkspacePath] = true
-		}
-	}
+	paths := deskPaths(projects, all, tasks, cfg.PrivacyMode, cfg.ExcludeProjectPatterns)
 	blocks, err := s.svc.Store().HumanBlocks(r.Context())
 	if err != nil {
 		return nil, err
@@ -346,4 +375,36 @@ func (s *Server) migrateDesk(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// Never promote a worker to an origin. Resolve exclusions against the raw
+// inventory so a hidden checkout cannot masquerade as an untracked workspace.
+func deskPaths(projects, all []model.ProjectSummary, tasks []model.AgentTask, private bool, patterns []string) map[string]bool {
+	roots, paths, denied := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, p := range visibleCardPaths(projects) {
+		roots[p] = true
+		paths[p] = true
+	}
+	for _, p := range all {
+		if !roots[p.Path] || p.WorktreePrivate || p.Archived || !p.InScope || private && p.CategoryPrivate || projectSummaryHidden(p, patterns) {
+			denied[p.Path] = true
+			delete(roots, p.Path)
+		}
+	}
+	for _, t := range tasks {
+		w := t.WorkspacePath
+		if w == "" {
+			continue
+		}
+		if private && t.CategoryPrivate || projectSummaryHidden(model.ProjectSummary{Path: w, Name: t.Title}, patterns) ||
+			t.OriginProjectPath != "" && !roots[t.OriginProjectPath] || t.OriginWorktreePath != "" && !roots[t.OriginWorktreePath] {
+			denied[w] = true
+		} else {
+			paths[w] = true
+		}
+	}
+	for path := range denied {
+		delete(paths, path)
+	}
+	return paths
 }

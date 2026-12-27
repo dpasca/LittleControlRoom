@@ -56,15 +56,23 @@ test("a desktop notification focuses the existing desk at the exact card",async(
   let click,opened=[],focused=0,received=[];
   const clients={matchAll:async()=>[
     {url:"http://localhost:1234/boards-extra"},
-    {url:"http://localhost:1234/boards#history",focus:()=>focused++,postMessage:p=>received.push(p.review)}
+    {url:"http://localhost:1234/boards#history",focus:()=>focused++,postMessage:(p,[port])=>{received.push(p.review);port.postMessage(p.review)}}
   ],openWindow:url=>opened.push(url)};
   require("node:vm").runInNewContext(require("node:fs").readFileSync(require.resolve("./web/owner-desk-sw.js"),"utf8"),
-    {URL,self:{clients,addEventListener:(name,fn)=>click=fn}});
+    {URL,MessageChannel:class {constructor(){this.port1={};this.port2={postMessage:data=>this.port1.onmessage({data})}}},setTimeout,self:{clients,addEventListener:(name,fn)=>click=fn}});
   const press=async()=>{let work;click({notification:{close(){},tag:"card_X"},waitUntil:p=>work=p});await work};
   await press();
   assert.equal(focused,1);
   assert.deepEqual(received,["card_X"]);
   assert.deepEqual(opened,[]);
+  const ready=clients.matchAll;
+  clients.matchAll=async()=>[{url:"http://localhost:1234/boards",postMessage(){}},...await ready()];
+  await press();
+  assert.equal(focused,2);
+  clients.matchAll=async()=>[{url:"http://localhost:1234/boards",postMessage:(p,[port])=>port.postMessage(p.review),focus:async()=>{throw Error()}}];
+  await press();
+  assert.deepEqual(opened,["/boards#card_X"]);
+  opened=[];
   clients.matchAll=async()=>[];
   await press();
   assert.deepEqual(opened,["/boards#card_X"]);

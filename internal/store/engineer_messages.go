@@ -411,6 +411,37 @@ func (s *Store) RequeueStaleDeliveringTaskCallbacks(ctx context.Context, olderTh
 			return nil, fmt.Errorf("record stale callback state: %w", err)
 		}
 	}
+	// A succession may have finished while an answer was in flight. Unlike
+	// unrelated prompts this is a pointer to a single immutable answer.
+	rows, err = tx.QueryContext(ctx, `SELECT id,project_path,provider,target_session_id FROM engineer_messages WHERE state='queued' AND NOT `+engineerMessageTargetNotReplaced+` AND `+ownerAnswerMessage)
+	if err != nil {
+		return nil, err
+	}
+	pending := map[string]EngineerSessionRef{}
+	for rows.Next() {
+		var id string
+		var ref EngineerSessionRef
+		if err := rows.Scan(&id, &ref.ProjectPath, &ref.Provider, &ref.SessionID); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		pending[id] = ref
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for id, ref := range pending {
+		dest, waiting, err := resolveEngineerSuccessorQuery(ctx, tx, ref)
+		if err != nil {
+			return nil, err
+		}
+		if waiting || dest == ref {
+			continue
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE engineer_messages SET provider=?,target_session_id=?,submission_uncertain=1,last_error=? WHERE id=? AND state='queued'", dest.Provider, dest.SessionID, "Handoff after possible submission. Verify prior action before continuing.", id); err != nil {
+			return nil, err
+		}
+	}
 	return ids, tx.Commit()
 }
 
