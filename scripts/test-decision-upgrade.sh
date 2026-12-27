@@ -39,9 +39,32 @@ func main(){
  _,err=st.UpsertProjectBrief(ctx,store.ProjectBriefRow{CheckoutPath:p,RecordedAt:time.Now(),Payload:raw});check(err)
 }
 GO
+# Deployments newer than the last release also have native answers.
+if [[ -f "$root/$base/internal/store/owner_cards.go" ]]; then
+  cat > "$root/$base/native.go" <<'GO'
+package main
+import("context";"os";"lcroom/internal/store";"lcroom/internal/model";"lcroom/internal/ownerboard";"encoding/json")
+func main(){
+ ctx:=context.Background()
+ home:=os.Getenv("HOME")
+ p:=home+"/demo"
+ st,err:=store.Open(home+"/profile.sqlite");check(err)
+ defer st.Close()
+ spec:=ownerboard.Spec{Title:"Archived question",Kind:"decision",Detail:"Synthetic example",Key:"archive",Questions:[]ownerboard.Question{{Text:"Confirm?",Options:[]string{"Yes","No"}}}}
+ out,err:=st.ManageOwnerCard(ctx,p,model.SessionSourceClaudeCode,"key",ownerboard.Request{Action:"post",Card:&spec},false);check(err)
+ id:=out["id"].(string)
+ check(st.CommentOwnerCard(ctx,id,"Keep the original",1))
+ check(st.AnswerOwnerCard(ctx,id,ownerboard.Answer{Choices:[]string{"No"},NotesSeen:1,Comment:"Hold for review"}))
+ card,err:=st.OwnerCard(ctx,id);check(err)
+ raw,err:=json.Marshal(card);check(err)
+ check(os.WriteFile(home+"/saved",raw,0600))
+}
+func check(err error){if err!=nil{panic(err)}}
+GO
+fi
 cat > "$root/$candidate/internal/server/upgrade_fixture_test.go" <<'GO'
 package server
-import("testing";"os";"lcroom/internal/config";"lcroom/internal/store";"lcroom/internal/service";"lcroom/internal/events";"lcroom/internal/ownerboard")
+import("testing";"os";"bytes";"encoding/json";"lcroom/internal/config";"lcroom/internal/store";"lcroom/internal/service";"lcroom/internal/events";"lcroom/internal/ownerboard")
 func TestPreviousProfile(t *testing.T){
  home:=os.Getenv("HOME")
  ctx:=t.Context()
@@ -62,8 +85,16 @@ func TestPreviousProfile(t *testing.T){
  s:=New(service.New(cfg,st,events.NewBus(),nil))
  if err=s.migrateDesk(ctx);err!=nil{t.Fatal(err)}
  cards,err:=st.OwnerCards(ctx,[]string{home+"/demo"})
- if err!=nil||len(cards)!=1{t.Fatalf("expected one question, got %d %v",len(cards),err)}
+ if err!=nil{t.Fatal(err)}
+ if before,err:=os.ReadFile(home+"/saved");err==nil {
+    if len(cards)!=2{t.Fatal("expected saved and migrated questions")}
+    if cards[0].Answer!=nil{cards[0],cards[1]=cards[1],cards[0]}
+    after,err:=json.Marshal(cards[1]);if err!=nil||!bytes.Equal(before,after){t.Fatal("prior review, answer or note changed",err)}
+    cards=cards[:1]
+ }else if !os.IsNotExist(err){t.Fatal(err)}
+ if len(cards)!=1{t.Fatalf("expected one question, got %d",len(cards))}
  if i==0{
+ if os.Getenv("LCR_DESK_LOAD")=="1" { checkDeskLoad(t,st,cfg,home+"/demo",home+"/profile.sqlite") }
  if err=st.AnswerOwnerCard(ctx,cards[0].ID,ownerboard.Answer{Choices:[]string{"No"},Comment:"Defer"});err!=nil{t.Fatal(err)}
  }else if cards[0].Answer==nil||cards[0].Answer.Comment!="Defer"{t.Fatal("answer lost")}
  if err=st.Close();err!=nil{t.Fatal(err)}
@@ -71,4 +102,7 @@ func TestPreviousProfile(t *testing.T){
 }
 GO
 (cd "$root/$base" && go run -p 1 fixture.go)
+if [[ -f "$root/$base/native.go" ]]; then
+ (cd "$root/$base" && go run -p 1 native.go)
+fi
 (cd "$root/$candidate" && go test -p 1 -v -count=1 -run '^TestPreviousProfile$' ./internal/server)

@@ -128,23 +128,11 @@ func (s *Server) handleOwnerCards(w http.ResponseWriter, r *http.Request) {
 		} else {
 			payload["briefs"] = briefs
 		}
-		blocks, err := st.HumanBlocks(ctx)
+		controls, err := s.deskControls(r, projects)
 		if err != nil {
 			payload["retained_paths"] = visibleCardPaths(projects)
 		} else {
-			var requests []map[string]any
-			for _, b := range blocks {
-				if !paths[b.Project] {
-					continue
-				}
-				// Request is the host's typed record key, not message text.
-				route := "alt+w in LCR"
-				if strings.HasPrefix(b.Request, "control:") {
-					route = "ctrl+g in LCR"
-				}
-				requests = append(requests, map[string]any{"id": b.ID, "project": b.Project, "title": b.Message, "since": b.Since, "route": route})
-			}
-			payload["requests"] = requests
+			payload["requests"] = controls
 		}
 		// Match the inventory's retained board coverage, including offline checkouts.
 		for _, p := range projects {
@@ -299,10 +287,12 @@ func (s *Server) handleOwnerAnswer(w http.ResponseWriter, r *http.Request) {
 }
 
 type deskControl struct {
-	ID        int64  `json:"id"`
-	Project   string `json:"project"`
-	Title     string `json:"title"`
-	Operation string `json:"-"`
+	ID        int64     `json:"id"`
+	Project   string    `json:"project"`
+	Title     string    `json:"title"`
+	Since     time.Time `json:"since"`
+	Route     string    `json:"route"`
+	Operation string    `json:"-"`
 }
 
 func (s *Server) deskControls(r *http.Request, projects []model.ProjectSummary) ([]deskControl, error) {
@@ -323,8 +313,12 @@ func (s *Server) deskControls(r *http.Request, projects []model.ProjectSummary) 
 	controls := []deskControl{}
 	for _, b := range blocks {
 		if paths[b.Project] {
-			op, _ := strings.CutPrefix(b.Request, "control:")
-			controls = append(controls, deskControl{ID: b.ID, Project: b.Project, Title: b.Message, Operation: op})
+			var op string
+			route := "alt+w in LCR"
+			if id, ok := strings.CutPrefix(b.Request, "control:"); ok {
+				op, route = id, "ctrl+g in LCR"
+			}
+			controls = append(controls, deskControl{ID: b.ID, Project: b.Project, Title: b.Message, Operation: op, Since: b.Since, Route: route})
 		}
 	}
 	return controls, nil

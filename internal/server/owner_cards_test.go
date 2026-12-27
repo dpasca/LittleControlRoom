@@ -395,8 +395,8 @@ func TestDeskWorkerConfirmationSurvivesRestart(t *testing.T) {
 	}
 	claim()
 	h := New(service.New(cfg, st, events.NewBus(), nil)).Handler(ctx)
-	read := func() string {
-		r := httptest.NewRequest("GET", "http://localhost:7777/api/owner-cards?inbox=1", nil)
+	read := func(query string) string {
+		r := httptest.NewRequest("GET", "http://localhost:7777/api/owner-cards?"+query, nil)
 		r.RemoteAddr = "127.0.0.1:1234"
 		r.Header.Set("X-LCR-Board", "1")
 		w := httptest.NewRecorder()
@@ -406,7 +406,7 @@ func TestDeskWorkerConfirmationSurvivesRestart(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	if body := read(); strings.Count(body, "git.submodule_align") != 1 || strings.Contains(body, op.ID) {
+	if body := read("inbox=1"); strings.Count(body, "git.submodule_align") != 1 || strings.Contains(body, op.ID) {
 		t.Fatal(body)
 	}
 	activity, err := st.AgentTaskActivity(ctx, task, time.Now())
@@ -425,8 +425,10 @@ func TestDeskWorkerConfirmationSurvivesRestart(t *testing.T) {
 	}
 	check := func(visible bool) {
 		t.Helper()
-		if body := read(); strings.Contains(body, "git.submodule_align") != visible {
-			t.Fatal(visible, body)
+		for _, query := range []string{"inbox=1", "desk=1"} {
+			if body := read(query); strings.Contains(body, "git.submodule_align") != visible {
+				t.Fatal(query, visible, body)
+			}
 		}
 		r := httptest.NewRequest("POST", fmt.Sprintf("http://localhost:7777/api/owner-controls/%d/open", blocks[0].ID), strings.NewReader("{}"))
 		r.RemoteAddr = "127.0.0.1:1234"
@@ -457,7 +459,7 @@ func TestDeskWorkerConfirmationSurvivesRestart(t *testing.T) {
 	if _, err = st.UpdateControlOperationStatus(ctx, op.ID, control.OperationRunning, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if body := read(); strings.Contains(body, "git.submodule_align") {
+	if body := read("inbox=1"); strings.Contains(body, "git.submodule_align") {
 		t.Fatal(body)
 	}
 	dashboard := []model.AgentTask{task}
