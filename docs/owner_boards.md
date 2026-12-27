@@ -1,9 +1,10 @@
 # Owner boards in Little Control Room
 
 The **Owner boards** link on the local LCR dashboard opens `/boards`.
-Start the usual LCR TUI with its web listener enabled to use the page and
-process review notifications. The review desk handles new LCR cards directly.
-Existing project acceptance boards keep their own answer controls and links.
+Press **alt+d** in the TUI to open the local desk. With mobile access off,
+LCR serves just the desk on an ephemeral loopback port. Personal instruction
+files are optional. Settings → Advanced → User name applies to new sessions.
+The default is empty and displays as “user”. No account details are consulted.
 
 ## Ask for a review
 
@@ -42,10 +43,9 @@ conversation, content and files return the same card on retry. Use a new key
 for a new version. To retire an unanswered review, call `withdraw` with its
 `id` and an `outcome` explaining why.
 
-**Needs you** shows decisions and media reviews together. Explicit
+**Open questions** shows decisions and media reviews together. Explicit
 `impact` values (`release`, `store`, `post`) require a short `blocks` description.
-These blockers come first, then deadlines and older requests. Undated brief
-questions and upcoming information follow. Use the actual options, such as
+These blockers come first, then deadlines and older requests. Upcoming items live in History. Use the actual options, such as
 Accept and Reject, or multiple questions. Nothing is preselected.
 
 - **Comment** sends feedback on its own, even if an option is selected.
@@ -54,11 +54,15 @@ Accept and Reject, or multiple questions. Nothing is preselected.
   A review without questions offers **Finish review** for final feedback.
   Switching cards keeps drafts on this page. Confirmed answers are final.
   A changed note count or changed media blocks a stale answer.
-- Project board rows use their original answer page. LCR reads headings only
-  when the board item identity matches exactly. Offline boards keep the last
-  successful inventory with a timestamp. Current director briefs are prompts
-  to verify in chat. Human requests retain their LCR controls. The page refreshes
-  once a minute when visible and idle, or manually with Refresh.
+- Use **Review in LCR** to request the original host dialog. The browser
+  cannot approve a control operation. **alt+w** lists outstanding human
+  requests. **ctrl+g** opens the current control confirmation.
+- Enable alerts in the desk to receive browser notifications while it is
+  open. Clicking an alert targets its card in an existing desk tab. Without
+  browser permission, use **alt+d**. The desk refreshes while idle.
+- Earlier requests that cannot be safely matched keep their source links
+  during migration. The old inventory is loaded separately. Directors
+  reconcile unresolved requests and conditions before disabling old forms.
 - A manager can link an upcoming item to the director's card using its
   returned ID. Replace `card_EXAMPLE` below. A date does not schedule execution.
 
@@ -78,16 +82,16 @@ Accept and Reject, or multiple questions. Nothing is preselected.
 
 - **History** preserves answers, delivery state and director outcomes. Submit
   saves the choices and comment together and queues one pointer to the exact
-  conversation in the same transaction. The usual mailbox follows a recorded
-  handoff, with a 24-hour delivery deadline. If delivery fails, the saved
-  answer stays available. The director should read it on return.
+  conversation in the same transaction. The mailbox follows a recorded
+  handoff and retries pending answers across restarts without expiry.
+  Comments, ordinary messages and legacy board wakes retain their deadlines.
+  A different open session in the checkout cannot inherit an answer by
+  coincidence. After a retry, check the existing effect before acting.
+  Close with evidence of what changed or a specific blocker.
 
-The desk is a starting point for registered questions. The optional Palace
-feed below adds independent follow-ups. Device automation, human handoffs
-and chat-only questions still need their original surfaces. A newer brief replaces the
-previous snapshot and cannot establish an answer. Avoid repeating the same
-card in brief needs. No titles or votes are inferred from chat. Palace can link
-to `/boards` without maintaining a second count or answer store.
+Use a single card for every decision. Link its immutable ID from a brief.
+Use the separate status and history APIs for integrations. Retain the old
+board and follow-up settings during migration.
 
 The origin or its recorded successor calls
 `{"action":"get","id":"card_EXAMPLE"}`. Reread the whole comment alongside
@@ -240,7 +244,7 @@ legacy_acceptance = true
 ```
 
 Use `legacy_acceptance = true` for the Air Crisis development board, which
-serves **Needs you** and **Ready for you to check** sections and saved choices
+serves **Open questions** and **Ready for you to check** sections and saved choices
 in `/api/state`. Other acceptance boards default to the structured
 `/api/owner` active items. The registry works without a review watch. To
 display the director in that case, optionally supply `director_provider`

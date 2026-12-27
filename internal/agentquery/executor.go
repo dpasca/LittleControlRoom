@@ -599,19 +599,19 @@ func (e *Executor) agentTaskList(ctx context.Context, raw json.RawMessage) (map[
 	if err != nil {
 		return nil, err
 	}
+	blocks := e.taskBlocks(ctx)
 	records := make([]map[string]any, 0, len(tasks))
 	for _, task := range tasks {
 		if !e.taskVisible(task) {
 			continue
 		}
-		if args.AwaitingReview && task.ReviewState() == "" {
+		if args.AwaitingReview && task.DisplayState(nil, blocks).ReviewState() == "" {
 			continue
 		}
 		if originSessionID != "" && task.OriginSessionID != originSessionID && task.OriginSessionKey != originSessionID {
 			continue
 		}
-		record := agentTaskRecord(task)
-		e.addTaskActivity(ctx, task, record)
+		record := e.taskWithActivity(ctx, task, blocks, false)
 		records = append(records, record)
 	}
 	return pageResult("agent_tasks", records, args.Cursor, args.Limit)
@@ -638,9 +638,7 @@ func (e *Executor) agentTaskGet(ctx context.Context, raw json.RawMessage) (map[s
 	if !e.taskVisible(task) {
 		return nil, errors.New("agent task is hidden by the private-category disclosure policy")
 	}
-	record := agentTaskRecord(task)
-	e.addTaskActivity(ctx, task, record)
-	record["workflow"] = task.Workflow
+	record := e.taskWithActivity(ctx, task, e.taskBlocks(ctx), true)
 	response := map[string]any{"agent_task": record}
 	if args.ResultRevision < 0 {
 		return nil, errors.New("result_revision must be positive")
@@ -958,15 +956,32 @@ func queryTimeInRange(at, since, until time.Time) bool {
 	return !at.IsZero() && (since.IsZero() || !at.Before(since)) && (until.IsZero() || !at.After(until))
 }
 
-func (e *Executor) addTaskActivity(ctx context.Context, task model.AgentTask, record map[string]any) {
+func (e *Executor) taskBlocks(ctx context.Context) []model.HumanBlock {
+	if reader, ok := e.reader.(interface {
+		HumanBlocks(context.Context) ([]model.HumanBlock, error)
+	}); ok {
+		blocks, _ := reader.HumanBlocks(ctx)
+		return blocks
+	}
+	return nil
+}
+
+func (e *Executor) taskWithActivity(ctx context.Context, task model.AgentTask, blocks []model.HumanBlock, full bool) map[string]any {
+	var activity map[string]any
 	if reader, ok := e.reader.(interface {
 		AgentTaskActivity(context.Context, model.AgentTask, time.Time) (map[string]any, error)
 	}); ok {
-		activity, err := reader.AgentTaskActivity(ctx, task, e.nowFn())
+		var err error
+		activity, err = reader.AgentTaskActivity(ctx, task, e.nowFn())
 		if err != nil {
-			record["activity"] = map[string]any{"state": "unknown", "error": err.Error()}
-			return
+			activity = map[string]any{"state": "unknown", "error": err.Error()}
 		}
-		record["activity"] = activity
 	}
+	task = task.DisplayState(activity, blocks)
+	record := agentTaskRecord(task)
+	record["activity"] = activity
+	if full {
+		record["workflow"] = task.Workflow
+	}
+	return record
 }

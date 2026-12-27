@@ -13,6 +13,7 @@ import (
 )
 
 type MobileServerStatus struct {
+	DeskURL       string
 	URL           string
 	ListenAddress string
 	BoundAddress  string
@@ -474,4 +475,12 @@ func (m Model) renderMobileServerStatusNotice() string {
 		return ""
 	}
 	return topStatusDangerBadgeStyle.Render(m.mobileServerStatusMessage())
+}
+
+func DeskURL(status MobileServerStatus) string {
+	host, _ := mobileListenHostPort(status.ListenAddress)
+	if url := mobileComputerURL(status); url != "" && (mobileLoopbackHost(host) || mobileWildcardHost(host)) {
+		return strings.TrimRight(url, "/") + "/boards"
+	}
+	return ""
 }

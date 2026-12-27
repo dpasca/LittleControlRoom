@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"lcroom/internal/config"
+	"lcroom/internal/control"
 	"lcroom/internal/events"
 	"lcroom/internal/model"
 	"lcroom/internal/ownerboard"
@@ -117,6 +118,26 @@ func TestOwnerCardDesk(t *testing.T) {
 	msgs, err := st.ListQueuedEngineerMessages(ctx, 10)
 	if err != nil || len(msgs) != 1 || msgs[0].TargetSessionID != "director" || !strings.Contains(msgs[0].Prompt, id) || strings.Contains(msgs[0].Prompt, "device checks") {
 		t.Fatalf("queued %+v %v", msgs, err)
+	}
+	if got := request("/api/owner-cards?inbox=1", "", base, 200); strings.Contains(got, id) || strings.Contains(got, "device checks") {
+		t.Fatal("answer left in inbox")
+	}
+	if err := st.RequeueDeliveringEngineerMessages(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if expired, err := st.ExpireOverdueEngineerMessages(ctx, time.Now().Add(72*time.Hour)); err != nil || len(expired) != 0 {
+		t.Fatalf("expired %v %v", expired, err)
+	}
+	claimed, ok, err := st.ClaimEngineerMessage(ctx, msgs[0].ID, "director")
+	if !ok || err != nil || !claimed.OwnerAnswer() {
+		t.Fatalf("claim %v %v", ok, err)
+	}
+	retried, err := st.RecordEngineerMessageState(ctx, claimed.ID, control.EngineerMessageFailed, "director", "offline", os.ErrNotExist)
+	if err != nil || retried.State != control.EngineerMessageQueued || retried.TargetSessionID != "director" {
+		t.Fatalf("retry %v %v", retried, err)
+	}
+	if ready, err := st.ListQueuedEngineerMessages(ctx, 10); err != nil || len(ready) != 0 {
+		t.Fatal("retry without backoff", err)
 	}
 	if got := request("/api/owner-boards", "", base, 200); !strings.Contains(got, id) || strings.Contains(got, "device checks") || strings.Contains(got, "text.md") {
 		t.Fatal(got)
@@ -271,8 +292,22 @@ func TestOwnerCardDeskSignals(t *testing.T) {
 	st, h, p := reviewFixture(t)
 	ctx := t.Context()
 	writer := projectbrief.Writer{Store: st, CheckoutPath: p, Provider: model.SessionSourceClaudeCode, SessionKey: "caller"}
-	if _, err := writer.Record(ctx, model.ProjectBriefText{Goal: "Check", Now: "Waiting", Next: "Ask", Needs: &model.ProjectBriefNeeds{Question: "Use blue?", Options: []string{"Yes", "No"}, Recommendation: "No", Default: "Wait"}}); err != nil {
+	brief := model.ProjectBriefText{Goal: "Check", Now: "Waiting", Next: "Ask", Needs: &model.ProjectBriefNeeds{Question: "Use blue?", Options: []string{"Yes", "No"}, Recommendation: "No", Default: "Wait"}}
+	if _, err := writer.Record(ctx, brief); err == nil || !strings.Contains(err.Error(), "owner_card") {
+		t.Fatalf("unlinked decision: %v", err)
+	}
+	id := postReview(t, st, p, ownerboard.Spec{Key: "blue", Kind: "decision", Title: "Colour", Detail: "Check the palette", Questions: []ownerboard.Question{{Text: "Use blue?", Options: []string{"Yes", "No"}}}})
+	brief.Needs = &model.ProjectBriefNeeds{OwnerCardID: id}
+	if result, err := writer.Record(ctx, brief); err != nil || result["url"] != "/boards#"+id {
+		t.Fatalf("link %v %v", result, err)
+	}
+	if err := st.BindEngineerSession(ctx, p, model.SessionSourceClaudeCode, "other", "different"); err != nil {
 		t.Fatal(err)
+	}
+	other := writer
+	other.SessionKey = "other"
+	if _, err := other.Record(ctx, brief); err == nil {
+		t.Fatal("unrelated session linked card")
 	}
 	if err := st.RecordHumanBlock(ctx, model.HumanBlock{Project: p, SessionID: "director", Key: "key", Provider: "claude_code", Request: "browser:one", Message: "Confirm identity", Since: time.Now(), PageURL: "https://example.invalid/?secret=1"}); err != nil {
 		t.Fatal(err)
@@ -303,5 +338,119 @@ func TestOwnerCardDeskSignals(t *testing.T) {
 	}
 	if s := get(); strings.Contains(s, "Use blue?") || strings.Contains(s, "Confirm identity") {
 		t.Fatal(s)
+	}
+}
+
+func TestDeskWorkerConfirmationSurvivesRestart(t *testing.T) {
+	st, _, project := reviewFixture(t)
+	ctx := t.Context()
+	workspace := t.TempDir()
+	task, err := st.CreateAgentTask(ctx, model.CreateAgentTaskInput{ID: "agt_worker", Title: "Build", Provider: model.SessionSourceClaudeCode, SessionID: "thread", WorkspacePath: workspace, OriginProjectPath: project, Status: model.AgentTaskStatusActive, Workflow: model.AgentTaskWorkflow{Enabled: true, Phase: "working", WorkerKey: "worker"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = st.RecordAgentTaskActivity(ctx, task.ID, task.SessionID, time.Now(), true); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := json.Marshal(control.GitSubmoduleAlignInput{ParentPath: workspace, SubmodulePath: "assets"})
+	op, err := st.CreateControlOperation(ctx, control.Operation{ID: "lcrop_worker", ProjectPath: workspace, SessionKey: "worker", Provider: "claude_code", Source: "test", Invocation: control.Invocation{Capability: control.CapabilityGitSubmoduleAlign, Args: args}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim := func() {
+		if claimed, ok, err := st.ClaimNextControlOperation(ctx); err != nil || !ok || claimed.ID != op.ID {
+			t.Fatalf("claim %v %v", claimed, err)
+		}
+	}
+	claim()
+	block := model.HumanBlock{Project: workspace, Key: "worker", ControlKey: "worker", Provider: "claude_code", SessionID: "thread", Request: "control:" + op.ID, Message: "Review git.submodule_align", Since: time.Now()}
+	if err = st.RecordHumanBlock(ctx, block); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	cfg.PrivacyMode = true
+	cfg.DataDir = filepath.Dir(project)
+	cfg.DBPath = filepath.Join(cfg.DataDir, "test.sqlite")
+	st.Close()
+	st, err = store.Open(cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err = st.RequeueWaitingControlOperations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = st.ReconcileControlHumanBlocks(ctx); err != nil {
+		t.Fatal(err)
+	}
+	claim()
+	h := New(service.New(cfg, st, events.NewBus(), nil)).Handler(ctx)
+	read := func() string {
+		r := httptest.NewRequest("GET", "http://localhost:7777/api/owner-cards?inbox=1", nil)
+		r.RemoteAddr = "127.0.0.1:1234"
+		r.Header.Set("X-LCR-Board", "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	if body := read(); strings.Count(body, "git.submodule_align") != 1 || strings.Contains(body, op.ID) {
+		t.Fatal(body)
+	}
+	activity, err := st.AgentTaskActivity(ctx, task, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks, err := st.HumanBlocks(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := task.DisplayState(activity, blocks); got.Status != model.AgentTaskStatusNeedsOwner || got.Workflow.Phase != "needs_owner" {
+		t.Fatal(got)
+	}
+	if _, err = st.UpdateControlOperationStatus(ctx, op.ID, control.OperationRunning, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if body := read(); strings.Contains(body, "git.submodule_align") {
+		t.Fatal(body)
+	}
+	if got := task.DisplayState(activity, nil); got.Status != model.AgentTaskStatusWaiting || got.Workflow.Phase != "exited" {
+		t.Fatal(got)
+	}
+}
+
+func TestDeskUpgradeUnlinkedBrief(t *testing.T) {
+	st, _, project := reviewFixture(t)
+	ctx := t.Context()
+	cfg := config.Default()
+	cfg.DataDir = filepath.Dir(project)
+	s := New(service.New(cfg, st, events.NewBus(), nil))
+	n := model.ProjectBriefNeeds{Question: "Proceed?", Options: []string{"Yes", "No"}, Recommendation: "No", Default: "Wait"}
+	brief := model.ProjectBriefText{Goal: "Upgrade", Now: "Prepared", Next: "Verify", Needs: &n}
+	raw, _ := json.Marshal(map[string]any{"Text": brief, "Provider": "claude_code", "SessionID": "director", "Family": project})
+	ok, err := st.UpsertProjectBrief(ctx, store.ProjectBriefRow{CheckoutPath: project, RecordedAt: time.Now(), Payload: raw})
+	if !ok || err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := s.migrateDesk(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cards, err := st.OwnerCards(ctx, []string{project})
+	if err != nil || len(cards) != 1 || cards[0].Questions[0].Text != n.Question {
+		t.Fatalf("converted %v %v", cards, err)
+	}
+	if err = st.AnswerOwnerCard(ctx, cards[0].ID, ownerboard.Answer{Choices: []string{"No"}, Comment: "Defer"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.migrateDesk(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cards, err = st.OwnerCards(ctx, []string{project})
+	if err != nil || len(cards) != 1 || cards[0].Answer.Comment != "Defer" {
+		t.Fatal(cards, err)
 	}
 }

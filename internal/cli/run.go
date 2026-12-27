@@ -1102,6 +1102,16 @@ func runTUI(ctx context.Context, svc *service.Service, mobileListenAddress strin
 	mobileStatus := tui.MobileServerStatus{ListenAddress: mobileListenAddress, Disabled: !mobileEnabled}
 	if mobileEnabled {
 		mobileServer, mobileStatus = startTUIMobileServer(runCtx, svc, codexManager, runtimeManager, mobileListenAddress)
+		mobileStatus.DeskURL = tui.DeskURL(mobileStatus)
+	}
+	if mobileStatus.DeskURL == "" {
+		local, err := server.New(svc).StartDesk(runCtx)
+		if err == nil {
+			mobileStatus.DeskURL = strings.TrimRight(local.URL(), "/") + "/boards"
+			defer stopRunningServer(local)
+		} else {
+			mobileStatus.Error = err.Error()
+		}
 	}
 	mobileStatus.LANAddresses = localPrivateLANIPv4Addresses()
 	defer func() {

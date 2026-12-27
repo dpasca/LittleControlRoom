@@ -92,3 +92,8 @@ footer span {width:100%}
  fieldset label {width:100%}
  .actions button {flex:auto;text-align:center}
 }
+article[id] {scroll-margin-top:1rem}
+article.selected {border-color:var(--mint)}
+#history[aria-pressed=false] {font-size:.92rem;font-weight:400}
+article:not(.active)>button:not(:only-child) {width:auto;flex:none}
+article:has(>button:not(:only-child)) {padding:1rem}

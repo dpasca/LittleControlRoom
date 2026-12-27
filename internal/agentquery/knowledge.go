@@ -39,7 +39,7 @@ func knowledgeTopics() []knowledgeTopic {
 	}, {
 		ID:      "director-coordination",
 		Title:   "Directors, owner approvals and native coordination",
-		Summary: "Run owner approvals from the executing director's own board: click, durable wake, reread the whole saved answer and conditions, act within authority, return a receipt; reconcile saved answers and pending operation IDs after restart or handoff without duplicates; honor stops and enforced provider permission checks.",
+		Summary: "Run owner approvals from the executor’s owner_card on /boards: click, durable wake, reread the whole saved answer and conditions, act within authority, return a receipt; reconcile saved answers and pending operation IDs after restart or handoff without duplicates; honor stops and enforced provider permission checks.",
 	}, {
 		ID:      "task-merge-continue",
 		Title:   "Merging an accepted worker result, then continuing the same worker",

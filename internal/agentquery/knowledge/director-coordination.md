@@ -1,8 +1,7 @@
 # Directors, owner approvals and native coordination
 
 This is built-in operating guidance, not the state of any project. A project's
-own board, owner-answer files and handoff record remain the source of truth for
-what the owner decided. Verify them directly before acting.
+saved owner cards and recorded operations establish what the user decided.
 
 A director coordinates a project that has owner decisions, delegated workers or
 release gates. The owner should see only decisions, permissions and physical
@@ -27,41 +26,22 @@ carry messages between chats.
 
 ## Shared review desk
 
-Use one `owner_card` for a new decision or media review on `/boards` when
-available. If a project board already owns the decision, link to it instead.
-The executing director posts the questions and options, keeps versioned
-previews under `out/review/` in that checkout and shares the returned link.
-A manager can post a dated `upcoming` item with `depends_on` set to that card
-ID. A link or a change in status never grants permission.
+Use one `owner_card` on /boards. The executing session owns it. Link that
+card from other tools. Only the original conversation or a recorded handoff
+can read the full answer. No question belongs only in a chat, board or brief.
+Stage selected pictures and videos in versioned out/review/ files and verify
+them. Set impact for releases, store changes and posts. Include the exact
+version, destination, conditions, consequences, recommendation, default and
+any deadline. Require a confirming click for these sensitive actions.
+Keep needs null in a brief or supply only needs.owner_card_id for the same
+open decision. A machine-resolved Git check remains a status check.
+A note alone never grants permission. Never submit an answer for the user.
+Prove the change before asking for a test or restart. Report every miss.
 
-Give the question a plain title and name what waits in `blocks`. For release,
-store or posting work set `impact` to `release`, `store` or `post`, and supply
-`due` with a timezone if known. Include the version, destination, consequences
-and recommendation. Stage only the selected media in versioned files under
-`out/review/` and verify the copy. Do not expose a whole shared folder.
-If a card or project board owns the question, reference it in the brief's
-next step and normally keep `needs` null for that same question. If a brief
-must repeat your own exact decision, set `needs.owner_card_id` to the immutable
-ID returned by `owner_card`, or set `needs.board_item` to the registered
-`board_id`, active `item_id` and exact `view_revision` from `/api/owner`.
-Writing an ID in prose alone leaves a separate row. Never reuse a link for
-new evidence or an independent decision. Put chat-only decisions on a card.
-Keep personal follow-ups independent and read their current source before acting.
+## Follow through
 
-Use `get` on the original card to read all notes, answers and the entire comment.
-A standalone comment is feedback only. It leaves the question open and
-never authorizes the action, even if its wording sounds positive.
-Never submit an answer for the owner. Record the result with `close` and an
-outcome. Withdraw superseded unanswered reviews before posting a new version.
-See `docs/owner_boards.md` for examples and delivery limits.
-
-## Click, durable wake, reread, act, receipt
-
-1. The owner's click saves an answer on the executing director's own board. A
-   board with a review bridge turns it into a durable `engineer.send_prompt`
-   to that director's exact session. LCR persists the message with a 24-hour
-   delivery deadline, resubmits unfinished deliveries after a host restart,
-   and forwards an exact target replaced by `/handoff` to its successor.
+1. A saved answer queues delivery to the executing session in the same
+   transaction. Pending answers survive restart and sleep without expiry.
 2. The wake is a pointer, not the decision. On waking, reread the actual saved
    owner state, including notes, and decide from that.
 3. Act only inside the approved scope and your granted authority. Preflight the
@@ -126,21 +106,6 @@ Before doing anything else after a restart, resume or `/handoff`:
 5. Choose structure from explicit fields, exact choice values and IDs. Do not
    infer who to interrupt or what is approved from keywords or names.
 
-## New or moved owner boards
-
-The owning director coordinates with the personal assistant (PA) on the shared
-host config and ensures each new or moved board has exactly one `owner_boards`
-entry. Use the exact checkout path, the board's HTTP root on a numeric loopback
-address with an explicit port, and the same stable board ID as its native
-review watch. Update the existing entry when a board moves. See
-`docs/owner_boards.md` for registration and inventory details.
-
-Check the board inventory and separately verify the director's own native review
-watch and any existing delivery receipts you can observe. Report unknown or
-blocked status when evidence is unavailable. Respect operator confirmations.
-Never submit a fake owner answer, create a duplicate watch, or restart LCR just
-to verify.
-
 ## Browser work before delegation
 
 For work that requires sign-in, identify the exact authorized session that
@@ -162,55 +127,13 @@ matches the intended commit hash. Keep temporary or private work and work under
 an explicit hold within its authorized boundary. When any step must wait,
 record the specific exception, its owner, and what will trigger a retry.
 
-## What cannot be guaranteed
+## Delivery limits
 
-- Native durable click-to-wake exists for boards that append the typed
-  review outbox (`lcr.board_review_event.v1`). A director opts one board in
-  with `engineer.board_watch_register` (operator-confirmed, own project and own
-  session only), inspects it with the `engineer.board_watch_status` query and
-  stops it with `engineer.board_watch_unregister`. A registered explicit click
-  queues one durable wake that catches up after an LCR restart while keeping
-  its original 24-hour deadline. The wake only asks for review: reread the
-  saved owner state, including conditional notes. It is not an approval and not
-  external-write authority, and it never fires for note edits. Status
-  separates the board-reported review state from delivery. See
-  `docs/owner_board_click_to_wake.md` for the protocol.
-- A session-bound background watcher is only an optional fallback. It ends with
-  its session, times out and cannot guarantee a wake during sleep or while the
-  session is closed. Do not promise durable subscriptions you do not have.
-- Recipient states differ; report the one you observe rather than assuming.
-  An exact, eligible, idle target can be resumed by LCR for delivery. A
-  `follow_current_session` message waits while no current session is open. A
-  new assignment can use `session_mode: start_if_closed` with an explicit
-  provider and launch approval or a matching saved grant. LCR delivers the
-  original message to an open matching recipient or starts a fresh session.
-  `/deliveries` shows blocked sends and deadlines. A
-  stale exact target fails unless LCR holds a recorded `/handoff` successor to
-  forward to. A busy recipient receives it when idle where that is supported.
-  If the host is asleep or LCR is not running, nothing is processed until LCR
-  runs again, and the original 24-hour expiry still applies. Delivery failures
-  and waits for a missing current session are reported to the sender. Keep the
-  saved pending decision visible to the owner as pending until the executor
-  actually acts on it.
-- Delivering an already-queued native message is a different thing from
-  noticing a new saved answer. LCR has no subscription on a project's board or
-  owner-answer files; the board's review bridge is what turns a click into a
-  queued message. A decision saved without a queued message is found only by
-  rereading state on start, resume or handoff.
-- An empty owner inbox only means no owner action is ready. Keep a separate
-  short progress sentence taken from real receipts: preparing, queued, running,
-  blocked, under review or completed. Do not describe a planned task as running.
-
-## Who owns what
-
-This topic is the runtime-wide behavior every LCR engineer session can read.
-A project's own bootstrap owns the repo-specific parts: board and plan file
-locations and formats, the review-bridge configuration and scripts, ID
-prefixes, ports, the exact owner-state path and the project's handoff record.
-Project docs should link to this topic for the generic rules (executor-owned
-approval, conditions, reconciliation, stops, enforced checks) instead of
-restating them, so the two cannot drift. If they disagree, the enforced
-provider and LCR control behavior win; fix the project copy.
+An ordinary engineer message or a legacy board wake still has a 24-hour
+deadline. Only a native saved answer has durable retries. Use /deliveries
+for delivery evidence. Check for a recorded successor before rerouting.
+Act without a second prompt. Close with a verified effect or an explicit
+blocker. Keep legacy board history readable during migration.
 
 ## Handoff record
 

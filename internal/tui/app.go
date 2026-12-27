@@ -1551,6 +1551,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if key, ok := msg.(tea.KeyMsg); ok && key.String() == "alt+d" {
+		if url := m.mobileServerStatus.DeskURL; url != "" {
+			return m, m.openBrowserURLCmd(url, "open decision desk", "Opened decision desk")
+		}
+		m.status = "Decision desk unavailable. " + m.mobileServerStatus.Error
+		return m, nil
+	}
 	if key, ok := msg.(tea.KeyMsg); ok && (m.reviewHumanBlock != 0 || key.String() == browserAttentionReviewKey) {
 		if next, cmd, handled := m.updateHumanBlockAttention(key); handled {
 			return next, cmd
@@ -3559,6 +3566,19 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if normalizeProjectPath(msg.ProjectPath) == m.currentSelectedProjectPath() {
 					m.status = m.pendingGitSummary(msg.ProjectPath)
 				}
+			}
+			return m, batchCmds(cmds...)
+		case events.ControlReviewRequested:
+			for _, b := range m.visibleHumanBlocks() {
+				if fmt.Sprint(b.ID) == msg.Payload["block_id"] && b.Project == msg.ProjectPath && msg.Payload["operation_id"] == "" {
+					m.reviewHumanBlock = b.ID
+					return m, batchCmds(cmds...)
+				}
+			}
+			c := m.externalControlConfirmation
+			if c != nil && !c.reviewing && c.operation.ID == msg.Payload["operation_id"] && c.operation.ProjectPath == msg.ProjectPath {
+				next, cmd := m.openExternalControlConfirmationReview()
+				return next, batchCmds(append(cmds, cmd)...)
 			}
 			return m, batchCmds(cmds...)
 		case events.ControlProposed:

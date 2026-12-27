@@ -1,5 +1,7 @@
 # Owner-board click-to-wake
 
+Use [owner cards](owner_boards.md) for new questions. This document covers existing board integrations during migration.
+
 Status: implemented in this branch, uncommitted. TODO 1926 tracks follow-ups.
 
 See [Owner boards in Little Control Room](owner_boards.md) for the inventory,

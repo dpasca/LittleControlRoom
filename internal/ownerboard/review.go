@@ -19,7 +19,7 @@ import (
 )
 
 const ToolName = "owner_card"
-const ToolDescription = "Post a decision, review or upcoming item to /boards. Use one stable key per project and version. Link another director's card by ID instead of duplicating their question. Set blocks and impact for prioritization. Read all notes and the full answer with get. Notes are feedback only, never approval. Close with an outcome after review. Use withdraw for an unanswered review. Only the originating conversation or its handoff can read replies or close. No action permissions."
+const ToolDescription = "Post a decision, review or upcoming item to /boards. Use one stable key per project and version. Link another director's card by ID instead of duplicating their question. Set blocks and impact for prioritization. Read all notes and the full answer with get. Notes are feedback only, never approval. Act without waiting for another prompt. Close with verified evidence or an explicit blocker. Use withdraw for an unanswered review. Only the originating conversation or its handoff can read replies or close. No action permissions."
 
 type Request struct {
 	Action  string `json:"action"`

@@ -91,3 +91,18 @@ func TestReportContractLinesReturnsCopy(t *testing.T) {
 		t.Fatal("ReportContractLines() exposed shared state")
 	}
 }
+
+func TestBuiltInDeskRules(t *testing.T) {
+	for name, want := range map[string]string{"": "user", "Alex": "Alex"} {
+		s := &appServerSession{reportContract: true, userName: name}
+		text := s.managedTurnContext()[reportContractContextSource].Value
+		if text != reportContractInstructionsFor(LaunchRequest{ReportContract: true, UserName: name}) {
+			t.Fatal("different contracts")
+		}
+		for _, rule := range []string{"owner_card", "Report every miss", "without a reminder", "Prove the change", "Address the user as \"" + want + "\""} {
+			if !strings.Contains(text, rule) {
+				t.Fatal(rule)
+			}
+		}
+	}
+}

@@ -221,8 +221,8 @@ func TestOwnerBoardsTrackLegacyCardsHandoffAndOfflineReceipts(t *testing.T) {
 		t.Fatalf("an expired wake should still show a pending review: %#v", board.Receipts)
 	}
 	page := read(handler, "/boards", http.StatusOK).Body.String()
-	if !strings.Contains(page, "Choose a name &lt;unsafe&gt;") || !strings.Contains(page, "Notification expired") {
-		t.Fatalf("page did not render the same board safely: %s", page)
+	if strings.Contains(page, "Choose a name") || strings.Contains(page, "Notification expired") || !strings.Contains(page, "Open questions") {
+		t.Fatalf("decision shell included legacy board data or lacked the inbox: %s", page)
 	}
 
 	response := httptest.NewRecorder()

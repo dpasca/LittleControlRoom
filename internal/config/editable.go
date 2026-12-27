@@ -104,6 +104,7 @@ type EditableSettings struct {
 	MobileInputEnabled        bool
 	MobileListenAddress       string
 	HideReasoningSections     bool
+	UserName                  string
 	PrivacyMode               bool
 }
 
@@ -190,7 +191,7 @@ func EditableSettingsFromAppConfig(cfg AppConfig) EditableSettings {
 		MobileInputEnabled:        cfg.MobileInputEnabled,
 		MobileListenAddress:       cfg.MobileListenAddress,
 		HideReasoningSections:     cfg.HideReasoningSections,
-		PrivacyMode:               cfg.PrivacyMode,
+		PrivacyMode:               cfg.PrivacyMode, UserName: cfg.UserName,
 	}
 }
 
@@ -286,6 +287,7 @@ func NormalizeEditableSettings(settings EditableSettings) EditableSettings {
 	if settings.PlaywrightCleanupPolicy == (browserctl.ManagedPlaywrightCleanupPolicy{}) {
 		settings.PlaywrightCleanupPolicy = browserctl.DefaultManagedPlaywrightCleanupPolicy()
 	}
+	settings.UserName = strings.TrimSpace(settings.UserName)
 	settings.MobileListenAddress = strings.TrimSpace(settings.MobileListenAddress)
 	if settings.MobileListenAddress == "" {
 		settings.MobileListenAddress = DefaultMobileListenAddress
@@ -1144,6 +1146,7 @@ func renderEditableSettings(settings EditableSettings) string {
 	lines = append(lines, "")
 	lines = append(lines, fmt.Sprintf("hide_reasoning_sections = %t", settings.HideReasoningSections))
 	lines = append(lines, "")
+	lines = append(lines, fmt.Sprintf("user_name = %q", settings.UserName))
 	lines = append(lines, fmt.Sprintf("privacy_mode = %t", settings.PrivacyMode))
 	lines = append(lines, "")
 	lines = append(lines, fmt.Sprintf("mobile_enabled = %t", settings.MobileEnabled))

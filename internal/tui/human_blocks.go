@@ -67,7 +67,7 @@ func (m Model) pollHumanBlocks() tea.Cmd {
 
 	if prompt := m.externalControlConfirmation; prompt != nil {
 		op := prompt.operation
-		current = append(current, model.HumanBlock{Project: op.ProjectPath, Provider: op.Provider, Key: op.SessionKey, Request: "control:" + op.ID, Message: "Review " + string(op.Capability) + " in the LCR confirmation dialog (ctrl+g)", Since: op.UpdatedAt})
+		current = append(current, model.HumanBlock{Project: op.ProjectPath, Provider: op.Provider, Key: op.SessionKey, ControlKey: op.SessionKey, Request: "control:" + op.ID, Message: "Review " + string(op.Capability) + " in the LCR confirmation dialog (ctrl+g)", Since: op.UpdatedAt})
 	}
 
 	for project, s := range m.codexSnapshots {

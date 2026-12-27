@@ -1,12 +1,14 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"lcroom/internal/events"
 	"lcroom/internal/model"
 	"lcroom/internal/ownerboard"
 	"lcroom/internal/projectbrief"
@@ -74,6 +76,30 @@ func (s *Server) handleOwnerCards(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	payload := map[string]any{"cards": cards}
+	if r.URL.Query().Get("inbox") == "1" {
+		open := make([]ownerboard.Entry, 0, len(cards))
+		for _, c := range cards {
+			if c.State() == "open" && c.Kind != "upcoming" {
+				open = append(open, c)
+			}
+		}
+		controls, err := s.deskControls(r, projects)
+		if err != nil {
+			http.Error(w, "Cannot verify pending confirmations", 500)
+			return
+		}
+		legacy, err := s.svc.Store().ListProjectBriefs(r.Context(), visibleCardPaths(projects))
+		hasLegacy := false
+		for _, b := range legacy {
+			var saved struct{ Text model.ProjectBriefText }
+			if json.Unmarshal(b.Payload, &saved) != nil || saved.Text.Needs != nil {
+				hasLegacy = true
+				break
+			}
+		}
+		writeJSON(w, map[string]any{"compatibility": err != nil || hasLegacy || len(s.svc.Config().OwnerBoards) > 0, "cards": open, "controls": controls, "user": s.svc.Config().UserLabel()})
+		return
+	}
 	if r.URL.Query().Get("desk") == "1" {
 		ctx := r.Context()
 		st := s.svc.Store()
@@ -174,9 +200,9 @@ func (s *Server) handleOwnerMedia(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "preview", time.Time{}, f)
 }
 
-func (s *Server) reviewSubmission(w http.ResponseWriter, r *http.Request) (ownerboard.Entry, bool) {
+func validDeskSubmission(w http.ResponseWriter, r *http.Request) bool {
 	if !allowBoardRequest(w, r) {
-		return ownerboard.Entry{}, false
+		return false
 	}
 	scheme := "http"
 	if r.TLS != nil {
@@ -184,6 +210,13 @@ func (s *Server) reviewSubmission(w http.ResponseWriter, r *http.Request) (owner
 	}
 	if !strings.EqualFold(r.Header.Get("Origin"), scheme+"://"+r.Host) || r.Header.Get("X-LCR-Board") != "1" || r.Header.Get("Content-Type") != "application/json" {
 		http.Error(w, "Submit from the local review desk.", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+func (s *Server) reviewSubmission(w http.ResponseWriter, r *http.Request) (ownerboard.Entry, bool) {
+	if !validDeskSubmission(w, r) {
 		return ownerboard.Entry{}, false
 	}
 	return s.visibleOwnerCard(w, r)
@@ -228,4 +261,89 @@ func (s *Server) handleOwnerAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]any{"saved": true, "id": card.ID})
+}
+
+type deskControl struct {
+	ID        int64  `json:"id"`
+	Project   string `json:"project"`
+	Title     string `json:"title"`
+	Operation string `json:"-"`
+}
+
+func (s *Server) deskControls(r *http.Request, projects []model.ProjectSummary) ([]deskControl, error) {
+	paths, tasks, err := s.attentionScope(r.Context(), s.svc.Config(), projects)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range projects {
+		if p.WorktreePrivate || p.Archived || !p.InScope {
+			delete(paths, p.Path)
+		}
+	}
+	for _, task := range tasks {
+		if task.WorkspacePath != "" && (task.OriginProjectPath == "" || paths[task.OriginProjectPath]) && (task.OriginWorktreePath == "" || paths[task.OriginWorktreePath]) {
+			paths[task.WorkspacePath] = true
+		}
+	}
+	blocks, err := s.svc.Store().HumanBlocks(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	controls := []deskControl{}
+	for _, b := range blocks {
+		if paths[b.Project] {
+			op, _ := strings.CutPrefix(b.Request, "control:")
+			controls = append(controls, deskControl{ID: b.ID, Project: b.Project, Title: b.Message, Operation: op})
+		}
+	}
+	return controls, nil
+}
+
+// Request the existing exact Ctrl+G dialog. No web request can approve an operation.
+func (s *Server) handleDeskControl(w http.ResponseWriter, r *http.Request) {
+	if !validDeskSubmission(w, r) {
+		return
+	}
+	projects, err := s.visibleBriefProjects(r.Context(), s.svc.Config())
+	if err != nil {
+		http.Error(w, "Cannot verify project", 500)
+		return
+	}
+	controls, err := s.deskControls(r, projects)
+	if err != nil {
+		http.Error(w, "Cannot verify confirmation", 500)
+		return
+	}
+	for _, c := range controls {
+		if strconv.FormatInt(c.ID, 10) == r.PathValue("id") {
+			s.svc.Bus().Publish(events.Event{Type: events.ControlReviewRequested, At: time.Now(), ProjectPath: c.Project, Payload: map[string]string{"operation_id": c.Operation, "block_id": strconv.FormatInt(c.ID, 10)}})
+			writeJSON(w, map[string]bool{"requested": true})
+			return
+		}
+	}
+	http.Error(w, "Confirmation no longer available. Refresh the desk.", 409)
+}
+
+// A board link, operator mapping or changed author needs reconciliation.
+// Never manufacture a vote by interpreting a title or a chat transcript.
+func (s *Server) migrateDesk(ctx context.Context) error {
+	cfg := s.svc.Config()
+	projects, err := s.visibleBriefProjects(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	briefs, err := projectbrief.OpenNeeds(ctx, s.svc.Store(), projects)
+	if err != nil {
+		return err
+	}
+	aliases := readDeskAliases(cfg.DataDir)
+	for _, b := range briefs {
+		if _, linked := briefAlias(b, aliases); linked {
+			continue
+		}
+		if err := s.svc.Store().BindLegacyBrief(ctx, b); err != nil {
+			return err
+		}
+	}
+	return nil
 }

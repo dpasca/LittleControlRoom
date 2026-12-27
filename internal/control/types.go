@@ -549,6 +549,12 @@ type EngineerMessage struct {
 	Unattended *UnattendedGrant `json:"unattended,omitempty"`
 }
 
+// OwnerAnswer distinguishes the host's immutable card pointer from notes.
+func (m EngineerMessage) OwnerAnswer() bool {
+	id, ok := strings.CutPrefix(m.OperationID, "owner-card:")
+	return ok && strings.HasPrefix(id, "card_") && !strings.Contains(id, ":") && m.ExpiresAt.IsZero()
+}
+
 // Scheduled reports whether the message is a timed wakeup.
 func (m EngineerMessage) Scheduled() bool { return !m.DeliverAt.IsZero() }
 

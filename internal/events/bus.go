@@ -15,6 +15,7 @@ const (
 	ActionApplied           Type = "action_applied"
 	GitPullProgress         Type = "git_pull_progress"
 	WorktreeRemovalProgress Type = "worktree_removal_progress"
+	ControlReviewRequested  Type = "control_review_requested"
 	ControlProposed         Type = "control_proposed"
 	ClassificationUpdated   Type = "classification_updated"
 	EventsDropped           Type = "events_dropped"

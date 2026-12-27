@@ -16,7 +16,7 @@ import (
 
 const (
 	ToolName        = "record_project_brief"
-	ToolDescription = "Directors and other sessions use this at the end of a turn that changes project state to replace this managed checkout's brief. Write in plain words. Skip small turns. LCR supplies the date, checkout and provider."
+	ToolDescription = "Directors and other sessions use this at the end of a turn that changes project state to replace this managed checkout's brief. Write in plain words. Skip small turns. Use needs null for status. For a decision, post owner_card first, then link only its owner_card_id. LCR supplies the date, checkout and provider."
 	maxText         = 320
 	maxOptions      = 5
 )
@@ -30,18 +30,12 @@ func ToolSchema() map[string]any {
 			"goal": shortText, "now": shortText, "next": shortText,
 			"needs": map[string]any{
 				"type": []string{"object", "null"}, "additionalProperties": false,
-				"description": "The owner's decision, or null. Use an empty deadline if none applies.",
-				"required":    []string{"question", "options", "recommendation", "default", "deadline"},
+				"description": "Use null or link your open owner_card. A machine-resolved Git check may instead supply check, question, options, recommendation, default and deadline.",
+
 				"properties": map[string]any{
 					"question": shortText, "recommendation": shortText, "default": shortText,
-					"options":       map[string]any{"type": "array", "minItems": 2, "maxItems": maxOptions, "items": shortText},
-					"deadline":      map[string]any{"type": "string", "description": "RFC 3339 timestamp or an empty string"},
-					"owner_card_id": map[string]any{"type": "string", "minLength": 6, "maxLength": 128, "description": "Only for the exact same question as your own open LCR review. Use the immutable card ID returned by owner_card. Omit for new versions or additional questions."},
-					"board_item": map[string]any{
-						"type": "object", "additionalProperties": false, "required": []string{"board_id", "item_id", "view_revision"},
-						"description": "Only if the entire question is the same decision as an open item on your own registered project board. Supply its exact active ID and current /api/owner view_revision. Omit if uncertain.",
-						"properties":  map[string]any{"board_id": shortText, "item_id": shortText, "view_revision": shortText},
-					},
+					"options":  map[string]any{"type": "array", "minItems": 2, "maxItems": maxOptions, "items": shortText},
+					"deadline": map[string]any{"type": "string", "description": "RFC 3339 timestamp or an empty string"},
 					"check": map[string]any{
 						"type": "object", "additionalProperties": false, "required": []string{"kind"},
 						"description": "Only use when this exact Git fact resolves the entire owner decision. Checks refer to this checkout's current HEAD or branch.",
@@ -51,6 +45,7 @@ func ToolSchema() map[string]any {
 							"remote_branch": map[string]any{"type": "string", "description": "Exact remote-tracking destination, such as origin/feature, required only for pushed."},
 						},
 					},
+					"owner_card_id": map[string]any{"type": "string", "minLength": 6, "maxLength": 128},
 				},
 			},
 		},
@@ -68,6 +63,16 @@ func (w Writer) Record(ctx context.Context, input model.ProjectBriefText) (map[s
 	reportedAt := time.Now().UTC()
 	if w.Store == nil || w.SessionKey == "" || w.Provider == model.SessionSourceUnknown {
 		return nil, errors.New("project briefs require a managed project session")
+	}
+	// Keep reading legacy briefs, but never create another answer surface.
+	var cardID string
+	if n := input.Needs; n != nil && n.Check == nil {
+		if n.OwnerCardID == "" || n.Question != "" || len(n.Options) != 0 || n.Check != nil || n.BoardItem != nil ||
+			n.Default != "" || n.Recommendation != "" || n.Deadline != "" {
+			return nil, errors.New(`post the question with owner_card first, then send needs {"owner_card_id":"card_…"} only, or needs null for status`)
+		}
+		cardID = n.OwnerCardID
+		input.Needs = nil
 	}
 	if err := validateText(&input); err != nil {
 		return nil, err
@@ -107,13 +112,18 @@ func (w Writer) Record(ctx context.Context, input model.ProjectBriefText) (map[s
 			answered = &value
 		}
 	}
+	if cardID != "" {
+		if err := w.Store.ValidateBriefCard(ctx, cardID, store.EngineerSessionRef{ProjectPath: project.Path, Provider: w.Provider, SessionID: sessionID}); err != nil {
+			return nil, err
+		}
+	}
 	if _, replaced, err := w.Store.EngineerSessionSupersededByKey(ctx, project.Path, w.Provider, w.SessionKey); err != nil {
 		return nil, err
 	} else if replaced {
 		return nil, errors.New("this session was replaced through /handoff")
 	}
 
-	payload, err := json.Marshal(savedBrief{Text: input, Provider: w.Provider, SessionID: sessionID, Family: family, Git: baseline, Answered: answered})
+	payload, err := json.Marshal(savedBrief{Text: input, Provider: w.Provider, SessionID: sessionID, Family: family, Git: baseline, Answered: answered, OwnerCardID: cardID})
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +131,11 @@ func (w Writer) Record(ctx context.Context, input model.ProjectBriefText) (map[s
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"success": true, "saved": saved, "checkout_path": project.Path, "recorded_at": reportedAt}, nil
+	result := map[string]any{"success": true, "saved": saved, "checkout_path": project.Path, "recorded_at": reportedAt}
+	if saved && cardID != "" {
+		result["url"] = "/boards#" + cardID
+	}
+	return result, nil
 }
 
 func validateText(input *model.ProjectBriefText) error {

@@ -275,15 +275,71 @@ func queueReviewMessage(ctx context.Context, tx *sql.Tx, id, mid string, now tim
 	if err != nil {
 		return err
 	}
-	prompt := fmt.Sprintf("Owner review saved. Read owner_card with action get and id %s. Read all notes, every choice and the full comment before acting. Respect holds and required permissions. This notification grants no authority. Record the outcome with owner_card close after review.", id)
+	prompt := fmt.Sprintf("Owner review saved. Read owner_card with action get and id %s. Read all notes, every choice and the full comment before acting. Respect holds and required permissions. This notification grants no authority. Check any previous outcome before acting. Never repeat an action on retry. Record the outcome with owner_card close after review.", id)
 	op := "owner-card:" + id
+	var deadline int64
 	if seq > 0 {
+		deadline = now.Add(EngineerMessageDeliveryDeadline).Unix()
 		op = fmt.Sprintf("%s:note:%d", op, seq)
 		prompt = fmt.Sprintf("Owner left feedback on %s (note %d). Use owner_card get to read all notes and current state. A note is not a decision. Do not infer approval, close the question or take action based on this notice.", id, seq)
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO engineer_messages
 	(id,operation_id,project_path,provider,session_mode,requested_target_session_id,target_session_id,prompt,state,created_at,updated_at,expires_at)
 	VALUES(?,?,?,?,'resume_or_new',?,?,?,'queued',?,?,?)`,
-		mid, op, target.ProjectPath, target.Provider, ref.SessionID, target.SessionID, prompt, now.Unix(), now.Unix(), now.Add(EngineerMessageDeliveryDeadline).Unix())
+		mid, op, target.ProjectPath, target.Provider, ref.SessionID, target.SessionID, prompt, now.Unix(), now.Unix(), deadline)
 	return err
+}
+
+// ValidateBriefCard binds a reference to its author or recorded successor.
+// No question or answer is copied into the brief, even if the card closes concurrently.
+func (s *Store) ValidateBriefCard(ctx context.Context, id string, author EngineerSessionRef) error {
+	invalid := errors.New("needs.owner_card_id must identify your own open decision or review. Post it with owner_card or use needs null")
+	e, owner, err := scanReview(s.db.QueryRowContext(ctx, reviewSelect+"WHERE c.id=? AND c.project_path=?", id, author.ProjectPath))
+	if err != nil || e.Kind == "upcoming" || e.State() != "open" {
+		return invalid
+	}
+	dest, pending, err := s.ResolveEngineerSessionSuccessor(ctx, owner)
+	if err != nil || pending || dest != author {
+		return invalid
+	}
+	return nil
+}
+
+// Bind only a current, independently answerable brief. Preserve its original
+// text in the payload. A concurrent report or a previous migration wins.
+func (s *Store) BindLegacyBrief(ctx context.Context, b *model.ProjectBrief) error {
+	n := b.Needs
+	if n == nil || n.Check != nil || n.BoardItem != nil || n.OwnerCardID != "" || b.NewerSession || b.AuthorSessionID == "" {
+		return nil
+	}
+	spec := ownerboard.Spec{Kind: "decision", Key: fmt.Sprintf("brief-%d", b.RecordedAt.UnixNano()), Title: b.Goal, Due: n.Deadline,
+		Detail:    b.Now + "\nRecommendation · " + n.Recommendation + "\nIf unanswered · " + n.Default,
+		Questions: []ownerboard.Question{{Text: n.Question, Options: n.Options}}}
+	if spec.Validate() != nil {
+		return nil
+	}
+	body, _ := json.Marshal(spec)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	id := "card_" + rand.Text()
+	res, err := tx.ExecContext(ctx, `INSERT INTO owner_cards(id,project_path,card_key,provider,session_id,spec,media,created_at)
+ SELECT ?,checkout_path,?,?,?,?, '[]',? FROM project_briefs
+ WHERE checkout_path=? AND recorded_at=? AND json_extract(payload,'$.Text.needs.owner_card_id') IS NULL
+ AND EXISTS(SELECT 1 FROM engineer_session_bindings WHERE project_path=? AND provider=? AND provider_session_id=?)
+ AND NOT EXISTS(SELECT 1 FROM owner_cards WHERE project_path=? AND provider=? AND session_id=? AND closed_at=0)
+ ON CONFLICT(project_path,card_key) DO NOTHING`, id, spec.Key, b.Provider, b.AuthorSessionID, string(body), b.RecordedAt.Unix(), b.CheckoutPath, b.RecordedAt.UnixNano(), b.CheckoutPath, b.Provider, b.AuthorSessionID, b.CheckoutPath, b.Provider, b.AuthorSessionID)
+	if err != nil {
+		return err
+	}
+	if count, err := res.RowsAffected(); err != nil || count != 1 {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE project_briefs SET payload=json_set(payload,'$.Text.needs.owner_card_id',?) WHERE checkout_path=? AND recorded_at=?", id, b.CheckoutPath, b.RecordedAt.UnixNano())
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
