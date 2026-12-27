@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -144,6 +146,169 @@ func TestRestartAcrossHostnameChange(t *testing.T) {
 			}
 			if s, err := os.Readlink(filepath.Join(dir, "SingletonSocket")); err != nil || s != app {
 				t.Fatal("changed unrelated link")
+			}
+		})
+	}
+}
+
+func TestRestartLiveBrowserAfterHostnameChange(t *testing.T) {
+	for _, tc := range []string{"same session", "browser removes lock", "PID reused", "different parent", "unknown browser", "other profile", "second holder", "session changed", "lock changed", "lock replaced on exit", "shutdown refused"} {
+		t.Run(tc, func(t *testing.T) {
+			state := ManagedPlaywrightState{SessionKey: "requester", ProfileKey: "isolated-live", Provider: "claude_code", ProjectPath: "/example", MCPPID: os.Getpid()}
+			data, dir := managedLifetimeDataDir(t, state.ProfileKey, state)
+			profile := dir
+			if tc == "other profile" {
+				profile = t.TempDir()
+			}
+			var pid int
+			var owner managedBrowserLaunchOwner
+			if tc == "same session" {
+				// Exercise the real guard -> exec transition and macOS kernel
+				// birth time, using a temporary process instead of Chrome.
+				t.Setenv("LCR_TEST_BROWSER_LAUNCHER", "1")
+				cmd := exec.Command(os.Args[0], "-test.run=^TestManagedBrowserLauncherProcess$", "--",
+					ManagedBrowserLaunchCommand, "/bin/sh", profile, "--session-key", state.SessionKey, "--",
+					"-c", "echo ready; "+fakeBrowserLoop(false), "fake-chromium", "--user-data-dir="+profile)
+				cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+				stdout, err := cmd.StdoutPipe()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := cmd.Start(); err != nil {
+					t.Fatal(err)
+				}
+				pid = cmd.Process.Pid
+				done := make(chan struct{})
+				go func() { _ = cmd.Wait(); close(done) }()
+				t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
+				var ready string
+				if _, err := fmt.Fscanln(stdout, &ready); err != nil || ready != "ready" {
+					t.Fatal(ready, err)
+				}
+				var ok bool
+				owner, ok = readManagedBrowserLaunchRecord(dir)
+				if !ok || owner.PID != pid || !matchesGuardedProcess(owner) {
+					t.Fatal("guarded exec identity lost", owner)
+				}
+			} else {
+				pid = startFakeManagedBrowser(t, profile, false)
+				owner = managedBrowserLaunchOwner{LocalOrigin: localLaunchOrigin(dir), PID: pid, ParentPID: os.Getpid(), SessionKey: state.SessionKey, LaunchedAt: time.Now()}
+			}
+			state.BrowserPID = pid
+			if tc == "unknown browser" {
+				state.BrowserPID = 0
+			}
+			if tc == "different parent" {
+				state.MCPPID++
+			}
+			putState := func() {
+				if err := writeManagedPlaywrightStateFor(data, state.SessionKey, state); err != nil {
+					t.Fatal(err)
+				}
+			}
+			putState()
+			owner.Host = "previous-name.local"
+			if tc == "PID reused" {
+				owner.LaunchedAt = owner.LaunchedAt.Add(-time.Hour)
+			}
+			owner.ExpiresAt = owner.LaunchedAt.Add(time.Minute)
+			b, err := json.Marshal(owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, managedBrowserLaunchOwnerFile), b, 0600); err != nil {
+				t.Fatal(err)
+			}
+			lock := filepath.Join(dir, "SingletonLock")
+			target := fmt.Sprintf("%s-%d", owner.Host, pid)
+			if err := os.Symlink(target, lock); err != nil {
+				t.Fatal(err)
+			}
+			stamp := unix.NsecToTimespec(owner.LaunchedAt.Add(time.Second).UnixNano())
+			if err := unix.UtimesNanoAt(unix.AT_FDCWD, lock, []unix.Timespec{stamp, stamp}, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+				t.Fatal(err)
+			}
+			oldNow, oldTable, oldLookup, oldSignal := managedLaunchNow, managedProcessTable, managedProcessLookup, managedBrowserSignal
+			t.Cleanup(func() {
+				managedLaunchNow, managedProcessTable, managedProcessLookup, managedBrowserSignal = oldNow, oldTable, oldLookup, oldSignal
+			})
+			managedLaunchNow = func() time.Time { return time.Now().Add(2 * time.Minute) }
+			calls, signals := 0, 0
+			replaceLock := func() {
+				if err := os.Remove(lock); err != nil {
+					t.Fatal(err)
+				}
+				if tc != "browser removes lock" {
+					if err := os.Symlink("elsewhere-1234", lock); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			managedProcessTable = func() ([]managedProcessInfo, error) {
+				calls++
+				if calls == 2 && (tc == "lock replaced on exit" || tc == "browser removes lock") {
+					replaceLock()
+				}
+				ps, err := oldTable()
+				if calls == 1 {
+					ps = append(ps, managedProcessInfo{PID: 99999999, PPID: pid, PGID: pid, Args: "helper --type=renderer --user-data-dir=" + dir})
+					if tc == "second holder" {
+						ps = append(ps, managedProcessInfo{PID: 99999998, Args: "chrome --user-data-dir=" + dir})
+					}
+				}
+				return ps, err
+			}
+			managedProcessLookup = func(id int) (managedProcessInfo, bool, error) {
+				if tc == "lock changed" {
+					replaceLock()
+				}
+				if tc == "session changed" {
+					state.MCPPID++
+					putState()
+				}
+				return oldLookup(id)
+			}
+			managedBrowserSignal = func(id int, sig syscall.Signal) error {
+				if id != pid || sig != syscall.SIGTERM {
+					t.Fatalf("unexpected signal %d to %d", sig, id)
+				}
+				signals++
+				if tc == "shutdown refused" {
+					return syscall.EPERM
+				}
+				return oldSignal(id, sig)
+			}
+			got, err := RestartManagedPlaywrightSessionBrowser(data, state.SessionKey)
+			if tc == "same session" || tc == "browser removes lock" {
+				if err != nil || signals != 1 || len(got.Terminated) != 1 || !got.Terminated[0].Graceful || got.Terminated[0].Forced || !processGone(pid) {
+					t.Fatal(got, signals, err)
+				}
+				if _, err := os.Lstat(lock); !os.IsNotExist(err) {
+					t.Fatal("lock survived", err)
+				}
+				stored, err := ReadManagedPlaywrightState(data, state.SessionKey)
+				if err != nil || stored.BrowserPID != 0 || stored.MCPPID != state.MCPPID {
+					t.Fatal(stored, err)
+				}
+				if (tc == "same session") != (len(got.RemovedSingletonFiles) == 1) {
+					t.Fatal(got)
+				}
+				return
+			}
+			if err == nil || len(got.RemovedSingletonFiles) > 0 {
+				t.Fatal("unsafe release", got)
+			}
+			if tc == "lock changed" || tc == "lock replaced on exit" {
+				target = "elsewhere-1234"
+			}
+			if current, _ := os.Readlink(lock); current != target {
+				t.Fatal("changed lock", current)
+			}
+			if tc != "shutdown refused" && tc != "lock replaced on exit" && signals != 0 {
+				t.Fatal("signalled on ambiguity")
+			}
+			if tc != "lock replaced on exit" && processGone(pid) {
+				t.Fatal("unexpected exit")
 			}
 		})
 	}

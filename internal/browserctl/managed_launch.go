@@ -81,6 +81,8 @@ func parseManagedBrowserLaunchArgs(args []string) (string, string, string, []str
 	return "", "", "", nil, false
 }
 
+var managedLaunchNow = time.Now
+
 const managedBrowserLaunchOwnerFile = ".lcr-launch-owner.json"
 
 // managedBrowserLaunchOwner records the latest guarded launch on a profile.
@@ -129,7 +131,7 @@ func reserveManagedBrowserLaunchForSession(profileDir, sessionKey string, args [
 	if err != nil {
 		return err
 	}
-	now := time.Now()
+	now := managedLaunchNow()
 	owner, err := json.Marshal(managedBrowserLaunchOwner{
 		LocalOrigin: localLaunchOrigin(profileDir),
 		Host:        host,
@@ -189,7 +191,7 @@ func checkManagedBrowserProfileOwner(profileDir string) error {
 		// This lease only covers startup. Chromium's own singleton protects
 		// the running browser thereafter. Expiry prevents a failed launch's
 		// old PID from blocking the profile after the OS reuses that PID.
-		if time.Now().Before(owner.ExpiresAt) {
+		if managedLaunchNow().Before(owner.ExpiresAt) {
 			if owner.Host != localHost {
 				return fmt.Errorf("cannot verify the managed browser launch host")
 			}

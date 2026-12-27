@@ -5,9 +5,23 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
+
+// The launcher writes its reservation immediately before exec, preserving
+// the PID and kernel start time. A later birth means the PID was reused.
+func matchesGuardedProcess(owner managedBrowserLaunchOwner) bool {
+	info, err := unix.SysctlKinfoProc("kern.proc.pid", owner.PID)
+	if err != nil || info == nil || int(info.Proc.P_pid) != owner.PID ||
+		int(info.Eproc.Ppid) != owner.ParentPID || int(info.Eproc.Pgid) != owner.PID {
+		return false
+	}
+	start := time.Unix(info.Proc.P_starttime.Unix())
+	age := owner.LaunchedAt.Sub(start)
+	return age >= 0 && age <= 10*time.Second
+}
 
 // A hostname can change on a network transition. Bind the guarded launch
 // to this boot and this local directory without persisting the boot ID.

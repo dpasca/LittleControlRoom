@@ -6,12 +6,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
 
 // recoverRenamedHost is exclusively for explicit restart under .lcr-launch.lock.
-// Never treat a foreign PID as a local termination target, even on a match.
+// A hostname mismatch needs same-boot launch evidence even for a live PID.
 func recoverRenamedHost(dataDir string, state ManagedPlaywrightState, restart *ManagedBrowserRestart) (bool, error) {
 	dir := restart.ProfileDir
 	path := filepath.Join(dir, "SingletonLock")
@@ -47,32 +48,82 @@ func recoverRenamedHost(dataDir string, state ManagedPlaywrightState, restart *M
 		return blocked("no matching local launch evidence for this session and boot")
 	}
 	if owner.LaunchedAt.IsZero() || !owner.ExpiresAt.Equal(owner.LaunchedAt.Add(time.Minute)) ||
-		!time.Now().After(owner.ExpiresAt) || before.ModTime().Before(owner.LaunchedAt) || before.ModTime().After(owner.ExpiresAt) {
+		!managedLaunchNow().After(owner.ExpiresAt) || before.ModTime().Before(owner.LaunchedAt) || before.ModTime().After(owner.ExpiresAt) {
 		return blocked("startup reservation still active or inconsistent with the lock")
 	}
 
-	// Reject even unrelated PID reuse here. Only ESRCH proves absence.
-	processes, err := managedProcessTable()
-	if err != nil {
-		return blocked("cannot check running browsers")
-	}
-	for _, p := range processes {
-		if p.PID == pid || isManagedBrowserMainProcess(p, dir) || (p.PID != state.MCPPID && p.PID != state.OwnerPID && processMayReferenceProfile(p, dir)) {
-			return blocked("live process may own the profile")
+	// Under the launch mutex, distinguish the exact session's live Chromium
+	// tree from other users of this profile. After a graceful exit repeat
+	// the checks before releasing any lock that Chrome left behind.
+	closed := false
+	for {
+		processes, err := managedProcessTable()
+		if err != nil {
+			return blocked("cannot check running browsers")
 		}
-	}
-	if !exclusiveRestartSession(dataDir, state) {
-		return blocked("competing or unverifiable browser session")
-	}
-	latest, err := os.ReadFile(ownerPath)
-	if err != nil || string(latest) != string(raw) || owner.LocalOrigin != localLaunchOrigin(dir) ||
-		!errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
-		return blocked("launch evidence or PID changed during restart")
-	}
-	current, linkErr := os.Readlink(path)
-	after, err := os.Lstat(path)
-	if err != nil || linkErr != nil || !os.SameFile(before, after) || current != target || !before.ModTime().Equal(after.ModTime()) {
-		return blocked("lock changed during restart")
+		live, helpers := false, false
+		for _, p := range processes {
+			if p.PID == pid {
+				if closed || !matchesSessionBrowser(p, state, owner, dir) {
+					return blocked("live PID does not match the session's guarded browser")
+				}
+				live = true
+				continue
+			}
+			if !closed && p.PPID == pid && p.PGID == pid && strings.Contains(p.Args, " --type=") {
+				helpers = true
+				continue // Chromium helpers of this exact process group
+			}
+			if isManagedBrowserMainProcess(p, dir) || (p.PID != state.MCPPID && p.PID != state.OwnerPID && processMayReferenceProfile(p, dir)) {
+				return blocked("live process may own the profile")
+			}
+		}
+		if helpers && !live {
+			return blocked("browser helpers still reference this process group")
+		}
+		if live {
+			p, alive, err := managedProcessLookup(pid)
+			if err != nil || !alive || !matchesSessionBrowser(p, state, owner, dir) {
+				return blocked("browser identity changed during restart")
+			}
+		}
+		if !exclusiveRestartSession(dataDir, state) {
+			return blocked("competing or unverifiable browser session")
+		}
+		latest, err := os.ReadFile(ownerPath)
+		if err != nil || string(latest) != string(raw) || owner.LocalOrigin != localLaunchOrigin(dir) {
+			return blocked("launch evidence changed during restart")
+		}
+		current, linkErr := os.Readlink(path)
+		after, err := os.Lstat(path)
+		if closed && errors.Is(err, os.ErrNotExist) && errors.Is(linkErr, os.ErrNotExist) {
+			return true, checkManagedBrowserProfileOwner(dir)
+		}
+		if err != nil || linkErr != nil || !os.SameFile(before, after) || current != target || !before.ModTime().Equal(after.ModTime()) {
+			return blocked("lock changed during restart")
+		}
+		if !live {
+			if !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+				return blocked("PID still present or unverifiable")
+			}
+			break
+		}
+		// Recheck immediately before signalling. No group kill, escalation,
+		// or general profile cleanup on a changed hostname.
+		if !matchesGuardedProcess(owner) {
+			return blocked("cannot confirm the original browser process")
+		}
+		if err := managedBrowserSignal(pid, syscall.SIGTERM); err != nil {
+			return blocked("could not request graceful browser shutdown")
+		}
+		if !waitManagedProcessExit(pid, managedBrowserTerminateGrace) {
+			return blocked("browser did not exit gracefully")
+		}
+		closed = true
+		restart.Terminated = append(restart.Terminated, ManagedBrowserTermination{
+			PID: pid, PGID: pid, Graceful: true, Reason: "session restart after local hostname change",
+		})
+		defer clearManagedBrowserFromSessionStates(dataDir, state.ProfileKey, pid)
 	}
 	// Unlink only the proven orphan. Chromium manages its own socket and
 	// cookie on startup. Never follow or remove their targets.
@@ -81,6 +132,12 @@ func recoverRenamedHost(dataDir string, state ManagedPlaywrightState, restart *M
 	}
 	restart.RemovedSingletonFiles = []string{"SingletonLock"}
 	return true, checkManagedBrowserProfileOwner(dir)
+}
+
+func matchesSessionBrowser(p managedProcessInfo, state ManagedPlaywrightState, owner managedBrowserLaunchOwner, dir string) bool {
+	return p.PID == owner.PID && p.PID == state.BrowserPID && p.PGID == p.PID &&
+		p.PPID == owner.ParentPID && p.PPID == state.MCPPID &&
+		isManagedBrowserMainProcess(p, dir) && strings.Count(p.Args, " --user-data-dir") == 1
 }
 
 func exclusiveRestartSession(dataDir string, expected ManagedPlaywrightState) bool {
