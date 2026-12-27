@@ -378,17 +378,10 @@ func populateCodexHomeOverlay(overlayRoot, sourceHome string, shadowPlaywright, 
 }
 
 func mirrorCodexHomeEntries(overlayRoot, sourceHome string, shadowSkills bool) error {
-	info, err := os.Stat(sourceHome)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return fmt.Errorf("stat codex home: %w", err)
+	// The first rollout must survive disposal of this launch's overlay.
+	if err := os.MkdirAll(filepath.Join(sourceHome, "sessions"), 0o700); err != nil {
+		return fmt.Errorf("prepare persistent Codex sessions: %w", err)
 	}
-	if !info.IsDir() {
-		return fmt.Errorf("codex home is not a directory: %s", sourceHome)
-	}
-
 	entries, err := os.ReadDir(sourceHome)
 	if err != nil {
 		return fmt.Errorf("read codex home: %w", err)
