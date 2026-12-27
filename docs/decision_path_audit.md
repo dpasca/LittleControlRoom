@@ -1,5 +1,10 @@
 # One place to decide · audit and removal proposal · 27 December 2026
 
+**Rollout held.** The [isolated checks](#isolated-verification)
+met the speed threshold on three profiles. The [updated count](#recount-against-the-approved-scope)
+has 987 additional production lines across three repositories before retirement.
+No net reduction or end-to-end pass has been demonstrated yet.
+
 **Keep the saved owner card and retire competing places to answer.** Even perfect mailbox delivery would have missed the Final Freeway backup. An answer reached Integration in two seconds, but its destination checkout had gone. Closing a card currently proves only that someone recorded an outcome.
 
 **Decision summary.** The slowest sampled receipt read fell from 8.34 s to 16 ms in a read-only comparison. Live code is unchanged. Of 53 confirmations, one board registration becomes unnecessary and up to eight model selections might be redundant. See measurements below.
@@ -111,7 +116,7 @@ Read-only replay at 02:36 CET, one snapshot, same Go SQLite 3.51.2 driver, load 
 | Mech | 177 → 20 | 8.335 s | 13.93 / 15.59 ms |
 | Store | 21 → 20 | 1.174 s | 0.51 / 0.47 ms |
 
-**Proposed speed gate, pending.** Serve the page and open cards without external refresh, history or receipt locks. Use the existing index for compatibility reads and coalesce background refreshes. For a synthetic run on 12 cores at sustained one-minute load ≥18.5, replay 30 cold and 30 warm synthetic opens per profile with ≥7,747 messages, ≥212 board events, concurrent inventory reads and one offline source. Log load, plans, failures and raw times. Require p95 ≤1 s for each local desk endpoint and ≤2 s to usable answer controls, zero timeouts and identical visible items. Test degraded sources separately from media readiness. The page-level gate remains untested.
+**Speed gate as specified before implementation.** Serve the page and open cards without external refresh, history or receipt locks. Use the existing index for compatibility reads and coalesce background refreshes. For a synthetic run on 12 cores at sustained one-minute load ≥18.5, replay 30 cold and 30 warm synthetic opens per profile with ≥7,747 messages, ≥212 board events, concurrent inventory reads and one offline source. Log load, plans, failures and raw times. Require p95 ≤1 s for each local desk endpoint and ≤2 s to usable answer controls, zero timeouts and identical visible items. Test degraded sources separately from media readiness. See the candidate measurements below for the isolated runs.
 
 </details>
 
@@ -201,7 +206,8 @@ Grouped by source date. P denotes the nine Production reports `reports/2026-12-2
 
 ## Candidate verification notes · 27 December
 
-Both scope choices were approved. This covers the isolated build and a later
+Both scope choices were approved without notes or comment on
+`card_56WRGACWVUDAG2VW6GRKIVUK4Q`. This covers the isolated build and a later
 proposal only. Keep the rollout on hold. The restart needs a separate decision
 after synthetic evidence and independent review. Deletion remains subject to
 seven consecutive clean days.
@@ -224,3 +230,131 @@ the exited turn as waiting. Keep the underlying task and permissions intact.
 notice both carried the same request on 27 December. Group by host request
 identity. A human-only action remains with the original profile. Neither a
 relay nor a second notification grants permission.
+
+### Isolated verification
+
+Candidate `d78a8b7b`. The 03:06 and 03:53 CET notifications each arrived twice, once from the
+human handoff and once from its turn ending. An unrelated worker result
+also arrived in the review thread. Each handoff was relayed once. The
+duplicated callback path remains a risk.
+
+**Busy host.** The Mac reported 12 logical cores. Every sampled one-minute
+load exceeded the 18.5 threshold. Each profile used 7,747 synthetic mailbox
+messages, 212 events, one unavailable loopback board and simultaneous
+inventory reads. Every inventory check returned 20 receipts. All timings
+below are nearest-rank p95 in milliseconds, 30 samples per column. HTTP
+pairs use a new connection then reuse. The last pair measures a distinct
+browser document then a refresh with enabled radio and submit controls.
+The browser reused its profile and process. No real decisions were tested.
+
+| Profile and time CET | One-minute load before and after browser loop | HTML | Inbox | Usable controls |
+|---|---|---|---|---|
+| Fresh 04:09 | 43.45 → 38.68 | 1.67 / 3.92 | 11.22 / 8.19 | 41 / 13 |
+| Release v0.8.12 04:11 | 35.99 → 35.11 | 2.22 / 4.08 | 6.46 / 19.27 | 53 / 45 |
+| Pre-change 1e6a10d4 04:12 | 27.06 → 28.33 | 1.53 / 0.82 | 5.76 / 10.06 | 35 / 13 |
+
+[Raw HTTP timings](decision_desk_timings.csv) contain 360 measurements.
+No endpoint timeout or ID mismatch. Start and end loads for the complete
+fixture runs were 51.81 → 37.66, 35.46 → 37.21 and 37.21 → 27.76.
+The browser test opened unique document URLs in a disposable tab, checked
+the document changed, waited for the selected form and verified refresh
+success. Earlier hash-only measurements and a frame blocked by the site's
+security policy are excluded. Both upgrades preserved the saved board
+observation, mobile and privacy settings, then set and cleared the name.
+The baseline also preserved the prior native card, note and answer byte for
+byte. Its unresolved answer correctly prevented automatic brief migration.
+The first test expected two cards too early. The corrected test checks
+preservation first, then records a synthetic outcome and verifies one
+migration on repeat opens. The browser saved No with the comment Defer
+on both upgraded profiles. The fresh fixture saved Share without publishing.
+
+Reproduce endpoint checks at the candidate commit with
+`LCR_DESK_LOAD=1 go test -count=1 -v -run '^TestDeskLocalProfile$' ./internal/server`
+and `LCR_DESK_LOAD=1 bash scripts/test-decision-upgrade.sh REV` for each
+revision above. Add `LCR_SYNTHETIC_DESK=1` for the temporary interactive
+fixture. The upgrade harness uses the committed tree.
+
+**Visibility and alerts.** The server tests cover the original operation
+after reopening the database, ignored names and paths, forgotten workspaces,
+private task descendants, nested workers in reverse order, cycles and
+missing origins. Hidden confirmations have one aggregate count with no
+name, path, operation ID or open authority. The service already runs
+`StartHumanBlockNotices` in serve and TUI. It sends once per recorded
+recipient through task ownership and dispatch links, respecting a stopped
+caller. No recipient is invented for an unbound worker. TestHumanBlockDirectorChain
+checks two passes and one message per caller. The restart test checks one
+message to the original director after three hidden-workspace passes. This does not prove a retired
+destination can receive it.
+
+Node exercised a 700 ms acknowledgment under the three-second deadline,
+a silent tab, rejection, failed fetch, missing card, late response, another
+ready tab, and an unsent draft while a new decision and a host action arrived.
+Only a rendered target acknowledges. A failed or late client leaves a
+fallback. With no desk tab the TUI displays its count and existing host
+requests. Browser delivery requires an open tab and permission.
+
+Ten runs of TestDeskConcurrentAnswers raced two conflicting HTTP answers
+to one question. Each race returned one success and one conflict, with the
+winning comment intact and exactly one queued pointer to its director.
+The restart and hidden-worker notice test also passed ten consecutive runs.
+
+**Delivery limits.** TestDeskActionThroughMailbox checks exact idle resume,
+busy deferral, handoff, restart, duplicate/conflicting answers, note content,
+a simulated 72-hour time jump, the TUI count and a local outcome marker.
+TestDeskUncertainHandoff checks interrupted and late-requeued answers.
+The mailbox and database are real. The provider is a test double and the
+harness writes the marker. A brief-time check of unclosed work cannot prove
+execution when a director never reports back. Real provider action, physical
+sleep, a native notification click, grouped session actions, joint migration
+and independent end-to-end testing remain open. No restart request.
+
+### Recount against the approved scope
+
+Production only, excluding tests, Markdown, docs and the upgrade harness.
+A plus sign in the current column is growth. Each projected cut below is
+conditional on reconciliation, seven clean days, draining old grants and
+keeping all records readable. These are inspection estimates, not removals.
+
+| Candidate and baseline | Current additions / deletions | Current net | Remaining candidate lines | Net if all candidates go before replacement work |
+|---|---|---:|---:|---:|
+| LCR d78a8b7b vs c3ed1df2 | 1,056 / 493 | +563 | 924 | −361 |
+| Palace 7fd51c6 vs 8aa2b3b | 304 / 70 | +234 | 394 | −160 |
+| Shared boards d97d1ad577 vs 38a1509bbc | 203 / 13 | +190 | 224 | −34 |
+| Total | 1,563 / 576 | +987 | 1,542 | −555 |
+
+The initial estimate understated the replacement cost. LCR alone is ten
+lines smaller than 5f00202d. Sharing project selection removed duplicate
+filters. The earlier 116 desk lines are already reflected in the diff.
+They cannot be counted again. Keep the loopback URL validator. The three
+grant stores and follow-up clients alone leave little margin. The first
+estimate omitted the UI and launch paths for those same three grants.
+
+<details>
+<summary>Non-overlapping code ranges for the proposed cuts</summary>
+
+- LCR at d78a8b7b. Grant stores 579. Follow-up client 121 from
+  server/owner_followups.go and ownerboard/followups.go 15–87.
+  Grant-only wiring 224 under internal. In tui/external_control.go count
+  26–28, 56–58, 106–114, 135–137, 146–157, 217–219, 226–274, 430–441 and
+  450–452. In tui/project_collaboration.go count 66–74, 136–141, 277–285
+  and 296–308. In boss/control_permission_dialog.go count 31–33, 47–49,
+  86–94, 124–129, 162–167 and 215–230. Also agentcontrol/executor.go
+  394–406 and 448–450, service/agent_task_repository.go 192–196,
+  model/agent_task_result.go 78–88 and 108–113, tui/control_bridge.go
+  1348–1356. Preserve ordinary supervision, schema and history.
+- Palace uses the earlier 394-line inventory as an upper estimate. Recheck
+  overlap against the final diff. Its nine focused Python and three focused
+  JS tests passed independently. No real parity receipt was issued.
+- Shared tools under Tools/acceptance at d97d1ad577. Count serve.py
+  142–169, 203–205, 211–213, 219–220, 570–571, 574–579 and 743–813,
+  owner_inbox.js 55–78, review_requests.js 6–22 and 38–50, control_panel.js 78–86 and 88–104, and
+  control_panel.py 117–145. Retain the refusal for stale writes, history,
+  media viewing and unrelated consumers. Eleven isolated tests passed
+  including rejection of an answered but unclosed card and an upcoming card.
+
+</details>
+
+Recount the actual trees before switching. The estimate permits at most
+155 lines of overlap, retained code and replacements to reach 400 fewer
+overall. A board-only overrun of 34 lines would already remove that repo's
+margin. If the measured plan falls short, report it before rollout.

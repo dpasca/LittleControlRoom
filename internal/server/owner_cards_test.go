@@ -355,7 +355,7 @@ func TestDeskWorkerConfirmationSurvivesRestart(t *testing.T) {
 	st, _, project := reviewFixture(t)
 	ctx := t.Context()
 	workspace := t.TempDir()
-	task, err := st.CreateAgentTask(ctx, model.CreateAgentTaskInput{ID: "agt_worker", Title: "Build", Provider: model.SessionSourceClaudeCode, SessionID: "thread", WorkspacePath: workspace, OriginProjectPath: project, Status: model.AgentTaskStatusActive, Workflow: model.AgentTaskWorkflow{Enabled: true, Phase: "working", WorkerKey: "worker"}})
+	task, err := st.CreateAgentTask(ctx, model.CreateAgentTaskInput{ID: "agt_worker", Title: "Build", Provider: model.SessionSourceClaudeCode, SessionID: "thread", WorkspacePath: workspace, OriginProjectPath: project, OriginSessionID: "director", OriginProvider: model.SessionSourceClaudeCode, Status: model.AgentTaskStatusActive, Workflow: model.AgentTaskWorkflow{Enabled: true, Phase: "working", WorkerKey: "worker"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,6 +452,14 @@ func TestDeskWorkerConfirmationSurvivesRestart(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(false)
+		// The production notice service calls this independently of HTTP reads.
+		if err := st.QueueHumanBlockNotices(ctx, blocks[0]); err != nil {
+			t.Fatal(err)
+		}
+		messages, err := st.ListQueuedEngineerMessages(ctx, 5)
+		if err != nil || len(messages) != 1 || messages[0].ProjectPath != project || messages[0].TargetSessionID != "director" {
+			t.Fatal("hidden confirmation lost or duplicated", messages, err)
+		}
 		if err := set(false); err != nil {
 			t.Fatal(err)
 		}
@@ -587,5 +595,47 @@ func TestDeskPathsNeverRestoreDeniedWorker(t *testing.T) {
 	tasks[2].OriginProjectPath = "/leaf"
 	if deskPaths(projects, inventory, tasks, true, nil)["/leaf"] {
 		t.Fatal("cyclic origin")
+	}
+}
+
+func TestDeskConcurrentAnswers(t *testing.T) {
+	st, h, project := reviewFixture(t)
+	id := postReview(t, st, project, ownerboard.Spec{Kind: "decision", Key: "concurrent", Title: "Pick", Detail: "Synthetic example", Questions: []ownerboard.Question{{Text: "Which?", Options: []string{"A", "B"}}}})
+	type result struct {
+		code   int
+		choice string
+	}
+	start := make(chan struct{})
+	done := make(chan result, 2)
+	const origin = "http://127.0.0.1:7777"
+	for _, choice := range []string{"A", "B"} {
+		go func() {
+			body, _ := json.Marshal(ownerboard.Answer{Choices: []string{choice}, Comment: "Only " + choice})
+			req := httptest.NewRequest("POST", origin+"/api/owner-cards/"+id+"/answer", strings.NewReader(string(body)))
+			req.RemoteAddr = "127.0.0.1:1234"
+			req.Header.Set("X-LCR-Board", "1")
+			req.Header.Set("Origin", origin)
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			<-start
+			h.ServeHTTP(w, req)
+			done <- result{w.Code, choice}
+		}()
+	}
+	close(start)
+	a, b := <-done, <-done
+	if b.code == 200 {
+		a, b = b, a
+	}
+	if a.code != 200 || b.code != 409 {
+		t.Fatal(a, b)
+	}
+	card, err := st.OwnerCard(t.Context(), id)
+	if err != nil || card.Answer == nil || card.Answer.Comment != "Only "+a.choice || card.Answer.Choices[0] != a.choice {
+		t.Fatal(card, err)
+	}
+	q, err := st.ListQueuedEngineerMessages(t.Context(), 5)
+	if err != nil || len(q) != 1 || q[0].TargetSessionID != "director" || q[0].OperationID != "owner-card:"+id {
+		t.Fatal(q, err)
 	}
 }

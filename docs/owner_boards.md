@@ -57,9 +57,16 @@ Accept and Reject, or multiple questions. Nothing is preselected.
 - Use **Review in LCR** to request the original host dialog. The browser
   cannot approve a control operation. **alt+w** lists outstanding human
   requests. **ctrl+g** opens the current control confirmation.
-- Enable alerts in the desk to receive browser notifications while it is
-  open. Clicking an alert targets its card in an existing desk tab. Without
-  browser permission, use **alt+d**. The desk refreshes while idle.
+- Enable alerts in the desk for cards and host requests. With the desk open
+  it checks every 15 seconds, including while editing. An unfinished draft
+  keeps its form. Clicking an alert tries existing tabs in order. A tab has
+  three seconds to load and select the item. If no tab succeeds the browser
+  opens its exact link. A hidden confirmation shows only a count and the
+  **ctrl+g** shortcut. The original host still enforces visibility.
+- With all desk tabs closed or permission denied, there is no browser
+  notification. Look for **alt+d · Decisions** on the running TUI and the
+  existing **ctrl+g** or **alt+w** notices. The decision count comes from
+  a background read and excludes upcoming and answered cards.
 - Earlier requests that cannot be safely matched keep their source links
   during migration. The old inventory is loaded separately. Directors
   reconcile unresolved requests and conditions before disabling old forms.
@@ -193,9 +200,9 @@ playtest. To opt in, place a private regular file named `owner-desk-source.json`
 ```
 
 Use the exact assistant checkout and a numeric loopback HTTP origin with a
-port. The desk reads both files on Refresh. Remove them and refresh to undo
-the integration. Keep them out of repositories. Older hosts need the new
-code running first. Keep Palace available until live parity is checked.
+port. The compatibility endpoint reads both files. Remove them to undo
+the integration. Keep them out of repositories. Keep the original source
+available until its open items and history have been checked.
 
 The host requests `GET /api/owner-followups` directly, without credentials,
 proxies or redirects. The adapter checks current visibility independently
@@ -213,16 +220,14 @@ Use stable IDs and RFC 3339 timestamps. Both `since` and `due` are optional.
 The host checks the source and item checkouts again. Only visible, in-scope
 projects on disk qualify. The only link is the registered origin's `/#today`.
 The feed has an eight-second timeout and a two-minute freshness limit.
-The desk warns on partial, stale, invalid or unavailable data and gives the
-last successful check in this tab when known. A partial response can show
-verified items. Old personal data is never reused after a failed adapter
-check. A successful check covers this feed only. It cannot attest to every
-chat or device, or establish that a missing task was completed.
+Read the feed status from the compatibility response. Independent personal
+tasks stay in the originating service. A successful read does not establish
+whether someone completed a task.
 
 Before switching, compare IDs, versions, destinations and comments against
 the original sources. Check that an independent follow-up survives beside
 a board decision for the same project, that privacy changes remove both links
-and rows, and that offline sources warn after refresh and restart. Confirm
+and rows, and that the API reports offline sources after refresh and restart. Confirm
 delivery and execution separately. Keep the previous routes available.
 
 Run `node --test internal/server/owner_board_rows.test.cjs` to check the
