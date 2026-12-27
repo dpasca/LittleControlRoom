@@ -9,6 +9,7 @@ import (
 	"lcroom/internal/browserctl"
 	"lcroom/internal/codexapp"
 	"lcroom/internal/model"
+	"lcroom/internal/uisurface"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -17,8 +18,9 @@ import (
 
 type humanBlocksPoll struct{}
 type humanBlocksLoaded struct {
-	blocks []model.HumanBlock
-	err    error
+	blocks    []model.HumanBlock
+	decisions int
+	err       error
 }
 type humanBlockActionDone struct{ err error }
 
@@ -136,7 +138,13 @@ func (m Model) pollHumanBlocks() tea.Cmd {
 			}
 			pending = append(pending, b)
 		}
-		return humanBlocksLoaded{pending, err}
+		result := humanBlocksLoaded{blocks: pending}
+		if m.mobileServerStatus.DeskURL != "" {
+			paths := uisurface.CardPaths(uisurface.VisibleProjects(m.allProjects, m.svc.Config().ExcludeProjectPatterns, m.privacyMode))
+			cards, err := st.OpenOwnerCards(ctx, paths)
+			result.decisions, result.err = len(cards), err
+		}
+		return result
 	}
 }
 func (m Model) humanBlockCommand(args string) (tea.Model, tea.Cmd) {

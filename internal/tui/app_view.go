@@ -574,6 +574,10 @@ func (m Model) renderTopStatusLine(width int) string {
 	if externalControlNotice != "" {
 		statusParts = append(statusParts, externalControlNotice)
 	}
+	if m.deskDecisions > 0 {
+		prioritizeTopStatus = true
+		statusParts = append(statusParts, fmt.Sprintf("alt+d · Decisions (%d)", m.deskDecisions))
+	}
 	if restartWarmupNotice != "" {
 		statusParts = append(statusParts, restartWarmupNotice)
 	}

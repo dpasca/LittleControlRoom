@@ -426,7 +426,8 @@ func TestDeskWorkerConfirmationSurvivesRestart(t *testing.T) {
 	check := func(visible bool) {
 		t.Helper()
 		for _, query := range []string{"inbox=1", "desk=1"} {
-			if body := read(query); strings.Contains(body, "git.submodule_align") != visible {
+			body := read(query)
+			if strings.Contains(body, "git.submodule_align") != visible || !visible && (!strings.Contains(body, "Hidden or retired projects · 1 pending") || strings.Contains(body, workspace)) {
 				t.Fatal(query, visible, body)
 			}
 		}
@@ -576,7 +577,15 @@ func TestDeskPathsNeverRestoreDeniedWorker(t *testing.T) {
 		{WorkspacePath: child.Path, OriginProjectPath: root.Path, OriginWorktreePath: worker.Path},
 		{WorkspacePath: worker.Path, OriginProjectPath: root.Path, CategoryPrivate: true},
 	}
-	if got := deskPaths(projects, inventory, tasks, true, nil); len(got) != 1 || !got[root.Path] {
+	if got := deskPaths(projects, inventory, tasks, true, nil); got["/leaf"] || got[child.Path] || got[worker.Path] || !got[root.Path] {
 		t.Fatal("exposed descendant", got)
+	}
+	tasks[2].CategoryPrivate = false
+	if !deskPaths(visible, map[string]model.ProjectSummary{root.Path: root}, tasks, true, nil)["/leaf"] {
+		t.Fatal("lost nested worker")
+	}
+	tasks[2].OriginProjectPath = "/leaf"
+	if deskPaths(projects, inventory, tasks, true, nil)["/leaf"] {
+		t.Fatal("cyclic origin")
 	}
 }

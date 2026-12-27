@@ -54,17 +54,25 @@ func scanReview(row interface{ Scan(...any) error }) (ownerboard.Entry, Engineer
 }
 
 func (s *Store) OwnerCards(ctx context.Context, paths []string) ([]ownerboard.Entry, error) {
+	return s.ownerCards(ctx, paths, "")
+}
+
+func (s *Store) OpenOwnerCards(ctx context.Context, paths []string) ([]ownerboard.Entry, error) {
+	return s.ownerCards(ctx, paths, " AND c.answered_at=0 AND c.closed_at=0 AND json_extract(c.spec,'$.kind')!='upcoming'")
+}
+
+func (s *Store) ownerCards(ctx context.Context, paths []string, filter string) ([]ownerboard.Entry, error) {
 	allowed, err := json.Marshal(paths)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, reviewSelect+`WHERE c.project_path IN (SELECT value FROM json_each(?))
+	rows, err := s.db.QueryContext(ctx, reviewSelect+`WHERE c.project_path IN (SELECT value FROM json_each(?))`+filter+`
 		ORDER BY (c.closed_at=0 AND c.answered_at=0) DESC, max(c.created_at,c.answered_at,c.closed_at) DESC,c.id`, string(allowed))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var cards []ownerboard.Entry
+	cards := []ownerboard.Entry{}
 	for rows.Next() {
 		e, _, err := scanReview(rows)
 		if err != nil {

@@ -6,6 +6,7 @@ import (
 	"lcroom/internal/config"
 	"lcroom/internal/model"
 	"lcroom/internal/projectbrief"
+	"lcroom/internal/uisurface"
 )
 
 func (s *Server) visibleBriefProjects(ctx context.Context, cfg config.AppConfig) ([]model.ProjectSummary, error) {
@@ -13,11 +14,7 @@ func (s *Server) visibleBriefProjects(ctx context.Context, cfg config.AppConfig)
 	if err != nil {
 		return nil, err
 	}
-	projects = filterProjectSummariesByName(projects, cfg.ExcludeProjectPatterns)
-	if cfg.PrivacyMode {
-		projects = filterPrivateProjectSummaries(projects)
-	}
-	return projects, nil
+	return uisurface.VisibleProjects(projects, cfg.ExcludeProjectPatterns, cfg.PrivacyMode), nil
 }
 
 func (s *Server) populateProjectBriefs(ctx context.Context, eligible, visible []model.ProjectSummary) {

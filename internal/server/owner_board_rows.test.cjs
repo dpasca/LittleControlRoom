@@ -59,8 +59,8 @@ test("a desktop notification focuses the existing desk at the exact card",async(
     {url:"http://localhost:1234/boards#history",focus:()=>focused++,postMessage:(p,[port])=>{received.push(p.review);port.postMessage(p.review)}}
   ],openWindow:url=>opened.push(url)};
   require("node:vm").runInNewContext(require("node:fs").readFileSync(require.resolve("./web/owner-desk-sw.js"),"utf8"),
-    {URL,MessageChannel:class {constructor(){this.port1={};this.port2={postMessage:data=>this.port1.onmessage({data})}}},setTimeout,self:{clients,addEventListener:(name,fn)=>click=fn}});
-  const press=async()=>{let work;click({notification:{close(){},tag:"card_X"},waitUntil:p=>work=p});await work};
+    {URL,MessageChannel:class {constructor(){this.port1={};this.port2={postMessage:data=>this.port1.onmessage({data})}}},setTimeout,clearTimeout,self:{clients,addEventListener:(name,fn)=>click=fn}});
+  const press=async(tag="card_X")=>{let work;click({notification:{close(){},tag},waitUntil:p=>work=p});await work};
   await press();
   assert.equal(focused,1);
   assert.deepEqual(received,["card_X"]);
@@ -69,6 +69,10 @@ test("a desktop notification focuses the existing desk at the exact card",async(
   clients.matchAll=async()=>[{url:"http://localhost:1234/boards",postMessage(){}},...await ready()];
   await press();
   assert.equal(focused,2);
+  clients.matchAll=async()=>[{url:"http://localhost:1234/boards",postMessage:(p,[port])=>setTimeout(()=>port.postMessage(p.review),700),focus:()=>focused++}];
+  await press("control_17");
+  assert.equal(focused,3);
+  assert.deepEqual(opened,[]);
   clients.matchAll=async()=>[{url:"http://localhost:1234/boards",postMessage:(p,[port])=>port.postMessage(p.review),focus:async()=>{throw Error()}}];
   await press();
   assert.deepEqual(opened,["/boards#card_X"]);
@@ -79,17 +83,21 @@ test("a desktop notification focuses the existing desk at the exact card",async(
 });
 
 test("the desk acknowledges only a successfully displayed notification target",async()=>{
-  let listener,fetchPage;
+  let listener,fetchPage,poll,formDraft;
+  const alerts=[],storage=new Map();
   const element=()=>({children:[],append(...items){this.children.push(...items)},
     replaceChildren(...items){this.children=items},setAttribute(){},scrollIntoView(){}});
   const desk=element(),location={hash:"",pathname:"/boards"};
-  const document={createElement:element,querySelector:s=>s==="dialog"?null:s==="#desk"?desk:element(),
+  const document={createElement:tag=>tag==="textarea"?(formDraft=element()):element(),querySelector:s=>s==="dialog"?null:s==="#desk"?desk:s==="dialog,form:focus-within"?null:element(),
     getElementById:id=>desk.children.find(row=>row.id===id)};
   const serve=async()=>({ok:true,json:async()=>({cards:[{id:"card_X",project:"/demo",kind:"decision"}]})});
   fetchPage=serve;
   require("node:vm").runInNewContext(require("node:fs").readFileSync(require.resolve("./web/owner-boards.js"),"utf8"),{
-    location,document,window:{Notification:{},addEventListener(){}},Notification:{permission:"denied"},
-    navigator:{serviceWorker:{addEventListener:(name,fn)=>listener=fn}},AbortSignal,setInterval(){},
+    location,document,window:{Notification:{},addEventListener(){}},Notification:{permission:"granted"},
+    localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+    navigator:{serviceWorker:{addEventListener:(name,fn)=>listener=fn,
+      register:async()=>({active:true,showNotification:async(_,opts)=>alerts.push(opts.tag)})}},
+    AbortSignal,setInterval:fn=>poll=fn,
     history:{replaceState:(_,__,url)=>location.hash=url},fetch:()=>fetchPage()
   });
   await new Promise(resolve=>setImmediate(resolve));
@@ -109,4 +117,20 @@ test("the desk acknowledges only a successfully displayed notification target",a
   await waiting;
   assert.equal(location.hash,"#card_X");
   assert.deepEqual(replies,[null,null,"card_X"]);
+  formDraft.value="unfinished";
+  formDraft.oninput();
+  const original=formDraft;
+  fetchPage=async()=>({ok:true,json:async()=>({cards:[{id:"card_X",project:"/demo",kind:"decision"},{id:"card_Y",project:"/demo",kind:"decision"}],
+    controls:[{id:17,title:"Confirm",project:"/demo"}]})});
+  poll();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(alerts,["card_X","card_Y","control_17"]);
+  assert.equal(formDraft,original);
+  assert.equal(formDraft.value,"unfinished");
+  await request("control_17");
+  assert.equal(location.hash,"#control_17");
+  assert.equal(replies.at(-1),"control_17");
+  await listener({data:{review:"card_Y",until:Date.now()-1},ports:[{postMessage:id=>replies.push(id)}]});
+  assert.equal(replies.at(-1),null);
+  assert.equal(location.hash,"#control_17");
 });

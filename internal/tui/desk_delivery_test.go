@@ -35,6 +35,26 @@ func TestDeskActionThroughMailbox(t *testing.T) {
 			post, err := st.ManageOwnerCard(ctx, path, source, "key", ownerboard.Request{Action: "post", Card: &spec}, false)
 			check(err)
 			id := post["id"].(string)
+			m.mobileServerStatus.DeskURL = "http://127.0.0.1:1234/boards"
+			m.allProjects = []model.ProjectSummary{{Path: path, Name: "Fixture", PresentOnDisk: true, InScope: true, LatestSessionSource: source}}
+			poll := func(want int) {
+				t.Helper()
+				loaded := m.pollHumanBlocks()().(humanBlocksLoaded)
+				if loaded.err != nil || loaded.decisions != want {
+					t.Fatal("desk count", loaded)
+				}
+				next, _ := m.update(loaded)
+				m = next.(Model)
+				if strings.Contains(m.renderTopStatusLine(160), "alt+d · Decisions (1)") != (want == 1) {
+					t.Fatal(m.renderTopStatusLine(160))
+				}
+			}
+			poll(1)
+			m.privacyMode = true
+			m.allProjects[0].CategoryPrivate = true
+			poll(0)
+			m.allProjects[0].CategoryPrivate = false
+			poll(1)
 			check(st.CommentOwnerCard(ctx, id, "use fixture only", 1))
 			notes, err := st.ListQueuedEngineerMessages(ctx, 5)
 			check(err)
@@ -53,6 +73,7 @@ func TestDeskActionThroughMailbox(t *testing.T) {
 			}
 			answer := ownerboard.Answer{Choices: []string{"B"}, NotesSeen: 1, Comment: "Only with note"}
 			check(st.AnswerOwnerCard(ctx, id, answer))
+			poll(0)
 			check(st.AnswerOwnerCard(ctx, id, answer))
 			if err = st.AnswerOwnerCard(ctx, id, ownerboard.Answer{Choices: []string{"A"}, NotesSeen: 1}); err == nil {
 				t.Fatal("second answer replaced the first")
@@ -77,7 +98,6 @@ func TestDeskActionThroughMailbox(t *testing.T) {
 				}
 				return live, nil
 			})
-			m.allProjects = []model.ProjectSummary{{Path: path, Name: "Fixture", PresentOnDisk: true, LatestSessionSource: source}}
 			loaded := m.loadEngineerMessagesCmd(true)().(engineerMessagesLoadedMsg)
 			check(loaded.err)
 			if len(loaded.messages) != 1 || loaded.messages[0].TargetSessionID != target {

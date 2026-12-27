@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -344,7 +343,7 @@ func (s *Server) handleProjectDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := s.svc.Config()
-	if projectSummaryHidden(detail.Summary, cfg.ExcludeProjectPatterns) || (cfg.PrivacyMode && detail.Summary.CategoryPrivate) {
+	if uisurface.ProjectHidden(detail.Summary, cfg.ExcludeProjectPatterns) || (cfg.PrivacyMode && detail.Summary.CategoryPrivate) {
 		http.Error(w, "project not found", http.StatusNotFound)
 		return
 	}
@@ -404,7 +403,7 @@ func (s *Server) handleMobileProjectDetail(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	cfg := s.svc.Config()
-	if projectSummaryHidden(detail.Summary, cfg.ExcludeProjectPatterns) || (cfg.PrivacyMode && detail.Summary.CategoryPrivate) {
+	if uisurface.ProjectHidden(detail.Summary, cfg.ExcludeProjectPatterns) || (cfg.PrivacyMode && detail.Summary.CategoryPrivate) {
 		http.Error(w, "project not found", http.StatusNotFound)
 		return
 	}
@@ -487,41 +486,6 @@ func sameOrigin(r *http.Request) bool {
 	return strings.EqualFold(parsed.Host, r.Host)
 }
 
-func filterProjectSummariesByName(projects []model.ProjectSummary, excludeProjectPatterns []string) []model.ProjectSummary {
-	if len(projects) == 0 || len(excludeProjectPatterns) == 0 {
-		return projects
-	}
-	filtered := make([]model.ProjectSummary, 0, len(projects))
-	for _, project := range projects {
-		if projectSummaryHidden(project, excludeProjectPatterns) {
-			continue
-		}
-		filtered = append(filtered, project)
-	}
-	return filtered
-}
-
-func filterPrivateProjectSummaries(projects []model.ProjectSummary) []model.ProjectSummary {
-	filtered := make([]model.ProjectSummary, 0, len(projects))
-	for _, project := range projects {
-		if !project.CategoryPrivate {
-			filtered = append(filtered, project)
-		}
-	}
-	return filtered
-}
-
-func projectSummaryHidden(project model.ProjectSummary, excludeProjectPatterns []string) bool {
-	if config.ProjectNameExcluded(project.Name, excludeProjectPatterns) {
-		return true
-	}
-	base := filepath.Base(filepath.Clean(project.Path))
-	if strings.EqualFold(strings.TrimSpace(base), strings.TrimSpace(project.Name)) {
-		return false
-	}
-	return config.ProjectNameExcluded(base, excludeProjectPatterns)
-}
-
 var _ = events.Event{}
 
 func (s *Server) handleHumanBlocks(w http.ResponseWriter, r *http.Request) {
@@ -541,15 +505,18 @@ func (s *Server) handleHumanBlocks(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 500)
 		return
 	}
+	restrict := cfg.PrivacyMode || len(cfg.ExcludeProjectPatterns) > 0
 	visible, tasks, err := s.attentionScope(ctx, cfg, projects)
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return
 	}
-	restrict := cfg.PrivacyMode || len(cfg.ExcludeProjectPatterns) > 0
 	results := []map[string]any{}
 	now := time.Now()
 	for _, t := range tasks {
+		if restrict && !visible[t.WorkspacePath] {
+			continue
+		}
 		activity, err := st.AgentTaskActivity(ctx, t, now)
 		if err != nil {
 			http.Error(w, err.Error(), 500)
@@ -570,23 +537,14 @@ func (s *Server) handleHumanBlocks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) attentionScope(ctx context.Context, cfg config.AppConfig, projects []model.ProjectSummary) (map[string]bool, []model.AgentTask, error) {
-	visible := map[string]bool{}
-	for _, p := range projects {
-		visible[p.Path] = true
-	}
-	tasks, err := s.svc.Store().ListAgentTasks(ctx, model.AgentTaskFilter{})
+	st := s.svc.Store()
+	tasks, err := st.ListAgentTasks(ctx, model.AgentTaskFilter{})
 	if err != nil {
 		return nil, nil, err
 	}
-	restrict := cfg.PrivacyMode || len(cfg.ExcludeProjectPatterns) > 0
-	allowed := tasks[:0]
-	for _, t := range tasks {
-		if (cfg.PrivacyMode && t.CategoryPrivate) || (restrict && ((t.OriginProjectPath != "" && !visible[t.OriginProjectPath]) || (t.OriginWorktreePath != "" && !visible[t.OriginWorktreePath]))) {
-			delete(visible, t.WorkspacePath)
-			continue
-		}
-		visible[t.WorkspacePath] = true
-		allowed = append(allowed, t)
+	all, err := st.GetProjectSummaryMap(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
-	return visible, allowed, nil
+	return deskPaths(projects, all, tasks, cfg.PrivacyMode, cfg.ExcludeProjectPatterns), tasks, nil
 }

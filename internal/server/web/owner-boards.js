@@ -109,9 +109,9 @@
   if ("serviceWorker" in navigator && "Notification" in window) {
     navigator.serviceWorker.addEventListener("message",async e=>{
       const id=e.data?.review;
-      if(!id?.startsWith("card_")) return;
+      if(!deskTarget(id)) return;
       // A busy tab or a failed fetch lets the worker try another client.
-      const ready=!busy && !document.querySelector("dialog") && await load(id);
+      const ready=!busy && !document.querySelector("dialog") && await load(id,false,"",e.data.until);
       e.ports[0]?.postMessage(ready ? id : null);
     });
     const enable = async () => {
@@ -131,13 +131,18 @@
       $("header").append(opt);
     }
   }
-  async function notify(cards) {
+  const controlID=c=>"control_"+c.id;
+  const deskTarget=id=>id?.startsWith("card_")||id?.startsWith("control_");
+  async function notify(batch) {
     if(!alerts?.active) return;
-    for(const c of cards) {
-      const key="desk-alert-"+c.id;
+    const ids=rows(batch,false).map(c=>c.id);
+    if(!batch.controls?.some(c=>!c.id) && !batch.requests?.some(c=>!c.id)) localStorage.removeItem("desk-alert-control_0");
+    for(const control of batch.controls||batch.requests||[]) ids.push(controlID(control));
+    for(const id of ids) {
+      const key="desk-alert-"+id;
       if(localStorage.getItem(key)) continue;
       localStorage.setItem(key,"1");
-      try {await alerts.showNotification("Decision ready",{body:"Open your review desk",tag:c.id});}
+      try {await alerts.showNotification("Review needed",{body:"Open your review desk",tag:id});}
       catch(err) {localStorage.removeItem(key);throw err;}
     }
   }
@@ -145,7 +150,9 @@
 
   function controlRow(control) {
     const row=node("article"), summary=node("div",null,"summary");
-    summary.append(node("strong","Action required · "+control.title),node("small",source(control)));
+    row.id=controlID(control);
+    summary.append(node("strong","Action required · "+control.title),node("small",control.id ? source(control) : control.route));
+    if(!control.id){row.append(summary);return row;}
     const open=button("Review in LCR",async()=>{
       if(open.disabled) return;
       open.disabled=true;
@@ -163,11 +170,11 @@
   }
 
   function show(id="", past=false) {
-    const requested=data.cards.find(c=>c.id===id);
+    const requested=data.cards.some(c=>c.id===id)||(!past && data.controls?.some(c=>controlID(c)===id));
     historyMode=past;
     $("#open").setAttribute("aria-pressed",!past);
     $("#history").setAttribute("aria-pressed",past);
-    selected=requested?.id || "";
+    selected=requested ? id : "";
     history.replaceState(null,"",requested ? "#"+id : past ? "#history" : location.pathname);
     desk.replaceChildren();
     if(id && !requested) desk.append(node("p","This review is unavailable.","warning"));
@@ -351,25 +358,26 @@
     if(fromChat) queueMicrotask(()=>{if(form.isConnected && !document.querySelector("dialog"))review(false);});
     return form;
   }
-  async function load(id="",past=false,notice="") {
+  async function read(query) {
+    const res=await fetch("/api/owner-cards?"+query,{headers:{"X-LCR-Board":"1"},signal:AbortSignal.timeout(12000)});
+    if(!res.ok)throw Error();
+    const next=await res.json();
+    next.cards ||= [];
+    return next;
+  }
+  async function load(id="",past=false,notice="",until) {
     if(busy){pendingNavigation={id,past};return;}
     busy=true;
     $("#refresh").disabled=true;
     sync.textContent="Refreshing…";
-    async function read(query) {
-      const res=await fetch("/api/owner-cards?"+query,{headers:{"X-LCR-Board":"1"},signal:AbortSignal.timeout(12000)});
-      if(!res.ok)throw Error();
-      const next=await res.json();
-      next.cards ||= [];
-      return next;
-    }
     try {
       let next=await read(past ? "desk=1" : "inbox=1");
-      notify(rows(next,false)).catch(()=>{});
-      if(id && !past && !next.cards.some(c=>c.id===id)) {
+      notify(next).catch(()=>{});
+      if(id.startsWith("card_") && !past && !next.cards.some(c=>c.id===id)) {
         const archive=await read("desk=1");
         if(rows(archive,true).some(c=>c.id===id)){next=archive;past=true;}
       }
+      if(until && Date.now()>=until) {sync.textContent="Alert opened elsewhere";return false;}
       const changed=JSON.stringify(data)!==JSON.stringify(next);
       data=next;
       if(!past) for(const key of drafts.keys()) if(!data.cards.some(c=>c.id===key)) drafts.delete(key);
@@ -409,7 +417,7 @@
       }
     }
   }
-  const target=()=>location.hash.startsWith("#card_") ? location.hash.slice(1) : "";
+  const target=()=>deskTarget(location.hash.slice(1)) ? location.hash.slice(1) : "";
   $("#open").onclick=()=>load();
   $("#history").onclick=()=>load("",true);
   $("#refresh").onclick=()=>load(selected,historyMode);
@@ -417,7 +425,10 @@
   window.addEventListener("beforeunload",event=>{if(drafts.size){event.preventDefault();event.returnValue=true;}});
   setInterval(()=>{
     if(document.querySelector("dialog,form:focus-within")||drafts.size||
-       [...document.querySelectorAll("video")].some(v=>!v.paused)) return;
+       [...document.querySelectorAll("video")].some(v=>!v.paused)) {
+      if(alerts?.active) read("inbox=1").then(notify).catch(()=>{sync.textContent="Alert check failed";});
+      return;
+    }
     load(selected,historyMode);
   },15000);
   load(target(),location.hash==="#history");

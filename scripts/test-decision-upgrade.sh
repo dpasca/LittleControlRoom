@@ -64,7 +64,7 @@ GO
 fi
 cat > "$root/$candidate/internal/server/upgrade_fixture_test.go" <<'GO'
 package server
-import("testing";"os";"bytes";"encoding/json";"lcroom/internal/config";"lcroom/internal/store";"lcroom/internal/service";"lcroom/internal/events";"lcroom/internal/ownerboard")
+import("testing";"os";"bytes";"encoding/json";"lcroom/internal/model";"lcroom/internal/config";"lcroom/internal/store";"lcroom/internal/service";"lcroom/internal/events";"lcroom/internal/ownerboard")
 func TestPreviousProfile(t *testing.T){
  home:=os.Getenv("HOME")
  ctx:=t.Context()
@@ -87,8 +87,20 @@ func TestPreviousProfile(t *testing.T){
  cards,err:=st.OwnerCards(ctx,[]string{home+"/demo"})
  if err!=nil{t.Fatal(err)}
  if before,err:=os.ReadFile(home+"/saved");err==nil {
+    var original ownerboard.Entry
+    if err=json.Unmarshal(before,&original);err!=nil {t.Fatal(err)}
+    if i==0 {
+      // An unclosed answer makes a second brief from that author ambiguous.
+      if len(cards)!=1 || cards[0].ID!=original.ID {t.Fatal("ambiguous migration")}
+      unchanged,err:=json.Marshal(cards[0]);if err!=nil||!bytes.Equal(unchanged,before){t.Fatal("answer changed on first open")}
+      if _,err=st.ManageOwnerCard(ctx,home+"/demo",model.SessionSourceClaudeCode,"key",ownerboard.Request{Action:"close",ID:original.ID,Outcome:"Synthetic hold verified"},false);err!=nil {t.Fatal(err)}
+      if err=s.migrateDesk(ctx);err!=nil{t.Fatal(err)}
+      cards,err=st.OwnerCards(ctx,[]string{home+"/demo"});if err!=nil{t.Fatal(err)}
+    }
     if len(cards)!=2{t.Fatal("expected saved and migrated questions")}
-    if cards[0].Answer!=nil{cards[0],cards[1]=cards[1],cards[0]}
+    if cards[0].ID==original.ID{cards[0],cards[1]=cards[1],cards[0]}
+    if cards[1].Closed.IsZero()||cards[1].Outcome!="Synthetic hold verified"{t.Fatal("outcome lost")}
+    cards[1].Closed,cards[1].Outcome=original.Closed,original.Outcome
     after,err:=json.Marshal(cards[1]);if err!=nil||!bytes.Equal(before,after){t.Fatal("prior review, answer or note changed",err)}
     cards=cards[:1]
  }else if !os.IsNotExist(err){t.Fatal(err)}

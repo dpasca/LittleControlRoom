@@ -8,6 +8,7 @@ import (
 	"lcroom/internal/config"
 	"lcroom/internal/model"
 	"lcroom/internal/service"
+	"lcroom/internal/uisurface"
 )
 
 //go:embed templates/owner_boards.html
@@ -80,7 +81,7 @@ func (s *Server) handleOwnerBoards(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	inventory := ownerBoardInventory{SchemaVersion: 1, AsOf: time.Now().UTC(), Boards: boards}
-	cards, err := s.svc.Store().OwnerCards(r.Context(), visibleCardPaths(projects))
+	cards, err := s.svc.Store().OwnerCards(r.Context(), uisurface.CardPaths(projects))
 	if err != nil {
 		http.Error(w, "Cannot read reviews", 500)
 		return

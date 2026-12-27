@@ -38,6 +38,7 @@ type Model struct {
 	chatSearchJump      chatSearchJumpRequest
 	resolvingHumanBlock int64
 	humanBlocks         []model.HumanBlock
+	deskDecisions       int
 	ctx                 context.Context
 	svc                 *service.Service
 	busCh               <-chan events.Event
@@ -1570,6 +1571,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case humanBlocksPoll:
 		return m, m.pollHumanBlocks()
 	case humanBlocksLoaded:
+		if v.err == nil {
+			m.deskDecisions = v.decisions
+		}
 		if v.blocks != nil {
 			changed := len(m.humanBlocks) != len(v.blocks)
 			if !changed {
