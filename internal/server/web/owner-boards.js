@@ -107,11 +107,12 @@
   }
   let alerts;
   if ("serviceWorker" in navigator && "Notification" in window) {
-    navigator.serviceWorker.addEventListener("message",e=>{
-      if(e.data?.review?.startsWith("card_")) {
-        load(e.data.review);
-        e.ports[0]?.postMessage(e.data.review);
-      }
+    navigator.serviceWorker.addEventListener("message",async e=>{
+      const id=e.data?.review;
+      if(!id?.startsWith("card_")) return;
+      // A busy tab or a failed fetch lets the worker try another client.
+      const ready=!busy && !document.querySelector("dialog") && await load(id);
+      e.ports[0]?.postMessage(ready ? id : null);
     });
     const enable = async () => {
       if(Notification.permission==="granted") {
@@ -394,6 +395,7 @@
           issues.append(warning);
         }).catch(()=>{if(data===batch) issues.append(node("p","Could not check earlier requests.","warning"));});
       }
+      return !pendingNavigation && id===selected && !!document.getElementById(id);
     }catch{
       sync.textContent="Refresh failed";
       issues.replaceChildren(node("p","Could not load questions. Last check "+(lastSuccess||"unknown")+". Refresh to retry.","warning"));

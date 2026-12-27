@@ -128,22 +128,23 @@ the exact ID returned by `owner_card` for that version. Only the same visible
 checkout, provider and author session can pair them. A newer card gets a new
 ID. An older linked brief follows a saved answer into History. Newer briefs,
 withdrawals and uncertain matches stay separate. An ID in prose cannot fold
-anything. Use just one of a card ID, a board reference or a Git check.
+anything. Use a Git check only for machine-resolvable status.
 
-If a brief repeats a decision that already has a project board, the director
-can include this optional field inside `record_project_brief.needs`.
+## Local chat replies
 
-```json
-"board_item": {"board_id":"demo-board","item_id":"clip-4","view_revision":"revision-7"}
-```
+In a live local web conversation, type a choice and use **Reply to a
+decision…**. Select the intended question. For one exact option in the
+original channel, the button states what it will send. Other conversations,
+attachments, notes and sensitive actions go through the desk for confirmation.
+The browser transfers a draft to the current tab. The URL contains only the
+card ID. Ordinary messages, agent relays and notes cannot cast votes.
 
-Copy the board ID from the host registry and the active item ID and current
-`view_revision` from that board's `/api/owner`. The whole question must match.
-Keep independent follow-ups separate. A Git check and board link are mutually
-exclusive. The desk requires the visible checkout, provider and exact author
-session to match the assigned director. It shows the question and deadline
-once, with expandable brief details and a link to the original decision.
-No answer or permission transfers between sources.
+## Migration from earlier versions
+
+On startup LCR can link an unambiguous old brief to a new card when the
+author binding and exact snapshot still exist. Review any remaining earlier
+requests before switching off old forms. Board references in previous briefs
+remain readable. New reports may link only their own open card.
 
 For an already saved brief without this field, the LCR host can supply a
 reviewed pairing in `owner-desk-links.json` beside the database. Keep this
@@ -159,7 +160,7 @@ local file private. Each entry pins one checkout and exact recorded timestamp.
 For a native card, replace the three board fields with `owner_card_id`.
 A host-reviewed brief covering several items on the same board can include
 `also_item_ids` with the other IDs. All must be open at the same revision.
-Each item keeps its own answer page and the full brief is available on each.
+Verify all original conditions before migrating a combined request.
 For a relay from another registered director, pin `target_checkout`,
 `target_provider` and `target_session` in the private mapping as well.
 Both board assignments must still match. Only the host can supply relays.
@@ -181,9 +182,9 @@ watch, timestamps and online board confirm the match. If the receipt leaves
 the visible history, the item reopens or evidence conflicts, the brief is
 shown again. Refresh the original brief once the question is settled.
 
-## Optional personal follow-ups
+## Compatibility feed for independent follow-ups
 
-A trusted local assistant can supply independent tasks such as a separate
+The compatibility API retains independent tasks such as a separate
 playtest. To opt in, place a private regular file named `owner-desk-source.json`
 (mode 0600) in the LCR data directory beside `owner-desk-links.json`.
 
@@ -225,9 +226,11 @@ and rows, and that offline sources warn after refresh and restart. Confirm
 delivery and execution separately. Keep the previous routes available.
 
 Run `node --test internal/server/owner_board_rows.test.cjs` to check the
-combined list in addition to the Go tests.
+inbox and notification routing in addition to the Go tests. Run
+`bash scripts/test-decision-upgrade.sh` for a temporary profile created
+with v0.8.12 and read back with the candidate at HEAD.
 
-## Register an acceptance board
+## Existing acceptance board registry
 
 Add one entry to the LCR host's TOML config. Use a stable board ID and the
 exact LCR project or worktree path. Use the same ID as the board's review
@@ -236,15 +239,15 @@ an HTTP root on a numeric loopback address with an explicit port.
 
 ```toml
 [[owner_boards]]
-id = "air-crisis-game"
-title = "Air Crisis development"
-project_path = "/absolute/path/to/the/air-crisis-director-worktree"
-url = "http://127.0.0.1:8743/"
+id = "example"
+title = "Example"
+project_path = "/absolute/path/to/studio"
+url = "http://127.0.0.1:9876/"
 legacy_acceptance = true
 ```
 
-Use `legacy_acceptance = true` for the Air Crisis development board, which
-serves **Open questions** and **Ready for you to check** sections and saved choices
+Use `legacy_acceptance = true` for legacy boards that
+serve **Open questions** and **Ready for you to check** sections and saved choices
 in `/api/state`. Other acceptance boards default to the structured
 `/api/owner` active items. The registry works without a review watch. To
 display the director in that case, optionally supply `director_provider`
@@ -257,7 +260,7 @@ director and overrides the optional config binding. LCR follows recorded
 inventory. Rebind explicitly if the board or its outbox moves to a new
 checkout.
 
-## Palace integration
+## Read-only inventory integration
 
 For project navigation, the host's `GET /projects` includes an optional
 `owner_boards` array with each registered board's `id`, `title`, and root
@@ -267,7 +270,7 @@ pending decisions or the board is offline. Project reads never wait for a
 board to respond. The links are only included on loopback requests and follow
 the visibility rules of the project list.
 
-The Palace backend can read `GET /api/owner-boards` from the same local LCR
+An integration can read `GET /api/owner-boards` from the same local LCR
 listener for card, availability, and receipt updates. The endpoint is host-only
 and uses the same project visibility filtering as LCR's other read surfaces.
 The version 1 envelope includes `as_of`, `boards` and an optional `cards`
@@ -291,6 +294,6 @@ expired notification remains an outstanding review until the board reports a
 resolution or cancellation. An answer saved on a board without an LCR
 review event has no delivery or review evidence in LCR.
 
-Palace links to the original card for decisions. The inventory uses read-only
+An integration links to the original card for decisions. The inventory uses read-only
 requests and exposes card titles and status without saved answer text or
 notes. A board can stay online with unchanged cards indefinitely.

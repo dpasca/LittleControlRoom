@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -309,7 +311,7 @@ func (s *Server) deskControls(r *http.Request, projects []model.ProjectSummary) 
 	if err != nil {
 		return nil, err
 	}
-	all, err := st.ListProjects(r.Context(), true)
+	all, err := st.GetProjectSummaryMap(r.Context())
 	if err != nil {
 		return nil, err
 	}
@@ -379,7 +381,7 @@ func (s *Server) migrateDesk(ctx context.Context) error {
 
 // Never promote a worker to an origin. Resolve exclusions against the raw
 // inventory so a hidden checkout cannot masquerade as an untracked workspace.
-func deskPaths(projects, all []model.ProjectSummary, tasks []model.AgentTask, private bool, patterns []string) map[string]bool {
+func deskPaths(projects []model.ProjectSummary, all map[string]model.ProjectSummary, tasks []model.AgentTask, private bool, patterns []string) map[string]bool {
 	roots, paths, denied := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, p := range visibleCardPaths(projects) {
 		roots[p] = true
@@ -391,20 +393,38 @@ func deskPaths(projects, all []model.ProjectSummary, tasks []model.AgentTask, pr
 			delete(roots, p.Path)
 		}
 	}
+	dependents := map[string][]string{}
 	for _, t := range tasks {
 		w := t.WorkspacePath
 		if w == "" {
 			continue
 		}
-		if private && t.CategoryPrivate || projectSummaryHidden(model.ProjectSummary{Path: w, Name: t.Title}, patterns) ||
+		for _, origin := range []string{t.OriginProjectPath, t.OriginWorktreePath} {
+			if origin != "" {
+				dependents[origin] = append(dependents[origin], w)
+			}
+		}
+		if t.OriginProjectPath == "" && t.OriginWorktreePath == "" && !roots[w] ||
+			private && t.CategoryPrivate || projectSummaryHidden(model.ProjectSummary{Path: w, Name: t.Title}, patterns) ||
 			t.OriginProjectPath != "" && !roots[t.OriginProjectPath] || t.OriginWorktreePath != "" && !roots[t.OriginWorktreePath] {
 			denied[w] = true
 		} else {
 			paths[w] = true
 		}
 	}
-	for path := range denied {
+	// A workspace may itself be listed as a project. Propagate task
+	// exclusions through both origin links regardless of task order.
+	queue := slices.Collect(maps.Keys(denied))
+	for len(queue) > 0 {
+		path := queue[0]
+		queue = queue[1:]
 		delete(paths, path)
+		for _, child := range dependents[path] {
+			if !denied[child] {
+				denied[child] = true
+				queue = append(queue, child)
+			}
+		}
 	}
 	return paths
 }

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -419,6 +420,40 @@ func TestDeskWorkerConfirmationSurvivesRestart(t *testing.T) {
 	if got := task.DisplayState(activity, blocks); got.Status != model.AgentTaskStatusNeedsOwner || got.Workflow.Phase != "needs_owner" {
 		t.Fatal(got)
 	}
+	if err = st.UpsertProjectState(ctx, model.ProjectState{Path: workspace, Name: "test-worker", InScope: true, PresentOnDisk: true, UpdatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(visible bool) {
+		t.Helper()
+		if body := read(); strings.Contains(body, "git.submodule_align") != visible {
+			t.Fatal(visible, body)
+		}
+		r := httptest.NewRequest("POST", fmt.Sprintf("http://localhost:7777/api/owner-controls/%d/open", blocks[0].ID), strings.NewReader("{}"))
+		r.RemoteAddr = "127.0.0.1:1234"
+		r.Header.Set("X-LCR-Board", "1")
+		r.Header.Set("Origin", "http://localhost:7777")
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if visible && w.Code != 200 || !visible && w.Code != 409 {
+			t.Fatal(visible, w.Code, w.Body.String())
+		}
+	}
+	check(true)
+	for _, set := range []func(bool) error{
+		func(v bool) error { return st.SetIgnoredProjectPath(ctx, workspace, v) },
+		func(v bool) error { return st.SetIgnoredProjectName(ctx, "test-worker", v) },
+		func(v bool) error { return st.SetForgotten(ctx, workspace, v) },
+	} {
+		if err := set(true); err != nil {
+			t.Fatal(err)
+		}
+		check(false)
+		if err := set(false); err != nil {
+			t.Fatal(err)
+		}
+		check(true)
+	}
 	if _, err = st.UpdateControlOperationStatus(ctx, op.ID, control.OperationRunning, nil, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -503,7 +538,11 @@ func TestDeskPathsNeverRestoreDeniedWorker(t *testing.T) {
 	task := model.AgentTask{WorkspacePath: "/worker", OriginProjectPath: root.Path}
 	visible := []model.ProjectSummary{root}
 	paths := func(all []model.ProjectSummary, patterns ...string) bool {
-		return deskPaths(visible, all, []model.AgentTask{task}, true, patterns)[task.WorkspacePath]
+		inventory := map[string]model.ProjectSummary{}
+		for _, p := range all {
+			inventory[p.Path] = p
+		}
+		return deskPaths(visible, inventory, []model.AgentTask{task}, true, patterns)[task.WorkspacePath]
 	}
 	if !paths(visible) {
 		t.Fatal("lost internal worker")
@@ -525,5 +564,17 @@ func TestDeskPathsNeverRestoreDeniedWorker(t *testing.T) {
 	task.OriginWorktreePath = "/hidden"
 	if paths(visible) {
 		t.Fatal("missing origin")
+	}
+	worker := model.ProjectSummary{Path: "/worker", InScope: true}
+	child := model.ProjectSummary{Path: "/child", InScope: true}
+	projects := []model.ProjectSummary{root, worker, child}
+	inventory := map[string]model.ProjectSummary{root.Path: root, worker.Path: worker, child.Path: child}
+	tasks := []model.AgentTask{
+		{WorkspacePath: "/leaf", OriginProjectPath: child.Path},
+		{WorkspacePath: child.Path, OriginProjectPath: root.Path, OriginWorktreePath: worker.Path},
+		{WorkspacePath: worker.Path, OriginProjectPath: root.Path, CategoryPrivate: true},
+	}
+	if got := deskPaths(projects, inventory, tasks, true, nil); len(got) != 1 || !got[root.Path] {
+		t.Fatal("exposed descendant", got)
 	}
 }

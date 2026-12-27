@@ -77,3 +77,36 @@ test("a desktop notification focuses the existing desk at the exact card",async(
   await press();
   assert.deepEqual(opened,["/boards#card_X"]);
 });
+
+test("the desk acknowledges only a successfully displayed notification target",async()=>{
+  let listener,fetchPage;
+  const element=()=>({children:[],append(...items){this.children.push(...items)},
+    replaceChildren(...items){this.children=items},setAttribute(){},scrollIntoView(){}});
+  const desk=element(),location={hash:"",pathname:"/boards"};
+  const document={createElement:element,querySelector:s=>s==="dialog"?null:s==="#desk"?desk:element(),
+    getElementById:id=>desk.children.find(row=>row.id===id)};
+  const serve=async()=>({ok:true,json:async()=>({cards:[{id:"card_X",project:"/demo",kind:"decision"}]})});
+  fetchPage=serve;
+  require("node:vm").runInNewContext(require("node:fs").readFileSync(require.resolve("./web/owner-boards.js"),"utf8"),{
+    location,document,window:{Notification:{},addEventListener(){}},Notification:{permission:"denied"},
+    navigator:{serviceWorker:{addEventListener:(name,fn)=>listener=fn}},AbortSignal,setInterval(){},
+    history:{replaceState:(_,__,url)=>location.hash=url},fetch:()=>fetchPage()
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  let replies=[];
+  const request=id=>listener({data:{review:id},ports:[{postMessage:id=>replies.push(id)}]});
+  fetchPage=async()=>{throw Error("offline")};
+  await request("card_X");
+  assert.deepEqual(replies,[null]);
+  fetchPage=serve;
+  await request("card_missing");
+  assert.deepEqual(replies,[null,null]);
+  let release;
+  fetchPage=()=>new Promise(resolve=>release=()=>resolve(serve()));
+  const waiting=request("card_X");
+  assert.deepEqual(replies,[null,null]);
+  release();
+  await waiting;
+  assert.equal(location.hash,"#card_X");
+  assert.deepEqual(replies,[null,null,"card_X"]);
+});
