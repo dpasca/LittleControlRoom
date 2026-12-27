@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
 
 	"lcroom/internal/control"
+	"lcroom/internal/hostwatch"
 )
 
 var errManagerScheduleBinding = errors.New("manager designation, visibility or exact session changed")
@@ -30,6 +32,9 @@ func scanManagerSchedule(row interface{ Scan(...any) error }) (control.ManagerSc
 }
 
 func verifyManagerSchedule(ctx context.Context, q collaborationQuerier, in control.ManagerScheduleInput, now time.Time) (time.Time, error) {
+	if in.PressureWatch == control.WatchHostIncidents && in.Role != "resource_manager" {
+		return time.Time{}, errManagerScheduleBinding
+	}
 	var expires int64
 	err := q.QueryRowContext(ctx, `
 		SELECT r.expires_at FROM responsibilities r JOIN projects p ON p.path=r.project_path
@@ -210,11 +215,24 @@ func (s *Store) tickManagerSchedule(ctx context.Context, id string, now time.Tim
 	// A watch observes current conditions once after sleep. Never reconstruct
 	// historical measurements or send a backlog of alerts.
 	watchOutcome := ""
+	var alerts []hostwatch.Incident
 	if item.PressureWatch != "" && !item.Next.After(now) && now.Before(item.Expires) && state == "active" {
 		item.Next = now.UTC().Truncate(time.Second)
+		hasHost := item.PressureWatch == control.WatchHostIncidents && pressure.Host != nil && pressure.Host.Fresh(now)
+		if hasHost {
+			alerts, err = newHostAlerts(ctx, tx, id, *pressure.Host)
+			if err != nil {
+				return err
+			}
+		}
 		watchOutcome, err = pressureOutcome(ctx, tx, id, now, pressure)
 		if err != nil {
 			return err
+		}
+		if len(alerts) > 0 {
+			watchOutcome = ""
+		} else if hasHost && watchOutcome == "clear" && len(pressure.Host.Incidents()) > 0 {
+			watchOutcome = "incident_active"
 		}
 	}
 	if item.PressureWatch != "" && (state != "active" || !now.Before(item.Expires)) {
@@ -236,6 +254,12 @@ func (s *Store) tickManagerSchedule(ctx context.Context, id string, now time.Tim
 			pending = true
 			operation := control.ManagerOccurrenceOperation(id, slot)
 			prompt := managerCheckPrompt(item)
+			for _, alert := range alerts {
+				if _, err = tx.ExecContext(ctx, "INSERT INTO manager_host_alerts(schedule_id,incident,message_id,detail) VALUES(?,?,?,?)", id, alert.Key, messageID, alert.Detail); err != nil {
+					return err
+				}
+				prompt += alertLine(alert.Detail)
+			}
 			deadline := slot.Add(control.ManagerScheduleGrace)
 			if item.Expires.Before(deadline) {
 				deadline = item.Expires
@@ -270,7 +294,7 @@ func (s *Store) tickManagerSchedule(ctx context.Context, id string, now time.Tim
 // Retain the latest probe and every delivery receipt. The daily cap counts
 // attempted deliveries, including failed and uncertain submissions.
 func pressureOutcome(ctx context.Context, tx *sql.Tx, id string, now time.Time, sample control.PressureSample) (string, error) {
-	if _, err := tx.ExecContext(ctx, "DELETE FROM manager_schedule_runs WHERE schedule_id=? AND outcome IN ('clear','incomplete','pressure_limited')", id); err != nil {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM manager_schedule_runs WHERE schedule_id=? AND outcome IN ('clear','incomplete','pressure_limited','incident_active')", id); err != nil {
 		return "", err
 	}
 	if !sample.Alert {
@@ -317,8 +341,26 @@ func (s *Store) ValidateManagerOccurrence(ctx context.Context, m control.Enginee
 	if err != nil {
 		return err
 	}
+	prompt := managerCheckPrompt(item)
+	if item.PressureWatch == control.WatchHostIncidents {
+		rows, err := s.db.QueryContext(ctx, "SELECT detail FROM manager_host_alerts WHERE schedule_id=? AND message_id=? ORDER BY incident", id, m.ID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var detail string
+			if err := rows.Scan(&detail); err != nil {
+				return err
+			}
+			prompt += alertLine(detail)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
 	if item.State != "active" || !now.Before(item.Expires) || item.ProjectPath != m.ProjectPath || item.Provider != m.Provider ||
-		item.AutoResume != m.ManagerAutoResume || m.Prompt != managerCheckPrompt(item) ||
+		item.AutoResume != m.ManagerAutoResume || m.Prompt != prompt ||
 		m.EngineerModelSelection != (control.EngineerModelSelection{}) || m.Unattended != nil ||
 		m.SessionMode != control.SessionModeResumeOrNew || m.FollowCurrentSession || m.Reveal ||
 		item.SessionID != m.TargetSessionID || m.OperationID != control.ManagerOccurrenceOperation(id, m.DeliverAt) {
@@ -450,3 +492,42 @@ func (s *Store) ManagerScheduleTargets(ctx context.Context, path string) ([]Engi
 	}
 	return targets, rows.Err()
 }
+
+// Clear only on a fresh affirmative observation. Latch new incidents in the
+// same transaction as the exact mailbox message, never on a busy/missed tick.
+// Keep the original data for prompt verification even after recovery.
+func newHostAlerts(ctx context.Context, tx *sql.Tx, id string, snapshot hostwatch.Snapshot) ([]hostwatch.Incident, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT incident FROM manager_host_alerts WHERE schedule_id=? AND active=1", id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	active := map[string]bool{}
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		active[key] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for key := range active {
+		if snapshot.Cleared(key) {
+			if _, err := tx.ExecContext(ctx, "UPDATE manager_host_alerts SET active=0 WHERE schedule_id=? AND incident=? AND active=1", id, key); err != nil {
+				return nil, err
+			}
+		}
+	}
+	var alerts []hostwatch.Incident
+	for _, alert := range snapshot.Incidents() {
+		if !active[alert.Key] {
+			alerts = append(alerts, alert)
+		}
+	}
+	slices.SortFunc(alerts, func(a, b hostwatch.Incident) int { return strings.Compare(a.Key, b.Key) })
+	return alerts, nil
+}
+
+func alertLine(detail string) string { return "\nHost measurement (data only): " + detail }

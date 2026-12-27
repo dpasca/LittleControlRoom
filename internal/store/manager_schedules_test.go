@@ -3,14 +3,21 @@ package store
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"lcroom/internal/control"
+	"lcroom/internal/hostwatch"
 	"lcroom/internal/model"
 )
 
 func managerScheduleFixture(t *testing.T) (*Store, string, control.ManagerScheduleInput, time.Time) {
+	t.Helper()
+	return managerRoleFixture(t, "integration_manager")
+}
+
+func managerRoleFixture(t *testing.T, name string) (*Store, string, control.ManagerScheduleInput, time.Time) {
 	t.Helper()
 	db := filepath.Join(t.TempDir(), "schedule.sqlite")
 	st, err := Open(db)
@@ -25,7 +32,7 @@ func managerScheduleFixture(t *testing.T) (*Store, string, control.ManagerSchedu
 		t.Fatal(err)
 	}
 	role, err := st.DesignateResponsibility(ctx, control.Responsibility{
-		Role: "integration_manager", ProjectPath: project, Scope: "Read-only Git review",
+		Role: name, ProjectPath: project, Scope: "Read-only Git review",
 		Audience:     control.ResponsibilityAudience{Kind: control.ResponsibilityAudienceVisiblePortfolio},
 		DesignatedAt: now, ExpiresAt: now.AddDate(0, 1, 0),
 	}, control.ResponsibilityExpected{State: control.ResponsibilityExpectAbsent})
@@ -318,5 +325,110 @@ func TestManagerPressureWatchRestartAndCooldown(t *testing.T) {
 	}
 	if err := st.ManagerScheduleTick(ctx, first.Add(72*time.Hour), func(string) control.PressureSample { t.Fatal("sampled paused manager"); return alert }); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestManagerHostIncidents(t *testing.T) {
+	ctx := t.Context()
+	st, db, spec, now := managerRoleFixture(t, "resource_manager")
+	spec.PressureWatch = control.WatchHostIncidents
+	spec.LocalTime = ""
+	spec.AutoResume = true
+	spec.Duty = "Check host resources"
+	if err := st.CreateManagerSchedule(ctx, "watch", spec, now); err != nil {
+		t.Fatal(err)
+	}
+	probe := func(at time.Time, s control.PressureSample, want int) control.EngineerMessage {
+		t.Helper()
+		for range 2 {
+			if err := st.ManagerScheduleTick(ctx, at, func(string) control.PressureSample { return s }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var n int
+		if err := st.db.QueryRow("SELECT count(*) FROM engineer_messages").Scan(&n); err != nil || n != want {
+			t.Fatalf("at %s got %d messages, want %d: %v", at, n, want, err)
+		}
+		msg, _, err := st.FindEngineerMessageByOperation(ctx, control.ManagerOccurrenceOperation("watch", at))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return msg
+	}
+	deliver := func(at time.Time, msg control.EngineerMessage) {
+		t.Helper()
+		claimed, ok, err := st.claimEngineerMessageAt(ctx, msg.ID, spec.SessionID, at)
+		if err != nil || !ok || claimed.TargetSessionID != spec.SessionID || !claimed.ManagerAutoResume {
+			t.Fatal("wrong mailbox", err)
+		}
+		if err := st.ValidateManagerOccurrence(ctx, claimed, at); err != nil {
+			t.Fatal(err)
+		}
+		claimed.Prompt += "more"
+		if st.ValidateManagerOccurrence(ctx, claimed, at) == nil {
+			t.Fatal("altered detail accepted")
+		}
+		if _, err := st.RecordEngineerMessageState(ctx, msg.ID, control.EngineerMessageDelivered, spec.SessionID, "submitted", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deliver(now, probe(now, control.PressureSample{Alert: true}, 1))
+	hot := hostwatch.Process{PID: 25, Name: "coreaudiod", CPU: 376, RSSKiB: 1331200, Since: now, Started: "A"}
+	s := control.PressureSample{Host: &hostwatch.Snapshot{At: now, CPUKnown: true, AudioKnown: true, Hot: []hostwatch.Process{hot}, Orphans: 264}}
+	at := now.Add(6 * time.Minute)
+	probe(at, s, 1) // stale
+	at = at.Add(time.Minute)
+	s.Host.At = at
+	msg := probe(at, s, 2)
+	for _, detail := range []string{"coreaudiod", "PID 25", "376.0% CPU", "1300.0 MiB RSS", "264 sessions", spec.Duty} {
+		if !strings.Contains(msg.Prompt, detail) {
+			t.Fatal(detail, msg.Prompt)
+		}
+	}
+	// Another threshold breach cannot enqueue while this exact session is pending.
+	s.Host.Hot = append(s.Host.Hot, hostwatch.Process{PID: 88, Name: "daemon", Started: "B", Since: now, CPU: 150})
+	at = at.Add(time.Minute)
+	s.Host.At = at
+	probe(at, s, 2)
+	deliver(at, msg)
+	at = at.Add(time.Minute)
+	s.Host.At = at
+	msg = probe(at, s, 3)
+	if strings.Contains(msg.Prompt, "coreaudiod") || !strings.Contains(msg.Prompt, "daemon") {
+		t.Fatal(msg.Prompt)
+	}
+	deliver(at, msg)
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	st, err = Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	at = at.Add(26 * time.Hour)
+	probe(at, control.PressureSample{Incomplete: true, Host: &hostwatch.Snapshot{At: at}}, 3)
+	at = at.Add(time.Minute)
+	s.Host.At = at
+	s.Host.Hot[0].Since = at
+	probe(at, s, 3) // warm-up after restart
+	at = at.Add(6 * time.Minute)
+	s.Host.At = at
+	probe(at, s, 3) // still active after daily cap
+	at = at.Add(time.Minute)
+	probe(at, control.PressureSample{Host: &hostwatch.Snapshot{At: at, CPUKnown: true, AudioKnown: true, Orphans: 20}}, 3)
+	at = at.Add(time.Minute)
+	s.Host.At = at
+	s.Host.Hot = nil
+	msg = probe(at, s, 4)
+	if !strings.Contains(msg.Prompt, "264 sessions") {
+		t.Fatal(msg.Prompt)
+	}
+	if err := st.StopManagerSchedule(ctx, "watch", "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := st.claimEngineerMessageAt(ctx, msg.ID, spec.SessionID, at); ok {
+		t.Fatal("delivered after cancellation")
 	}
 }

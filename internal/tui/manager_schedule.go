@@ -64,6 +64,8 @@ func managerScheduleLabel(item control.ManagerOverview, now time.Time) (string, 
 		return "Last check " + item.Outcome + " · /wakeups", true
 	case "queued", "delivering":
 		return "Wake " + item.Outcome, false
+	case "incident_active":
+		return "Host alert active · /cpu", true
 	case "pressure_limited":
 		return "Pressure · wake limited", true
 	}

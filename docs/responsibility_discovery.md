@@ -280,7 +280,7 @@ finished.
 
 ### Pressure signals
 
-The host samples at activation and every 15 minutes while running. It uses
+The `host` and `host_and_runner` watches sample at activation and every 15 minutes while the TUI runs. Each uses
 the Storage disk warning, available space on the data volume, the dashboard's
 total CPU alert from a sample less than a minute old, and macOS warning or
 critical memory pressure. Other systems currently lack this memory signal.
@@ -301,3 +301,34 @@ Use a current UTC timestamp. A missing, malformed, future or older-than-15-minut
 sample is unavailable. LCR never connects to the runner, executes its scripts,
 or forwards feed text to a model. A producer and transport must be configured
 separately. An incomplete sample is visible in Main and `/wakeups`.
+
+
+### Mac service incidents
+
+The dashboard samples all users every 30 seconds in the background. The
+CPU indicator and `/cpu` show current alerts even without a manager schedule.
+Privacy mode hides identifying alert details. Each process must stay above
+100% CPU (one full core) for five sampled minutes. LCR excludes its own
+process tree and known managed PIDs, process groups and descendants. A PID
+change, different process start, failed scan or minute-long gap starts a
+new observation window. On macOS, more than 20 coreaudiod assertions for
+exited creator PIDs also trigger an alert. Multiple assertions can belong
+to one PID. A permission error or a reused live PID does not prove exit.
+
+For manager delivery, use the example above with `"pressure_watch":
+"host_incidents"` and the exact active `resource_manager` conversation.
+This requires separate operator confirmation. An existing `host` watch
+keeps its approved limits. Only one schedule can be active, so confirm the
+target and prepare the replacement before pausing the old watch in
+`/wakeups`. Review the new schedule and verify its next run and outcome.
+No runner feed is included in this mode.
+
+The incident watch checks every 30 seconds. It batches simultaneous new
+incidents into one read-only wake with executable basenames, PIDs, CPU,
+resident MiB and/or orphan count. No paths or arguments are sent. The host
+records each attempt with its mailbox message. A continuing incident cannot
+wake again across restart, failed delivery or missing data until a fresh
+sample shows recovery. A newly affected process can trigger another wake.
+General pressure remains limited to one attempt per 24 hours and counts
+recent incident wakes towards that limit. Check `/wakeups` for submission
+and the exact conversation for the report. LCR never stops a process.

@@ -983,6 +983,12 @@ func (m Model) renderCPUDialogContent(width, maxHeight int) string {
 	if !dialog.ScannedAt.IsZero() {
 		lines = append(lines, detailField("Scanned", detailMutedStyle.Render(dialog.ScannedAt.Format(timeFieldFormat))))
 	}
+	for _, alert := range m.hostWarnings() {
+		lines = append(lines, detailDangerStyle.Render(truncateText(alert, width)))
+	}
+	if !m.hostWatch.At.IsZero() && (!m.hostWatch.Fresh(m.currentTime()) || !m.hostWatch.CPUKnown || !m.hostWatch.AudioKnown) {
+		lines = append(lines, detailWarningStyle.Render("Host incident checks incomplete"))
+	}
 	if dialog.Loading && len(activeProcesses) == 0 {
 		lines = append(lines, "", commandPaletteHintStyle.Render("Sampling CPU usage..."))
 	} else if strings.TrimSpace(dialog.Error) != "" {
@@ -1179,6 +1185,13 @@ func (m Model) cpuProcessOwnerLabel(process procinspect.CPUProcess) string {
 }
 
 func (m Model) renderTopCPUUsageSegment() string {
+	if alerts := m.hostWarnings(); len(alerts) > 0 {
+		label := alerts[0]
+		if len(alerts) > 1 {
+			label += fmt.Sprintf(" +%d", len(alerts)-1)
+		}
+		return renderFooterAlert("CPU " + label)
+	}
 	label := cpuSnapshotHeaderLabel(m.cpuSnapshot, !m.privacyMode)
 	if label == "" {
 		return ""

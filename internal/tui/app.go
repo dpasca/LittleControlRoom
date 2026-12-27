@@ -19,6 +19,7 @@ import (
 	"lcroom/internal/control"
 	"lcroom/internal/events"
 	"lcroom/internal/gitlock"
+	"lcroom/internal/hostwatch"
 	"lcroom/internal/inputcomposer"
 	"lcroom/internal/model"
 	"lcroom/internal/procinspect"
@@ -281,6 +282,8 @@ type Model struct {
 	runtimeSnapshots              map[string]projectrun.Snapshot
 	runtimeProcessSnapshots       []projectrun.Snapshot
 	runtimeProcessSelected        map[string]string
+	hostWatch                     hostwatch.Snapshot
+	hostWatchBusy                 bool
 	cpuSnapshot                   procinspect.CPUSnapshot
 	cpuMonitorInFlight            bool
 	cpuMonitorQueued              bool
@@ -2850,6 +2853,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.applyRelatedChatsLoaded(msg)
 	case embeddedSidebarDiffPreviewMsg:
 		return m.applyEmbeddedSidebarDiffPreviewMsg(msg)
+	case hostwatch.Snapshot:
+		m.hostWatchBusy = false
+		m.hostWatch = msg
+		return m, nil
 	case cpuSnapshotMsg:
 		return m, m.applyCPUSnapshotMsg(msg)
 	case skillsInventoryMsg:
@@ -3638,7 +3645,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		cpuSnapshotCmd := tea.Cmd(nil)
 		if m.spinnerFrame%cpuSnapshotRefreshEveryTicks == 0 {
-			cpuSnapshotCmd = m.requestCPUSnapshotRefreshCmd()
+			cpuSnapshotCmd = batchCmds(m.requestCPUSnapshotRefreshCmd(), m.requestHostWatch(now))
 		}
 		engineerMessagesCmd := tea.Cmd(nil)
 		if m.spinnerFrame%engineerMessagePollEveryTick == 0 {

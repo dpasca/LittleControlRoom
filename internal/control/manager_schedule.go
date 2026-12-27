@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"lcroom/internal/hostwatch"
 )
 
 const (
@@ -63,18 +65,23 @@ type ManagerScheduleRun struct {
 }
 
 const (
+	WatchHostIncidents = "host_incidents"
 	WatchHost          = "host"
 	WatchHostAndRunner = "host_and_runner"
 	PressureInterval   = 15 * time.Minute
 )
 
 type PressureSample struct {
+	Host       *hostwatch.Snapshot
 	Alert      bool
 	Incomplete bool
 }
 
 func (s ManagerScheduleInput) Cadence() string {
 	if s.PressureWatch != "" {
+		if s.PressureWatch == WatchHostIncidents {
+			return "Host every 30s · one extra wake per unmanaged process >100% CPU for 5 min (name, PID, CPU, RSS) or >20 orphan audio sessions until clear · general pressure at most once per 24h"
+		}
 		source := "Host"
 		if s.PressureWatch == WatchHostAndRunner {
 			source = "Host + runner feed"
@@ -114,7 +121,7 @@ func ManagerScheduleCapability(stop bool) Capability {
 		}
 	}
 	if !stop {
-		properties["pressure_watch"] = map[string]any{"type": "string", "enum": []string{WatchHost, WatchHostAndRunner}, "description": "Instead of daily, check host resources every 15 min, optionally with the operator-supplied runner feed. Send the duty only on pressure, at most once per 24 hours. Omit local_time."}
+		properties["pressure_watch"] = map[string]any{"type": "string", "enum": []string{WatchHost, WatchHostAndRunner, WatchHostIncidents}, "description": "Instead of daily, check host resources every 15 min, optionally with the operator-supplied runner feed. Send the duty only on pressure, at most once per 24 hours. Omit local_time. For resource_manager only, host_incidents samples the host every 30 seconds and additionally wakes once per runaway process (name, PID, CPU and RSS) or orphan audio incident until clear."}
 		properties["auto_resume"] = map[string]any{"type": "boolean", "description": "With explicit operator approval, reopen the same saved conversation in the background if offline. Default false. Closing or stopping the session pauses its schedule."}
 	}
 	sort.Strings(required)
@@ -161,8 +168,8 @@ func validateManagerScheduleInvocation(inv Invocation) (Invocation, error) {
 	}
 	clock, err := time.Parse("15:04", input.LocalTime)
 	if input.PressureWatch != "" {
-		if input.LocalTime != "" || (input.PressureWatch != WatchHost && input.PressureWatch != WatchHostAndRunner) {
-			return Invocation{}, errors.New("pressure_watch must be host or host_and_runner, without local_time")
+		if input.LocalTime != "" || (input.PressureWatch != WatchHost && input.PressureWatch != WatchHostAndRunner && !(input.PressureWatch == WatchHostIncidents && input.Role == "resource_manager")) {
+			return Invocation{}, errors.New("pressure_watch must be host, host_and_runner or (resource_manager only) host_incidents, without local_time")
 		}
 	} else if err != nil || clock.Format("15:04") != input.LocalTime {
 		return Invocation{}, errors.New("local_time must be HH:MM")
@@ -176,6 +183,9 @@ func validateManagerScheduleInvocation(inv Invocation) (Invocation, error) {
 // time.Date interpretation and can only be selected once per calendar day.
 func NextManagerSlot(input ManagerScheduleInput, after time.Time) time.Time {
 	if input.PressureWatch != "" {
+		if input.PressureWatch == WatchHostIncidents {
+			return after.UTC().Truncate(time.Second).Add(hostwatch.Interval)
+		}
 		return after.UTC().Truncate(time.Second).Add(PressureInterval)
 	}
 	loc, err := time.LoadLocation(input.Timezone)

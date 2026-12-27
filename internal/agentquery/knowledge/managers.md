@@ -145,6 +145,13 @@ it once. Choose one trigger.
 - Resource monitoring. Omit `local_time`. Set `pressure_watch` to `host`
   or, only with a configured runner feed, `host_and_runner`. The TUI samples
   every 15 minutes and attempts at most one AI wake per 24 hours per schedule.
+  For the exact `resource_manager` role only, a separately confirmed
+  `host_incidents` watch checks every 30 seconds without a runner feed.
+  General pressure retains the daily cap. Each unmanaged process above
+  100% CPU for five minutes or more than 20 orphan coreaudiod sessions
+  can cause one additional wake until recovery. The wake includes name,
+  PID, CPU and RSS or an orphan count. Existing approvals stay unchanged.
+  Check `/cpu` for local alerts and `/wakeups` for delivery.
   Missing measurements are incomplete. Never report an unobserved host as healthy.
 
 By default the exact session must be open. For restart recovery, include
