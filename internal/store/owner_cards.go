@@ -320,12 +320,19 @@ func (s *Store) ValidateBriefCard(ctx context.Context, id string, author Enginee
 // text in the payload. A concurrent report or a previous migration wins.
 func (s *Store) BindLegacyBrief(ctx context.Context, b *model.ProjectBrief) error {
 	n := b.Needs
-	if n == nil || n.Check != nil || n.BoardItem != nil || n.OwnerCardID != "" || b.NewerSession || b.AuthorSessionID == "" {
+	if n == nil || n.BoardItem != nil || n.OwnerCardID != "" || b.OwnerCardID != "" || b.NewerSession || b.AuthorSessionID == "" {
+		return nil
+	}
+	// Unverified refs and changed baselines need reconciliation by the author.
+	if n.Check != nil && (b.NeedsStatus != "open" || b.GitChanged == nil || *b.GitChanged) {
 		return nil
 	}
 	spec := ownerboard.Spec{Kind: "decision", Key: fmt.Sprintf("brief-%d", b.RecordedAt.UnixNano()), Title: b.Goal, Due: n.Deadline,
 		Detail:    b.Now + "\nRecommendation · " + n.Recommendation + "\nIf unanswered · " + n.Default,
 		Questions: []ownerboard.Question{{Text: n.Question, Options: n.Options}}}
+	if utf8.RuneCountInString(spec.Title) > 140 {
+		spec.Title, spec.Detail = "Decision requested", b.Goal+"\n"+spec.Detail
+	}
 	if spec.Validate() != nil {
 		return nil
 	}
@@ -338,7 +345,7 @@ func (s *Store) BindLegacyBrief(ctx context.Context, b *model.ProjectBrief) erro
 	id := "card_" + rand.Text()
 	res, err := tx.ExecContext(ctx, `INSERT INTO owner_cards(id,project_path,card_key,provider,session_id,spec,media,created_at)
  SELECT ?,checkout_path,?,?,?,?, '[]',? FROM project_briefs
- WHERE checkout_path=? AND recorded_at=? AND json_extract(payload,'$.Text.needs.owner_card_id') IS NULL
+ WHERE checkout_path=? AND recorded_at=? AND json_extract(payload,'$.OwnerCardID') IS NULL AND json_extract(payload,'$.Text.needs.owner_card_id') IS NULL
  AND EXISTS(SELECT 1 FROM engineer_session_bindings WHERE project_path=? AND provider=? AND provider_session_id=?)
  AND NOT EXISTS(SELECT 1 FROM owner_cards WHERE project_path=? AND provider=? AND session_id=? AND closed_at=0)
  ON CONFLICT(project_path,card_key) DO NOTHING`, id, spec.Key, b.Provider, b.AuthorSessionID, string(body), b.RecordedAt.Unix(), b.CheckoutPath, b.RecordedAt.UnixNano(), b.CheckoutPath, b.Provider, b.AuthorSessionID, b.CheckoutPath, b.Provider, b.AuthorSessionID)
@@ -348,7 +355,7 @@ func (s *Store) BindLegacyBrief(ctx context.Context, b *model.ProjectBrief) erro
 	if count, err := res.RowsAffected(); err != nil || count != 1 {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE project_briefs SET payload=json_set(payload,'$.Text.needs.owner_card_id',?) WHERE checkout_path=? AND recorded_at=?", id, b.CheckoutPath, b.RecordedAt.UnixNano())
+	_, err = tx.ExecContext(ctx, "UPDATE project_briefs SET payload=json_set(payload,'$.OwnerCardID',?) WHERE checkout_path=? AND recorded_at=?", id, b.CheckoutPath, b.RecordedAt.UnixNano())
 	if err != nil {
 		return err
 	}

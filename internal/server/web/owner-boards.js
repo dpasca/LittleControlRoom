@@ -392,7 +392,7 @@
         read("desk=1").then(old=>{
           if(data!==batch||historyMode) return;
           const pending=(old.boards||[]).flatMap(b=>b.open_cards||[]).filter(c=>!c.answer_saved);
-          const briefs=(old.briefs||[]).filter(b=>!b.needs.check && !old.desk_links?.[b.checkout_path]);
+          const briefs=(old.briefs||[]).filter(b=>!old.desk_links?.[b.checkout_path]);
           if(!pending.length && !briefs.length && !old.retained_paths?.length) return;
           desk.querySelector(".empty")?.remove();
           const warning=node("details");

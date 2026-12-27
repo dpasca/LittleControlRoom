@@ -184,3 +184,40 @@ func (f *fixture) expectAnswered(evidence string) {
 		f.t.Fatalf("expected answered decision with %q, got %#v", evidence, brief)
 	}
 }
+
+func TestMigrateOpenGitQuestionOnce(t *testing.T) {
+	f := newFixture(t)
+	f.record(f.linked, "Awaiting publication", &model.ProjectBriefCheck{Kind: "pushed", RemoteBranch: "origin/feature"})
+	ctx := t.Context()
+	b := f.read(f.linked)[f.linked]
+	b.Goal = strings.Repeat("Ω", 141)
+	for _, state := range []string{"unverified", "changed", "open", "open"} {
+		probe := *b
+		if state == "unverified" {
+			probe.NeedsStatus = state
+		}
+		if state == "changed" {
+			changed := true
+			probe.GitChanged = &changed
+		}
+		if err := f.db.BindLegacyBrief(ctx, &probe); err != nil {
+			t.Fatal(err)
+		}
+		cards, err := f.db.OpenOwnerCards(ctx, []string{f.linked})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state != "open" {
+			if len(cards) != 0 {
+				t.Fatal("migrated uncertain Git check")
+			}
+			continue
+		}
+		linked := f.read(f.linked)[f.linked]
+		if len(cards) != 1 || linked.OwnerCardID != cards[0].ID || !strings.Contains(cards[0].Detail, b.Goal) || linked.Needs.Check == nil || cards[0].Questions[0].Text != b.Needs.Question {
+			t.Fatal("lost original check, card link or question")
+		}
+	}
+	f.git(f.root, "update-ref", "refs/remotes/origin/feature", f.git(f.linked, "rev-parse", "HEAD"))
+	f.expectAnswered("refs/remotes/origin/feature contains " + f.git(f.linked, "rev-parse", "HEAD"))
+}

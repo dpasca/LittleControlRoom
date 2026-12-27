@@ -48,17 +48,18 @@ func (s *Server) handleOwnerCards(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Use /boards", http.StatusForbidden)
 		return
 	}
-	projects, err := s.visibleBriefProjects(r.Context(), s.svc.Config())
+	ctx, st, cfg := r.Context(), s.svc.Store(), s.svc.Config()
+	projects, err := s.visibleBriefProjects(ctx, cfg)
 	if err != nil {
 		http.Error(w, "Cannot check project visibility", 500)
 		return
 	}
 	inbox := r.URL.Query().Get("inbox") == "1"
-	list := s.svc.Store().OwnerCards
+	list := st.OwnerCards
 	if inbox {
-		list = s.svc.Store().OpenOwnerCards
+		list = st.OpenOwnerCards
 	}
-	cards, err := list(r.Context(), uisurface.CardPaths(projects))
+	cards, err := list(ctx, uisurface.CardPaths(projects))
 	if err != nil {
 		http.Error(w, "Cannot read reviews", 500)
 		return
@@ -79,7 +80,7 @@ func (s *Server) handleOwnerCards(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Cannot verify pending confirmations", 500)
 			return
 		}
-		legacy, err := s.svc.Store().ListProjectBriefs(r.Context(), uisurface.CardPaths(projects))
+		legacy, err := st.ListProjectBriefs(ctx, uisurface.CardPaths(projects))
 		hasLegacy := false
 		for _, b := range legacy {
 			var saved struct{ Text model.ProjectBriefText }
@@ -96,51 +97,39 @@ func (s *Server) handleOwnerCards(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		writeJSON(w, map[string]any{"direct": direct, "compatibility": err != nil || hasLegacy || len(s.svc.Config().OwnerBoards) > 0, "cards": cards, "controls": controls, "user": s.svc.Config().UserLabel()})
+		writeJSON(w, map[string]any{"direct": direct, "compatibility": err != nil || hasLegacy || len(cfg.OwnerBoards) > 0, "cards": cards, "controls": controls, "user": cfg.UserLabel()})
 		return
 	}
 	if r.URL.Query().Get("desk") == "1" {
-		ctx := r.Context()
-		st := s.svc.Store()
-		paths := map[string]bool{}
-		for _, path := range uisurface.CardPaths(projects) {
-			paths[path] = true
-		}
-
 		followups := make(chan *ownerboard.Followups, 1)
-		dir := s.svc.Config().DataDir
+		dir := cfg.DataDir
 		go func() { followups <- deskFollowups(ctx, dir, projects) }()
+		collect := func(name string, value any, err error) {
+			if err != nil {
+				payload["retained_paths"] = uisurface.CardPaths(projects)
+			} else {
+				payload[name] = value
+			}
+		}
 		briefs, err := projectbrief.OpenNeeds(ctx, st, projects)
-		if err != nil {
-			payload["retained_paths"] = uisurface.CardPaths(projects)
-		} else {
-			payload["briefs"] = briefs
-		}
+		collect("briefs", briefs, err)
 		controls, err := s.deskControls(r, projects)
-		if err != nil {
-			payload["retained_paths"] = uisurface.CardPaths(projects)
-		} else {
-			payload["requests"] = controls
-		}
+		collect("requests", controls, err)
 		// Match the inventory's retained board coverage, including offline checkouts.
+		paths := map[string]bool{}
 		for _, p := range projects {
 			if !p.WorktreePrivate {
 				paths[p.Path] = true
 			}
 		}
-		boards, err := s.svc.OwnerBoards(ctx, s.svc.Config().OwnerBoards, paths)
-		if err != nil {
-			payload["retained_paths"] = uisurface.CardPaths(projects)
-		} else {
-			payload["boards"] = boards
-		}
+		boards, err := s.svc.OwnerBoards(ctx, cfg.OwnerBoards, paths)
+		collect("boards", boards, err)
 		if len(briefs) > 0 {
 			payload["desk_links"] = deskBriefLinks(briefs, cards, boards, readDeskAliases(dir))
 		}
 		if feed := <-followups; feed != nil {
 			payload["followups"] = feed
 		}
-
 	}
 	writeJSON(w, payload)
 }
