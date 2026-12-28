@@ -1921,7 +1921,7 @@ func (s *Service) scanWithOptions(ctx context.Context, opts ScanOptions, progres
 					sessions[0].SnapshotHash = ""
 				}
 				reuseLatestSessionTurnState(old, &sessions[0])
-				ensureLatestSessionTurnState(&sessions[0])
+				ensureLatestSessionTurnState(ctx, &sessions[0])
 				reuseLatestSessionSnapshotHash(old, &sessions[0], gitStatus)
 				if err := s.ensureSessionSnapshotHash(ctx, path, &sessions[0], gitStatus); err != nil {
 					unlockProjectState()
@@ -3318,11 +3318,11 @@ func reuseLatestSessionTurnState(old model.ProjectSummary, session *model.Sessio
 	session.LatestTurnStartedAt = old.LatestTurnStartedAt
 }
 
-func ensureLatestSessionTurnState(session *model.SessionEvidence) {
+func ensureLatestSessionTurnState(ctx context.Context, session *model.SessionEvidence) {
 	if session == nil || session.LatestTurnStateKnown {
 		return
 	}
-	_ = sessionclassify.RecoverSessionTurnState(session)
+	_ = sessionclassify.RecoverSessionTurnStateContext(ctx, session)
 }
 
 func (s *Service) ensureSessionSnapshotHash(ctx context.Context, projectPath string, session *model.SessionEvidence, gitStatus sessionclassify.GitStatusSnapshot) error {
@@ -3458,7 +3458,7 @@ func (s *Service) refreshProjectStatusWithOptions(ctx context.Context, projectPa
 					runtime.cfg,
 				)
 			}
-			ensureLatestSessionTurnState(&detail.Sessions[0])
+			ensureLatestSessionTurnState(ctx, &detail.Sessions[0])
 			gitStatus := sessionclassify.NewGitStatusSnapshot(repoDirty, repoSyncStatus, repoAheadCount, repoBehindCount).
 				WithWorktree(ctx, projectPath, worktreeKind, worktreeParentBranch, worktreeMergeStatus)
 			if !projectSummaryMatchesGitStatus(detail.Summary, gitStatus) {

@@ -243,8 +243,16 @@ Primary (filesystem-first):
 2. Canonicalize Git-backed `cwd` values to the containing worktree top-level for project ownership, while keeping the raw `cwd` as the detected path.
 3. Use session file mtime as last activity signal.
 4. Parse structured `event_msg.payload.type` lifecycle markers (`task_started`, `task_complete`, `turn_aborted`) to infer whether the latest turn completed.
-5. For latest-session classification, read only a bounded tail of recent conversational events from the JSONL instead of reparsing full history.
+5. For latest-session classification, read a bounded tail of recent conversational events from the JSONL. Recover early messages when large tool records obscure the conversation.
 6. Optionally scan recent output text for non-zero process exit markers.
+
+When the Codex thread index still names a missing `.jsonl` rollout, session
+assessment, turn recovery and previews can read its `.jsonl.zst` sibling.
+They prefer the plain file when present. The decoder streams the archive and
+retains a 1 MiB tail without rewriting the index or restoring files to disk.
+If both files are missing, a prior LCR action on the session no longer causes
+assessment queueing to abort the project scan. An unreadable or corrupt archive
+still returns an error. This fallback does not discover unindexed archives.
 
 Linked worktrees discovered through Git can have no session recorded against
 their own `cwd`, for example when an agent in another project creates and works

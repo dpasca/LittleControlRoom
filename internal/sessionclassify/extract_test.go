@@ -165,7 +165,7 @@ func TestDetectCodexTurnLifecycleTreatsTurnAbortedAsCompleted(t *testing.T) {
 		t.Fatalf("write session file: %v", err)
 	}
 
-	state, err := detectCodexTurnLifecycle(path)
+	state, err := detectCodexTurnLifecycle(t.Context(), path)
 	if err != nil {
 		t.Fatalf("detectCodexTurnLifecycle() error = %v", err)
 	}
@@ -189,7 +189,7 @@ func TestDetectCodexTurnLifecycleIgnoresControlOnlyTaskStart(t *testing.T) {
 		t.Fatalf("write session file: %v", err)
 	}
 
-	state, err := detectCodexTurnLifecycle(path)
+	state, err := detectCodexTurnLifecycle(t.Context(), path)
 	if err != nil {
 		t.Fatalf("detectCodexTurnLifecycle() error = %v", err)
 	}

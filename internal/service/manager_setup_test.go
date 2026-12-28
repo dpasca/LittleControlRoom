@@ -47,7 +47,8 @@ func TestManagerSetupNewLocalHistory(t *testing.T) {
 		t.Fatalf("dirty: %s", got)
 	}
 	r, err := st.GetResponsibility(ctx, role)
-	if err != nil || r.ProjectPath != plan.Path || r.Revision != 1 || r.Audience.Kind != control.ResponsibilityAudienceVisiblePortfolio || !r.ExpiresAt.Equal(r.DesignatedAt.AddDate(0, 0, 90)) {
+	// NewResponsibility adds calendar days in UTC, even across a local DST change.
+	if err != nil || r.ProjectPath != plan.Path || r.Revision != 1 || r.Audience.Kind != control.ResponsibilityAudienceVisiblePortfolio || !r.ExpiresAt.Equal(r.DesignatedAt.UTC().AddDate(0, 0, 90)) {
 		t.Fatalf("role %+v, %v", r, err)
 	}
 	p, err := st.GetProjectSummary(ctx, plan.Path, false)

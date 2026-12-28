@@ -71,24 +71,18 @@ func ExtractSnapshot(ctx context.Context, classification model.SessionClassifica
 	if strings.TrimSpace(recoveredSession.Format) == "" {
 		recoveredSession.Format = classification.SessionFormat
 	}
-	_ = RecoverSessionTurnState(&recoveredSession)
-	snapshot := SessionSnapshot{
-		ProjectPath:          classification.ProjectPath,
-		SessionID:            classification.ExternalID(),
-		SessionFormat:        classification.SessionFormat,
-		LastEventAt:          classification.SourceUpdatedAt.UTC().Format(time.RFC3339),
-		LatestTurnStateKnown: recoveredSession.LatestTurnStateKnown,
-		LatestTurnCompleted:  recoveredSession.LatestTurnCompleted,
-		GitStatus:            gitStatus,
+	// For Codex, recover the lifecycle and conversation from the same
+	// tail so a compressed rollout only needs one pass.
+	if recoveredSession.Format != "modern" && recoveredSession.Format != "legacy" {
+		_ = RecoverSessionTurnStateContext(ctx, &recoveredSession)
 	}
-
 	var (
 		items []TranscriptItem
 		err   error
 	)
 	switch classification.SessionFormat {
 	case "modern", "legacy":
-		items, err = extractCodexTranscript(ctx, classification.SessionFile)
+		items, err = extractCodexTranscript(ctx, classification.SessionFile, &recoveredSession)
 	case "opencode_db":
 		items, err = extractOpenCodeTranscript(ctx, classification.SessionFile)
 	case "claude_code":
@@ -104,13 +98,25 @@ func ExtractSnapshot(ctx context.Context, classification model.SessionClassifica
 	if len(items) == 0 {
 		return SessionSnapshot{}, errors.New("no conversational transcript found")
 	}
-	snapshot.Transcript = items
-	return snapshot, nil
+	return SessionSnapshot{
+		ProjectPath:          classification.ProjectPath,
+		SessionID:            classification.ExternalID(),
+		SessionFormat:        classification.SessionFormat,
+		LastEventAt:          classification.SourceUpdatedAt.UTC().Format(time.RFC3339),
+		LatestTurnStateKnown: recoveredSession.LatestTurnStateKnown,
+		LatestTurnCompleted:  recoveredSession.LatestTurnCompleted,
+		GitStatus:            gitStatus,
+		Transcript:           items,
+	}, nil
 }
 
 // RecoverSessionTurnState refreshes latest-turn lifecycle from the session
 // artifact when persisted detector metadata is missing or stale.
 func RecoverSessionTurnState(session *model.SessionEvidence) error {
+	return RecoverSessionTurnStateContext(context.Background(), session)
+}
+
+func RecoverSessionTurnStateContext(ctx context.Context, session *model.SessionEvidence) error {
 	if session == nil || strings.TrimSpace(session.SessionFile) == "" {
 		return nil
 	}
@@ -121,7 +127,7 @@ func RecoverSessionTurnState(session *model.SessionEvidence) error {
 	)
 	switch session.Format {
 	case "modern", "legacy":
-		state, err = detectCodexTurnLifecycle(session.SessionFile)
+		state, err = detectCodexTurnLifecycle(ctx, session.SessionFile)
 	case "lcagent_jsonl":
 		state, err = detectLCAgentTurnLifecycle(session.SessionFile)
 	default:
@@ -130,17 +136,23 @@ func RecoverSessionTurnState(session *model.SessionEvidence) error {
 	if err != nil {
 		return err
 	}
+	applyTurnLifecycle(session, state)
+	return nil
+}
+
+func applyTurnLifecycle(session *model.SessionEvidence, state codexTurnLifecycle) {
 	if !state.known {
-		return nil
+		return
 	}
 	session.LatestTurnStateKnown = true
 	session.LatestTurnCompleted = state.completed
 	session.LatestTurnStartedAt = state.startedAt
-
-	return nil
 }
 
 func ExtractPreview(ctx context.Context, session model.SessionEvidence) (SessionPreview, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	switch session.Format {
 	case "modern", "legacy":
 		return extractCodexPreview(ctx, session.SessionFile)
@@ -160,7 +172,7 @@ func PreviewFromTranscript(items []TranscriptItem) SessionPreview {
 }
 
 func extractCodexPreview(ctx context.Context, path string) (SessionPreview, error) {
-	items, err := extractCodexTranscript(ctx, path)
+	items, err := extractCodexTranscript(ctx, path, nil)
 	if err != nil {
 		return SessionPreview{}, err
 	}
@@ -170,8 +182,8 @@ func extractCodexPreview(ctx context.Context, path string) (SessionPreview, erro
 	return previewFromTranscript(items), nil
 }
 
-func extractCodexHeadTranscript(path string) ([]TranscriptItem, error) {
-	file, err := os.Open(path)
+func extractCodexHeadTranscript(ctx context.Context, path string) ([]TranscriptItem, error) {
+	file, err := openCodexRollout(ctx, path)
 	if err != nil {
 		return nil, fmt.Errorf("open session file: %w", err)
 	}
@@ -263,12 +275,15 @@ func NewGitStatusSnapshot(repoDirty bool, repoSyncStatus model.RepoSyncStatus, r
 	return snapshot
 }
 
-func extractCodexTranscript(ctx context.Context, path string) ([]TranscriptItem, error) {
-	lines, err := readTailLines(path, codexTailBytes)
+func extractCodexTranscript(ctx context.Context, path string, session *model.SessionEvidence) ([]TranscriptItem, error) {
+	lines, err := readCodexTailLines(ctx, path)
 	if err != nil {
 		return nil, err
 	}
 
+	if session != nil {
+		applyTurnLifecycle(session, codexLifecycleFromLines(lines))
+	}
 	tailItems := make([]TranscriptItem, 0, len(lines))
 	for _, line := range lines {
 		if item, ok := extractCodexTranscriptItem(line); ok {
@@ -285,7 +300,7 @@ func extractCodexTranscript(ctx context.Context, path string) ([]TranscriptItem,
 	// even though the rollout still contains a valid prompt and assistant
 	// updates near its beginning. Recover that initial conversation so
 	// classification does not fail while retaining any newer tail messages.
-	headItems, err := extractCodexHeadTranscript(path)
+	headItems, err := extractCodexHeadTranscript(ctx, path)
 	if err != nil {
 		return nil, err
 	}
@@ -307,7 +322,7 @@ func extractCodexTranscript(ctx context.Context, path string) ([]TranscriptItem,
 }
 
 func extractCodexInitialTranscript(ctx context.Context, path string) ([]TranscriptItem, error) {
-	file, err := os.Open(path)
+	file, err := openCodexRollout(ctx, path)
 	if err != nil {
 		return nil, fmt.Errorf("open session file: %w", err)
 	}
@@ -350,11 +365,15 @@ type codexTurnLifecycle struct {
 	startedAt time.Time
 }
 
-func detectCodexTurnLifecycle(path string) (codexTurnLifecycle, error) {
-	lines, err := readTailLines(path, codexTailBytes)
+func detectCodexTurnLifecycle(ctx context.Context, path string) (codexTurnLifecycle, error) {
+	lines, err := readCodexTailLines(ctx, path)
 	if err != nil {
 		return codexTurnLifecycle{}, err
 	}
+	return codexLifecycleFromLines(lines), nil
+}
+
+func codexLifecycleFromLines(lines []string) codexTurnLifecycle {
 	state := codexTurnLifecycle{}
 	provisionalTurnStart := time.Time{}
 	for _, line := range lines {
@@ -376,7 +395,7 @@ func detectCodexTurnLifecycle(path string) (codexTurnLifecycle, error) {
 			state.startedAt = provisionalTurnStart
 		}
 	}
-	return state, nil
+	return state
 }
 
 func detectLCAgentTurnLifecycle(path string) (codexTurnLifecycle, error) {
@@ -408,6 +427,10 @@ func readTailLines(path string, maxBytes int64) ([]string, error) {
 	}
 	defer file.Close()
 
+	return readFileTailLines(file, maxBytes)
+}
+
+func readFileTailLines(file *os.File, maxBytes int64) ([]string, error) {
 	stat, err := file.Stat()
 	if err != nil {
 		return nil, fmt.Errorf("stat session file: %w", err)
@@ -421,7 +444,11 @@ func readTailLines(path string, maxBytes int64) ([]string, error) {
 		return nil, fmt.Errorf("seek session file: %w", err)
 	}
 
-	scanner := newSessionScanner(file)
+	return scanTailLines(file)
+}
+
+func scanTailLines(r io.Reader) ([]string, error) {
+	scanner := newSessionScanner(r)
 
 	lines := []string{}
 	for scanner.Scan() {

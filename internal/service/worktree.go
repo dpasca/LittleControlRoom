@@ -1825,27 +1825,30 @@ func (s *Service) expandDiscoveredWorktreePaths(ctx context.Context, discovered 
 		return result
 	}
 
-	seeds := make([]string, 0, len(outSet)+len(oldMap))
+	// Historical checkouts can all point to the same live root. Deduplicate
+	// before probing Git, while still checking each distinct checkout.
+	seeds := make(map[string]struct{}, len(outSet)+len(oldMap))
 	for path := range outSet {
-		if projectPathExists(path) {
-			seeds = append(seeds, path)
-		}
+		seeds[path] = struct{}{}
 	}
-	for path := range oldMap {
-		if projectPathExists(path) {
-			seeds = append(seeds, path)
-		}
-		if summary := oldMap[path]; summary.WorktreeKind == model.WorktreeKindLinked {
+	for path, summary := range oldMap {
+		seeds[path] = struct{}{}
+		if summary.WorktreeKind == model.WorktreeKindLinked {
 			rootPath := filepath.Clean(strings.TrimSpace(summary.WorktreeRootPath))
-			if rootPath != "" && rootPath != "." && projectPathExists(rootPath) {
-				seeds = append(seeds, rootPath)
+			if rootPath != "." {
+				seeds[rootPath] = struct{}{}
 			}
 		}
 	}
-	sort.Strings(seeds)
 
 	listedRoots := map[string]struct{}{}
-	for _, seed := range seeds {
+	for _, seed := range sortedPathKeys(seeds) {
+		if ctx.Err() != nil {
+			break
+		}
+		if !projectPathExists(seed) {
+			continue
+		}
 		rootPath := ""
 		if worktreeInfoReader != nil {
 			if info, err := worktreeInfoReader(ctx, seed); err == nil {

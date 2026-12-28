@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -223,6 +224,11 @@ func (m *Manager) QueueProjectRetry(ctx context.Context, state model.ProjectStat
 		if hash, err := ComputeSnapshotHash(ctx, prepared.Path, prepared.Sessions[0], gitStatus, operations...); err == nil && strings.TrimSpace(hash) != "" {
 			prepared.Sessions[0].SnapshotHash = hash
 		} else if err != nil && len(operations) > 0 {
+			// A stale index entry can outlive both forms of the rollout.
+			// Never queue a stale hash or abort unrelated projects for it.
+			if errors.Is(err, os.ErrNotExist) && model.NormalizeSessionEvidenceIdentity(prepared.Sessions[0]).Source == model.SessionSourceCodex {
+				return false, nil
+			}
 			return false, err
 		}
 	}
@@ -491,7 +497,7 @@ func (m *Manager) processOne(ctx context.Context) (processed bool, err error) {
 			break
 		}
 	}
-	_ = RecoverSessionTurnState(&sessionEvidence)
+	_ = RecoverSessionTurnStateContext(ctx, &sessionEvidence)
 
 	snapshot, err := ExtractSnapshot(ctx, classification, sessionEvidence, gitStatus)
 	if err == nil {

@@ -270,3 +270,34 @@ func TestExpandDiscoveredWorktreePathsReportsListFailureOncePerRoot(t *testing.T
 		t.Fatalf("expansion failure = %#v, want root=%q seed=%q error=%v", failures[0], root, root, wantErr)
 	}
 }
+
+func TestExpandDiscoveredWorktreePathsProbesEachSeedOnce(t *testing.T) {
+	root := t.TempDir()
+	live := t.TempDir()
+	old := map[string]model.ProjectSummary{
+		root: {Path: root, WorktreeKind: model.WorktreeKindMain},
+		live: {Path: live, WorktreeKind: model.WorktreeKindLinked, WorktreeRootPath: root},
+	}
+	for _, name := range []string{"removed", "forgotten", "pruned"} {
+		path := filepath.Join(root, name)
+		old[path] = model.ProjectSummary{Path: path, WorktreeKind: model.WorktreeKindLinked, WorktreeRootPath: root, Forgotten: true}
+	}
+
+	probes := map[string]int{}
+	lists := 0
+	result := (&Service{}).expandDiscoveredWorktreePaths(t.Context(), []string{root, live}, old, scanner.NewPathScope(nil, nil),
+		func(_ context.Context, path string) (scanner.GitWorktreeInfo, error) {
+			probes[path]++
+			return scanner.GitWorktreeInfo{RootPath: root, Kind: scanner.GitWorktreeKind(old[path].WorktreeKind)}, nil
+		},
+		func(context.Context, string) ([]scanner.GitWorktree, error) {
+			lists++
+			return []scanner.GitWorktree{{Path: root, IsMain: true}, {Path: live}}, nil
+		}, nil)
+	if len(probes) != 2 || probes[root] != 1 || probes[live] != 1 || lists != 1 {
+		t.Fatalf("Git probes = %v, lists = %d, want one probe per checkout and one family listing", probes, lists)
+	}
+	if len(result.liveByRoot[root]) != 2 {
+		t.Fatalf("live checkouts = %v, want both checkouts", result.liveByRoot)
+	}
+}
