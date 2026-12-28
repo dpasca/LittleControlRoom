@@ -224,7 +224,11 @@ build-week-demo:
 tui:
 	@mkdir -p "$(CRASH_LOG_DIR)"
 	@log="$(CRASH_LOG_DIR)/$$(date +%Y%m%d-%H%M%S)-tui.stderr.log"; \
-	$(GO) run ./cmd/$(APP) tui $(COMMON_FLAGS) $(INTERVAL_FLAG) 2> >(tee "$$log" >&2); \
+	if [[ "$(GO)" == go && -f dist/tui-recovery/profile.json ]]; then \
+		/usr/bin/python3 -I scripts/tui_recovery.py $(COMMON_FLAGS) $(INTERVAL_FLAG); \
+	else \
+		$(GO) run ./cmd/$(APP) tui $(COMMON_FLAGS) $(INTERVAL_FLAG); \
+	fi 2> >(tee "$$log" >&2); \
 	rc=$$?; \
 	if [ $$rc -eq 0 ] && [ ! -s "$$log" ]; then rm -f "$$log"; fi; \
 	if [ $$rc -ne 0 ]; then echo "stderr log: $$log" >&2; fi; \
