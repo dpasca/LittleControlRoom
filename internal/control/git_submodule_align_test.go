@@ -26,7 +26,7 @@ func TestGitSubmoduleAlignCapabilityIsGuardedAndProjectScoped(t *testing.T) {
 		t.Fatalf("project-scoped agents must be able to describe it: %v", err)
 	}
 	encoded, _ := json.Marshal(described)
-	for _, want := range []string{"checkout --detach", "never writes Git configuration", "standing permission", "fetch_if_missing", "ancestry"} {
+	for _, want := range []string{"checkout --detach", "never writes Git configuration", "standing permission", "fetch_if_missing", "ancestry", "resume_on_success=true", "end_turn"} {
 		if !strings.Contains(string(encoded), want) {
 			t.Fatalf("description missing %q", want)
 		}
