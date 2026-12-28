@@ -1,15 +1,19 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"lcroom/internal/events"
 	"lcroom/internal/model"
 	"lcroom/internal/ownerboard"
 	"lcroom/internal/projectbrief"
+	"lcroom/internal/uisurface"
 )
 
 // The read-only inventory exposes links and status to Palace, never answers,
@@ -22,16 +26,6 @@ type ownerCardLink struct {
 	State   string `json:"state"`
 	Due     string `json:"due,omitempty"`
 	URL     string `json:"url"`
-}
-
-func visibleCardPaths(projects []model.ProjectSummary) []string {
-	var paths []string
-	for _, p := range projects {
-		if p.InScope && !p.Archived && !p.WorktreePrivate {
-			paths = append(paths, p.Path)
-		}
-	}
-	return paths
 }
 
 func allowBoardRequest(w http.ResponseWriter, r *http.Request) bool {
@@ -54,12 +48,18 @@ func (s *Server) handleOwnerCards(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Use /boards", http.StatusForbidden)
 		return
 	}
-	projects, err := s.visibleBriefProjects(r.Context(), s.svc.Config())
+	ctx, st, cfg := r.Context(), s.svc.Store(), s.svc.Config()
+	projects, err := s.visibleBriefProjects(ctx, cfg)
 	if err != nil {
 		http.Error(w, "Cannot check project visibility", 500)
 		return
 	}
-	cards, err := s.svc.Store().OwnerCards(r.Context(), visibleCardPaths(projects))
+	inbox := r.URL.Query().Get("inbox") == "1"
+	list := st.OwnerCards
+	if inbox {
+		list = st.OpenOwnerCards
+	}
+	cards, err := list(ctx, uisurface.CardPaths(projects))
 	if err != nil {
 		http.Error(w, "Cannot read reviews", 500)
 		return
@@ -74,60 +74,62 @@ func (s *Server) handleOwnerCards(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	payload := map[string]any{"cards": cards}
-	if r.URL.Query().Get("desk") == "1" {
-		ctx := r.Context()
-		st := s.svc.Store()
-		paths := map[string]bool{}
-		for _, path := range visibleCardPaths(projects) {
-			paths[path] = true
-		}
-
-		followups := make(chan *ownerboard.Followups, 1)
-		dir := s.svc.Config().DataDir
-		go func() { followups <- deskFollowups(ctx, dir, projects) }()
-		briefs, err := projectbrief.OpenNeeds(ctx, st, projects)
+	if inbox {
+		controls, err := s.deskControls(r, projects)
 		if err != nil {
-			payload["retained_paths"] = visibleCardPaths(projects)
-		} else {
-			payload["briefs"] = briefs
+			http.Error(w, "Cannot verify pending confirmations", 500)
+			return
 		}
-		blocks, err := st.HumanBlocks(ctx)
-		if err != nil {
-			payload["retained_paths"] = visibleCardPaths(projects)
-		} else {
-			var requests []map[string]any
-			for _, b := range blocks {
-				if !paths[b.Project] {
-					continue
-				}
-				// Request is the host's typed record key, not message text.
-				route := "alt+w in LCR"
-				if strings.HasPrefix(b.Request, "control:") {
-					route = "ctrl+g in LCR"
-				}
-				requests = append(requests, map[string]any{"id": b.ID, "project": b.Project, "title": b.Message, "since": b.Since, "route": route})
+		legacy, err := st.ListProjectBriefs(ctx, uisurface.CardPaths(projects))
+		hasLegacy := false
+		for _, b := range legacy {
+			var saved struct{ Text model.ProjectBriefText }
+			if json.Unmarshal(b.Payload, &saved) != nil || saved.Text.Needs != nil {
+				hasLegacy = true
+				break
 			}
-			payload["requests"] = requests
 		}
+		var direct []string
+		if id := r.Header.Get("X-LCR-Reply-Session"); id != "" {
+			for _, c := range cards {
+				if s.directChat(r, c) {
+					direct = append(direct, c.ID)
+				}
+			}
+		}
+		writeJSON(w, map[string]any{"direct": direct, "compatibility": err != nil || hasLegacy || len(cfg.OwnerBoards) > 0, "cards": cards, "controls": controls, "user": cfg.UserLabel()})
+		return
+	}
+	if r.URL.Query().Get("desk") == "1" {
+		followups := make(chan *ownerboard.Followups, 1)
+		dir := cfg.DataDir
+		go func() { followups <- deskFollowups(ctx, dir, projects) }()
+		collect := func(name string, value any, err error) {
+			if err != nil {
+				payload["retained_paths"] = uisurface.CardPaths(projects)
+			} else {
+				payload[name] = value
+			}
+		}
+		briefs, err := projectbrief.OpenNeeds(ctx, st, projects)
+		collect("briefs", briefs, err)
+		controls, err := s.deskControls(r, projects)
+		collect("requests", controls, err)
 		// Match the inventory's retained board coverage, including offline checkouts.
+		paths := map[string]bool{}
 		for _, p := range projects {
 			if !p.WorktreePrivate {
 				paths[p.Path] = true
 			}
 		}
-		boards, err := s.svc.OwnerBoards(ctx, s.svc.Config().OwnerBoards, paths)
-		if err != nil {
-			payload["retained_paths"] = visibleCardPaths(projects)
-		} else {
-			payload["boards"] = boards
-		}
+		boards, err := s.svc.OwnerBoards(ctx, cfg.OwnerBoards, paths)
+		collect("boards", boards, err)
 		if len(briefs) > 0 {
 			payload["desk_links"] = deskBriefLinks(briefs, cards, boards, readDeskAliases(dir))
 		}
 		if feed := <-followups; feed != nil {
 			payload["followups"] = feed
 		}
-
 	}
 	writeJSON(w, payload)
 }
@@ -138,7 +140,7 @@ func (s *Server) visibleOwnerCard(w http.ResponseWriter, r *http.Request) (owner
 	card, err := st.OwnerCard(ctx, r.PathValue("id"))
 	if err == nil {
 		p, err := st.GetProjectSummary(ctx, card.Project, false)
-		if err == nil && !p.WorktreePrivate && !(p.CategoryPrivate && cfg.PrivacyMode) && !projectSummaryHidden(p, cfg.ExcludeProjectPatterns) {
+		if err == nil && !p.WorktreePrivate && !(p.CategoryPrivate && cfg.PrivacyMode) && !uisurface.ProjectHidden(p, cfg.ExcludeProjectPatterns) {
 			return card, true
 		}
 	}
@@ -174,9 +176,9 @@ func (s *Server) handleOwnerMedia(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "preview", time.Time{}, f)
 }
 
-func (s *Server) reviewSubmission(w http.ResponseWriter, r *http.Request) (ownerboard.Entry, bool) {
+func validDeskSubmission(w http.ResponseWriter, r *http.Request) bool {
 	if !allowBoardRequest(w, r) {
-		return ownerboard.Entry{}, false
+		return false
 	}
 	scheme := "http"
 	if r.TLS != nil {
@@ -184,6 +186,13 @@ func (s *Server) reviewSubmission(w http.ResponseWriter, r *http.Request) (owner
 	}
 	if !strings.EqualFold(r.Header.Get("Origin"), scheme+"://"+r.Host) || r.Header.Get("X-LCR-Board") != "1" || r.Header.Get("Content-Type") != "application/json" {
 		http.Error(w, "Submit from the local review desk.", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+func (s *Server) reviewSubmission(w http.ResponseWriter, r *http.Request) (ownerboard.Entry, bool) {
+	if !validDeskSubmission(w, r) {
 		return ownerboard.Entry{}, false
 	}
 	return s.visibleOwnerCard(w, r)
@@ -211,6 +220,26 @@ func (s *Server) handleOwnerComment(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"saved": true, "id": card.ID})
 }
 
+// Only explicit replies in the original local channel can skip the extra
+// dialog. Revalidate the live identity at submission, without a cached fallback.
+func (s *Server) directChat(r *http.Request, c ownerboard.Entry) bool {
+	if c.Impact != "" || len(c.Attachments) > 0 || len(c.Notes) > 0 || len(c.Questions) != 1 || !s.svc.Config().MobileInputEnabled {
+		return false
+	}
+	s.mobileLiveMu.Lock()
+	live := s.liveSessions
+	s.mobileLiveMu.Unlock()
+	if live == nil {
+		return false
+	}
+	snap, ok := live.TrySessionSnapshot(c.Project)
+	if !ok || snap.Closed || !snap.Started || snap.ThreadID == "" || snap.ProjectPath != c.Project {
+		return false
+	}
+	current := uisurface.BuildLiveEngineerSession(snap, time.Now())
+	return current.ID == r.Header.Get("X-LCR-Reply-Session") && c.AuthorSessionID == snap.ThreadID && string(c.AuthorProvider) == current.Provider
+}
+
 func (s *Server) handleOwnerAnswer(w http.ResponseWriter, r *http.Request) {
 	card, ok := s.reviewSubmission(w, r)
 	if !ok {
@@ -223,9 +252,152 @@ func (s *Server) handleOwnerAnswer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Check your choices and comment.", http.StatusBadRequest)
 		return
 	}
+	if r.Header.Get("X-LCR-Reply-Session") != "" && (!s.directChat(r, card) || answer.Comment != "") {
+		http.Error(w, "Open the current decision before confirming.", 409)
+		return
+	}
 	if err := s.svc.Store().AnswerOwnerCard(r.Context(), card.ID, answer); err != nil {
 		http.Error(w, "Could not confirm this answer. Refresh to check the saved decision and media.", http.StatusConflict)
 		return
 	}
 	writeJSON(w, map[string]any{"saved": true, "id": card.ID})
+}
+
+type deskControl struct {
+	ID        int64     `json:"id"`
+	Project   string    `json:"project"`
+	Title     string    `json:"title"`
+	Since     time.Time `json:"since"`
+	Route     string    `json:"route"`
+	Operation string    `json:"-"`
+}
+
+func (s *Server) deskControls(r *http.Request, projects []model.ProjectSummary) ([]deskControl, error) {
+	blocks, err := s.svc.Store().HumanBlocks(r.Context())
+	if err != nil || len(blocks) == 0 {
+		return nil, err
+	}
+	paths, _, err := s.attentionScope(r.Context(), s.svc.Config(), projects)
+	if err != nil {
+		return nil, err
+	}
+	var controls []deskControl
+	hidden := 0
+	for _, b := range blocks {
+		if !paths[b.Project] {
+			if strings.HasPrefix(b.Request, "control:") {
+				hidden++
+			}
+			continue
+		}
+		var op string
+		route := "alt+w in LCR"
+		if id, ok := strings.CutPrefix(b.Request, "control:"); ok {
+			op, route = id, "ctrl+g in LCR"
+		}
+		controls = append(controls, deskControl{ID: b.ID, Project: b.Project, Title: b.Message, Operation: op, Since: b.Since, Route: route})
+	}
+	if hidden > 0 {
+		controls = append(controls, deskControl{Title: fmt.Sprintf("Hidden or retired projects · %d pending", hidden), Route: "ctrl+g in LCR"})
+	}
+	return controls, nil
+}
+
+// Request the existing exact Ctrl+G dialog. No web request can approve an operation.
+func (s *Server) handleDeskControl(w http.ResponseWriter, r *http.Request) {
+	if !validDeskSubmission(w, r) {
+		return
+	}
+	projects, err := s.visibleBriefProjects(r.Context(), s.svc.Config())
+	if err != nil {
+		http.Error(w, "Cannot verify project", 500)
+		return
+	}
+	controls, err := s.deskControls(r, projects)
+	if err != nil {
+		http.Error(w, "Cannot verify confirmation", 500)
+		return
+	}
+	for _, c := range controls {
+		if c.ID > 0 && strconv.FormatInt(c.ID, 10) == r.PathValue("id") {
+			s.svc.Bus().Publish(events.Event{Type: events.ControlReviewRequested, At: time.Now(), ProjectPath: c.Project, Payload: map[string]string{"operation_id": c.Operation, "block_id": strconv.FormatInt(c.ID, 10)}})
+			writeJSON(w, map[string]bool{"requested": true})
+			return
+		}
+	}
+	http.Error(w, "Confirmation no longer available. Refresh the desk.", 409)
+}
+
+// A board link, operator mapping or changed author needs reconciliation.
+// Never manufacture a vote by interpreting a title or a chat transcript.
+func (s *Server) migrateDesk(ctx context.Context) error {
+	cfg := s.svc.Config()
+	projects, err := s.visibleBriefProjects(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	briefs, err := projectbrief.OpenNeeds(ctx, s.svc.Store(), projects)
+	if err != nil {
+		return err
+	}
+	aliases := readDeskAliases(cfg.DataDir)
+	for _, b := range briefs {
+		if _, linked := briefAlias(b, aliases); linked {
+			continue
+		}
+		if err := s.svc.Store().BindLegacyBrief(ctx, b); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Both origins must lead to visible projects. Resolve nested workers once,
+// denying cycles and explicit exclusions even for inventory-listed workspaces.
+func deskPaths(projects []model.ProjectSummary, all map[string]model.ProjectSummary, tasks []model.AgentTask, private bool, patterns []string) map[string]bool {
+	roots, paths := map[string]bool{}, map[string]bool{}
+	for _, p := range uisurface.CardPaths(projects) {
+		roots[p] = true
+	}
+	for _, p := range all {
+		if !roots[p.Path] || p.WorktreePrivate || p.Archived || !p.InScope || private && p.CategoryPrivate || uisurface.ProjectHidden(p, patterns) {
+			paths[p.Path] = false
+		}
+	}
+	parents := map[string][]string{}
+	for _, t := range tasks {
+		w := t.WorkspacePath
+		if w == "" {
+			continue
+		}
+		if private && t.CategoryPrivate || uisurface.ProjectHidden(model.ProjectSummary{Path: w, Name: t.Title}, patterns) {
+			paths[w] = false
+		}
+		for _, p := range []string{t.OriginProjectPath, t.OriginWorktreePath} {
+			if p != "" && p != w {
+				parents[w] = append(parents[w], p)
+			}
+		}
+	}
+	var allowed func(string) bool
+	allowed = func(path string) bool {
+		if ok, known := paths[path]; known {
+			return ok
+		}
+		paths[path] = false
+		for _, origin := range parents[path] {
+			if !allowed(origin) {
+				return false
+			}
+		}
+		paths[path] = roots[path] || len(parents[path]) != 0
+		return paths[path]
+	}
+	for path := range roots {
+		allowed(path)
+	}
+	for path := range parents {
+		allowed(path)
+	}
+	return paths
 }

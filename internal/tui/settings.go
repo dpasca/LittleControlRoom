@@ -87,6 +87,7 @@ const (
 	settingsFieldMobileAccessMode
 	settingsFieldMobilePort
 	settingsFieldMobileListenAddress
+	settingsFieldUserName
 	settingsFieldAgentInstructions
 	settingsFieldEngineerTodoCaptureMode
 	settingsFieldAIBackend
@@ -321,6 +322,7 @@ func settingsSections() []settingsSection {
 			summary: "Engineer permissions and timing",
 			hint:    "Control what AI engineers may save to project TODOs, plus refresh timing and other low-level tuning.",
 			fieldOrder: []int{
+				settingsFieldUserName,
 				settingsFieldAgentInstructions,
 				settingsFieldEngineerTodoCaptureMode,
 				settingsFieldActiveThreshold,
@@ -941,6 +943,7 @@ func (m Model) saveSettingsFromFields() (tea.Model, tea.Cmd) {
 		m.status = err.Error()
 		return m, nil
 	}
+	settings.UserName = strings.TrimSpace(m.settingsFieldValue(settingsFieldUserName))
 	settings.AgentInstructionsEnabled = m.settingsFieldValue(settingsFieldAgentInstructions) == "true"
 	settings.EngineerTodoCaptureMode, err = todocapture.ParseCaptureMode(m.settingsFieldValue(settingsFieldEngineerTodoCaptureMode))
 	if err != nil {
@@ -2087,6 +2090,7 @@ func (m Model) settingsDraftForInferenceStatus() config.EditableSettings {
 	settings.LCAgentWebSearchEngineID = m.settingsFieldValue(settingsFieldLCAgentWebSearchEngineID)
 	settings.LCAgentWebSearchURL = m.settingsFieldValue(settingsFieldLCAgentWebSearchURL)
 	settings.MobileEnabled = strings.EqualFold(settingsChoiceOptionValueForField(settingsFieldMobileEnabled, m.settingsFieldValue(settingsFieldMobileEnabled)), "true")
+	settings.UserName = strings.TrimSpace(m.settingsFieldValue(settingsFieldUserName))
 	settings.AgentInstructionsEnabled = m.settingsFieldValue(settingsFieldAgentInstructions) == "true"
 	settings.MobileInputEnabled = strings.EqualFold(settingsChoiceOptionValueForField(settingsFieldMobileInputEnabled, m.settingsFieldValue(settingsFieldMobileInputEnabled)), "true")
 	settings.MobileListenAddress = m.settingsMobileListenAddressFromFields()
@@ -4323,6 +4327,7 @@ func newSettingsFields(settings config.EditableSettings) []settingsField {
 			"192.168.1.20:7777",
 			settingsSectionMobile,
 		),
+		newSettingsField("User name", "Optional name for the desk and newly opened sessions. Empty uses user.", settings.UserName, 80, settingsSectionAdvanced),
 		newSettingsField(
 			"Agent instructions", "", strconv.FormatBool(settings.AgentInstructionsEnabled), 8, settingsSectionAdvanced,
 		),

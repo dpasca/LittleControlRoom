@@ -380,6 +380,9 @@ func (m Model) engineerMessageDisposition(message control.EngineerMessage) engin
 		targetSessionID = liveSessionID
 	}
 	if targetSessionID != "" && liveSessionID != "" && targetSessionID != liveSessionID && !m.embeddedSessionMatchesResumeID(project.Path, targetSessionID) {
+		if message.OwnerAnswer() {
+			return engineerMessageDisposition{project: project, wait: true, waitReason: "recipient-unavailable", waitStatus: "Owner response saved. Waiting for the exact director or a recorded handoff."}
+		}
 		return engineerMessageDisposition{
 			project: project,
 			failure: fmt.Errorf("%w: expected %s session %s, found %s", codexapp.ErrSessionChanged, provider.Label(), targetSessionID, liveSessionID),
@@ -390,7 +393,7 @@ func (m Model) engineerMessageDisposition(message control.EngineerMessage) engin
 		if provider == codexapp.ProviderClaudeCode && snapshot.BackgroundInputSupported {
 			canAccept = codexapp.DescribeSessionInput(snapshot).Available
 		}
-		if message.AgentTaskRevision == 0 && message.Model == "" && canAccept {
+		if !message.OwnerAnswer() && message.AgentTaskRevision == 0 && message.Model == "" && canAccept {
 			return engineerMessageDisposition{project: project, deliver: true, bindSessionID: targetSessionID}
 		}
 		return engineerMessageDisposition{
@@ -516,7 +519,7 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 		return m, m.requestEngineerMessagesPollCmd()
 	}
 	message := msg.message
-	if control.IsManagerOccurrence(message.OperationID) {
+	if message.OwnerAnswer() || control.IsManagerOccurrence(message.OperationID) {
 		disposition := m.engineerMessageDisposition(message)
 		if disposition.failure != nil {
 			return m, m.recordEngineerMessageStateCmd(message, control.EngineerMessageFailed, "", disposition.failure.Error(), disposition.failure)
@@ -544,9 +547,9 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 		return m, m.recordEngineerMessageWaitingCmd(message, engineerMessageProviderBlocked(project, block))
 	}
 	options := embeddedLaunchOptions{
-		requireLiveIdle:        message.AgentTaskRevision > 0 || control.IsManagerOccurrence(message.OperationID),
+		requireLiveIdle:        message.OwnerAnswer() || message.AgentTaskRevision > 0 || control.IsManagerOccurrence(message.OperationID),
 		requireLiveSession:     message.FollowCurrentSession || startIfClosed && !forceNew || control.IsManagerOccurrence(message.OperationID) && !message.ManagerAutoResume,
-		requireExactIdleThread: control.IsManagerOccurrence(message.OperationID),
+		requireExactIdleThread: message.OwnerAnswer() || control.IsManagerOccurrence(message.OperationID),
 		requireNoLiveSession:   startIfClosed && forceNew,
 		keepExistingProvider:   true,
 		submissionCheck: func() error {
@@ -649,6 +652,9 @@ func (m Model) recordEngineerMessageWaitingCmd(message control.EngineerMessage, 
 
 func engineerMessageDeliveryPrompt(message control.EngineerMessage) string {
 	prompt := strings.TrimSpace(message.Prompt)
+	if message.OwnerAnswer() && message.SubmissionUncertain {
+		prompt = "Reconcile a possibly delivered answer. Use owner_card get for " + strings.TrimPrefix(message.OperationID, "owner-card:") + ". Verify prior effects, all conditions, holds and pending operation IDs. Do not replay actions. Close with evidence or report a blocker if uncertain. No new authorization."
+	}
 	if message.Scheduled() {
 		grant := control.UnattendedGrant{}
 		if message.Unattended != nil {
@@ -844,6 +850,9 @@ func (m Model) applyEngineerMessageDeliveryRecorded(msg engineerMessageDeliveryR
 	delete(m.engineerMessageDeliveries, msg.message.ID)
 	if msg.message.State == control.EngineerMessageDelivered {
 		m = m.trackDeliveredEngineerMessage(msg.message)
+	}
+	if msg.message.OwnerAnswer() && msg.message.State == control.EngineerMessageQueued {
+		return m, nil
 	}
 	if msg.stateErr != nil || msg.message.State == control.EngineerMessageFailed {
 		err := msg.stateErr

@@ -7,10 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +27,7 @@ import (
 )
 
 type Server struct {
+	deskOnly            bool
 	svc                 *service.Service
 	configPath          string
 	liveSessions        LiveSessionSource
@@ -86,6 +87,13 @@ func ListenAddressIsLoopback(addr string) bool {
 	return config.MobileListenAddressIsLoopback(addr)
 }
 
+// StartDesk exposes only the loopback desk when the mobile interface is disabled.
+func (s *Server) StartDesk(ctx context.Context) (*RunningServer, error) {
+	local := New(s.svc)
+	local.deskOnly = true
+	return local.Start(ctx, "127.0.0.1:0")
+}
+
 func (s *Server) Start(ctx context.Context, addr string) (*RunningServer, error) {
 	if err := ValidateListenAddress(addr); err != nil {
 		return nil, err
@@ -99,6 +107,13 @@ func (s *Server) Start(ctx context.Context, addr string) (*RunningServer, error)
 		return nil, fmt.Errorf("listen on %s: %w", addr, err)
 	}
 
+	if s.svc != nil && s.svc.Store() != nil {
+		go func() {
+			if err := s.migrateDesk(ctx); err != nil {
+				log.Printf("Decision desk migration incomplete, retained previous requests: %v", err)
+			}
+		}()
+	}
 	httpServer := &http.Server{
 		Addr:              listener.Addr().String(),
 		Handler:           s.Handler(ctx),
@@ -197,13 +212,24 @@ func (s *RunningServer) Close() error {
 
 func (s *Server) Handler(ctx context.Context) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/health", s.handleHealth)
+
 	mux.HandleFunc("/boards", s.handleOwnerBoards)
+	mux.HandleFunc("POST /api/owner-controls/{id}/open", s.handleDeskControl)
 	mux.HandleFunc("GET /api/owner-cards", s.handleOwnerCards)
 	mux.HandleFunc("GET /api/owner-cards/{id}/media/{index}", s.handleOwnerMedia)
 	mux.HandleFunc("POST /api/owner-cards/{id}/answer", s.handleOwnerAnswer)
 	mux.HandleFunc("POST /api/owner-cards/{id}/comment", s.handleOwnerComment)
 	mux.HandleFunc("/api/owner-boards", s.handleOwnerBoards)
+	if s.deskOnly {
+		for _, name := range []string{"owner-boards.js", "owner-boards.css", "owner-desk-sw.js"} {
+			mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Cache-Control", "no-store")
+				http.ServeFileFS(w, r, mobileWebFiles, "web/"+name)
+			})
+		}
+		return securityHeaders(mux)
+	}
+	mux.HandleFunc("/health", s.handleHealth)
 	mux.HandleFunc("/api/mobile/auth/status", s.handleMobileAuthStatus)
 	mux.HandleFunc("/api/mobile/auth/pair", s.handleMobileAuthPair)
 	mux.HandleFunc("/api/mobile/auth/logout", s.handleMobileAuthLogout)
@@ -317,7 +343,7 @@ func (s *Server) handleProjectDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := s.svc.Config()
-	if projectSummaryHidden(detail.Summary, cfg.ExcludeProjectPatterns) || (cfg.PrivacyMode && detail.Summary.CategoryPrivate) {
+	if uisurface.ProjectHidden(detail.Summary, cfg.ExcludeProjectPatterns) || (cfg.PrivacyMode && detail.Summary.CategoryPrivate) {
 		http.Error(w, "project not found", http.StatusNotFound)
 		return
 	}
@@ -377,7 +403,7 @@ func (s *Server) handleMobileProjectDetail(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	cfg := s.svc.Config()
-	if projectSummaryHidden(detail.Summary, cfg.ExcludeProjectPatterns) || (cfg.PrivacyMode && detail.Summary.CategoryPrivate) {
+	if uisurface.ProjectHidden(detail.Summary, cfg.ExcludeProjectPatterns) || (cfg.PrivacyMode && detail.Summary.CategoryPrivate) {
 		http.Error(w, "project not found", http.StatusNotFound)
 		return
 	}
@@ -460,41 +486,6 @@ func sameOrigin(r *http.Request) bool {
 	return strings.EqualFold(parsed.Host, r.Host)
 }
 
-func filterProjectSummariesByName(projects []model.ProjectSummary, excludeProjectPatterns []string) []model.ProjectSummary {
-	if len(projects) == 0 || len(excludeProjectPatterns) == 0 {
-		return projects
-	}
-	filtered := make([]model.ProjectSummary, 0, len(projects))
-	for _, project := range projects {
-		if projectSummaryHidden(project, excludeProjectPatterns) {
-			continue
-		}
-		filtered = append(filtered, project)
-	}
-	return filtered
-}
-
-func filterPrivateProjectSummaries(projects []model.ProjectSummary) []model.ProjectSummary {
-	filtered := make([]model.ProjectSummary, 0, len(projects))
-	for _, project := range projects {
-		if !project.CategoryPrivate {
-			filtered = append(filtered, project)
-		}
-	}
-	return filtered
-}
-
-func projectSummaryHidden(project model.ProjectSummary, excludeProjectPatterns []string) bool {
-	if config.ProjectNameExcluded(project.Name, excludeProjectPatterns) {
-		return true
-	}
-	base := filepath.Base(filepath.Clean(project.Path))
-	if strings.EqualFold(strings.TrimSpace(base), strings.TrimSpace(project.Name)) {
-		return false
-	}
-	return config.ProjectNameExcluded(base, excludeProjectPatterns)
-}
-
 var _ = events.Event{}
 
 func (s *Server) handleHumanBlocks(w http.ResponseWriter, r *http.Request) {
@@ -508,45 +499,31 @@ func (s *Server) handleHumanBlocks(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 500)
 		return
 	}
-	visible := map[string]bool{}
-	for _, p := range projects {
-		visible[p.Path] = true
-	}
 	st := s.svc.Store()
 	blocks, err := st.HumanBlocks(ctx)
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return
 	}
-	tasks, err := st.ListAgentTasks(ctx, model.AgentTaskFilter{})
+	restrict := cfg.PrivacyMode || len(cfg.ExcludeProjectPatterns) > 0
+	visible, tasks, err := s.attentionScope(ctx, cfg, projects)
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return
 	}
-	restrict := cfg.PrivacyMode || len(cfg.ExcludeProjectPatterns) > 0
 	results := []map[string]any{}
 	now := time.Now()
 	for _, t := range tasks {
-		if (cfg.PrivacyMode && t.CategoryPrivate) || (restrict && ((t.OriginProjectPath != "" && !visible[t.OriginProjectPath]) || (t.OriginWorktreePath != "" && !visible[t.OriginWorktreePath]))) {
-			delete(visible, t.WorkspacePath)
+		if restrict && !visible[t.WorkspacePath] {
 			continue
 		}
-		visible[t.WorkspacePath] = true
 		activity, err := st.AgentTaskActivity(ctx, t, now)
 		if err != nil {
 			http.Error(w, err.Error(), 500)
 			return
 		}
+		t = t.DisplayState(activity, blocks)
 		status, review := t.Status, t.ReviewState()
-		if status == model.AgentTaskStatusActive {
-			for _, b := range blocks {
-				if b.Project == t.WorkspacePath && b.Provider == string(t.Provider) && ((b.SessionID != "" && b.SessionID == t.SessionID) || (b.ControlKey != "" && b.ControlKey == t.Workflow.WorkerKey)) {
-					status = model.AgentTaskStatusNeedsOwner
-					review = "needs_owner"
-					break
-				}
-			}
-		}
 		results = append(results, map[string]any{"id": t.ID, "title": t.Title, "origin_project": t.OriginProjectPath, "origin_worktree": t.OriginWorktreePath, "status": status, "review_state": review, "activity": activity})
 	}
 	pending := blocks[:0]
@@ -557,4 +534,17 @@ func (s *Server) handleHumanBlocks(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]any{"human_blocks": pending, "agent_tasks": results})
+}
+
+func (s *Server) attentionScope(ctx context.Context, cfg config.AppConfig, projects []model.ProjectSummary) (map[string]bool, []model.AgentTask, error) {
+	st := s.svc.Store()
+	tasks, err := st.ListAgentTasks(ctx, model.AgentTaskFilter{})
+	if err != nil {
+		return nil, nil, err
+	}
+	all, err := st.GetProjectSummaryMap(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return deskPaths(projects, all, tasks, cfg.PrivacyMode, cfg.ExcludeProjectPatterns), tasks, nil
 }

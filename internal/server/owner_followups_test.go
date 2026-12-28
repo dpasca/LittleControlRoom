@@ -20,7 +20,7 @@ func TestDeskFollowupVisibility(t *testing.T) {
 	st, h, p := reviewFixture(t)
 	id := postReview(t, st, p, ownerboard.Spec{Key: "sample", Kind: "review", Title: "Footage", Detail: "Review"})
 	writer := projectbrief.Writer{Store: st, CheckoutPath: p, Provider: model.SessionSourceClaudeCode, SessionKey: "caller"}
-	brief := model.ProjectBriefText{Goal: "Review", Now: "Ready", Next: "Wait", Needs: &model.ProjectBriefNeeds{Question: "Feedback?", Options: []string{"Yes", "No"}, Recommendation: "Yes", Default: "Wait", OwnerCardID: id}}
+	brief := model.ProjectBriefText{Goal: "Review", Now: "Ready", Next: "Wait", Needs: &model.ProjectBriefNeeds{OwnerCardID: id}}
 	if _, err := writer.Record(t.Context(), brief); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestDeskFollowupVisibility(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	if s := get(); strings.Contains(s, "followups") || !strings.Contains(s, `"desk_links"`) || strings.Contains(s, `"director"`) {
+	if s := get(); strings.Contains(s, "followups") || strings.Contains(s, `"desk_links"`) || !strings.Contains(s, id) || strings.Contains(s, `"director"`) {
 		t.Fatal(s)
 	}
 	path := filepath.Join(filepath.Dir(p), "owner-desk-source.json")

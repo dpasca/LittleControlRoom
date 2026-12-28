@@ -4,7 +4,7 @@ A brief is the session's dated account of the repository's goal, current state, 
 
 ## Write and select
 
-`record_project_brief` takes `goal`, `now`, `needs`, and `next`. The text is short and plain. Use `needs: null` when no decision is needed. Otherwise provide a question, options, recommendation, default if unanswered, and an RFC 3339 deadline (or an empty string if there is none). LCR supplies the date and writer identity from the managed session. Codex, OpenCode, and Claude Code use the runtime MCP tool. LCAgent uses the same input and writer through its native tool adapter.
+`record_project_brief` takes `goal`, `now`, `needs`, and `next`. The text is short and plain. Use `needs: null` when no decision is needed. For a decision post an owner card first and provide only `needs.owner_card_id`. The card must be open and belong to this session or its recorded predecessor. A Git status check is the exception and uses the existing question, options, recommendation, default, deadline and check fields. LCR supplies the date and writer identity from the managed session. Codex, OpenCode, and Claude Code use the runtime MCP tool. LCAgent uses the same input and writer through its native tool adapter.
 
 SQLite atomically replaces the checkout's brief, ordered by the host timestamp of the session's report. Reads prefer the project's own brief and fall back to the newest eligible brief in its root/worktree family. Consumers can choose the newest across a family when they have no named director. Both the project being shown and the checkout that reported must pass the surface's disclosure rules, including the existing private-category and private-reader rules. Hidden, ignored, and forgotten checkouts cannot supply a brief.
 

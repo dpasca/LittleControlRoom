@@ -1,9 +1,10 @@
 # Owner boards in Little Control Room
 
 The **Owner boards** link on the local LCR dashboard opens `/boards`.
-Start the usual LCR TUI with its web listener enabled to use the page and
-process review notifications. The review desk handles new LCR cards directly.
-Existing project acceptance boards keep their own answer controls and links.
+Press **alt+d** in the TUI to open the local desk. With mobile access off,
+LCR serves just the desk on an ephemeral loopback port. Personal instruction
+files are optional. Settings → Advanced → User name applies to new sessions.
+The default is empty and displays as “user”. No account details are consulted.
 
 ## Ask for a review
 
@@ -42,10 +43,9 @@ conversation, content and files return the same card on retry. Use a new key
 for a new version. To retire an unanswered review, call `withdraw` with its
 `id` and an `outcome` explaining why.
 
-**Needs you** shows decisions and media reviews together. Explicit
+**Open questions** shows decisions and media reviews together. Explicit
 `impact` values (`release`, `store`, `post`) require a short `blocks` description.
-These blockers come first, then deadlines and older requests. Undated brief
-questions and upcoming information follow. Use the actual options, such as
+These blockers come first, then deadlines and older requests. Upcoming items live in History. Use the actual options, such as
 Accept and Reject, or multiple questions. Nothing is preselected.
 
 - **Comment** sends feedback on its own, even if an option is selected.
@@ -54,11 +54,22 @@ Accept and Reject, or multiple questions. Nothing is preselected.
   A review without questions offers **Finish review** for final feedback.
   Switching cards keeps drafts on this page. Confirmed answers are final.
   A changed note count or changed media blocks a stale answer.
-- Project board rows use their original answer page. LCR reads headings only
-  when the board item identity matches exactly. Offline boards keep the last
-  successful inventory with a timestamp. Current director briefs are prompts
-  to verify in chat. Human requests retain their LCR controls. The page refreshes
-  once a minute when visible and idle, or manually with Refresh.
+- Use **Review in LCR** to request the original host dialog. The browser
+  cannot approve a control operation. **alt+w** lists outstanding human
+  requests. **ctrl+g** opens the current control confirmation.
+- Enable alerts in the desk for cards and host requests. With the desk open
+  it checks every 15 seconds, including while editing. An unfinished draft
+  keeps its form. Clicking an alert tries existing tabs in order. A tab has
+  three seconds to load and select the item. If no tab succeeds the browser
+  opens its exact link. A hidden confirmation shows only a count and the
+  **ctrl+g** shortcut. The original host still enforces visibility.
+- With all desk tabs closed or permission denied, there is no browser
+  notification. Look for **alt+d · Decisions** on the running TUI and the
+  existing **ctrl+g** or **alt+w** notices. The decision count comes from
+  a background read and excludes upcoming and answered cards.
+- Earlier requests that cannot be safely matched keep their source links
+  during migration. The old inventory is loaded separately. Directors
+  reconcile unresolved requests and conditions before disabling old forms.
 - A manager can link an upcoming item to the director's card using its
   returned ID. Replace `card_EXAMPLE` below. A date does not schedule execution.
 
@@ -78,16 +89,16 @@ Accept and Reject, or multiple questions. Nothing is preselected.
 
 - **History** preserves answers, delivery state and director outcomes. Submit
   saves the choices and comment together and queues one pointer to the exact
-  conversation in the same transaction. The usual mailbox follows a recorded
-  handoff, with a 24-hour delivery deadline. If delivery fails, the saved
-  answer stays available. The director should read it on return.
+  conversation in the same transaction. The mailbox follows a recorded
+  handoff and retries pending answers across restarts without expiry.
+  Comments, ordinary messages and legacy board wakes retain their deadlines.
+  A different open session in the checkout cannot inherit an answer by
+  coincidence. After a retry, check the existing effect before acting.
+  Close with evidence of what changed or a specific blocker.
 
-The desk is a starting point for registered questions. The optional Palace
-feed below adds independent follow-ups. Device automation, human handoffs
-and chat-only questions still need their original surfaces. A newer brief replaces the
-previous snapshot and cannot establish an answer. Avoid repeating the same
-card in brief needs. No titles or votes are inferred from chat. Palace can link
-to `/boards` without maintaining a second count or answer store.
+Use a single card for every decision. Link its immutable ID from a brief.
+Use the separate status and history APIs for integrations. Retain the old
+board and follow-up settings during migration.
 
 The origin or its recorded successor calls
 `{"action":"get","id":"card_EXAMPLE"}`. Reread the whole comment alongside
@@ -124,22 +135,23 @@ the exact ID returned by `owner_card` for that version. Only the same visible
 checkout, provider and author session can pair them. A newer card gets a new
 ID. An older linked brief follows a saved answer into History. Newer briefs,
 withdrawals and uncertain matches stay separate. An ID in prose cannot fold
-anything. Use just one of a card ID, a board reference or a Git check.
+anything. Use a Git check only for machine-resolvable status.
 
-If a brief repeats a decision that already has a project board, the director
-can include this optional field inside `record_project_brief.needs`.
+## Local chat replies
 
-```json
-"board_item": {"board_id":"demo-board","item_id":"clip-4","view_revision":"revision-7"}
-```
+In a live local web conversation, type a choice and use **Reply to a
+decision…**. Select the intended question. For one exact option in the
+original channel, the button states what it will send. Other conversations,
+attachments, notes and sensitive actions go through the desk for confirmation.
+The browser transfers a draft to the current tab. The URL contains only the
+card ID. Ordinary messages, agent relays and notes cannot cast votes.
 
-Copy the board ID from the host registry and the active item ID and current
-`view_revision` from that board's `/api/owner`. The whole question must match.
-Keep independent follow-ups separate. A Git check and board link are mutually
-exclusive. The desk requires the visible checkout, provider and exact author
-session to match the assigned director. It shows the question and deadline
-once, with expandable brief details and a link to the original decision.
-No answer or permission transfers between sources.
+## Migration from earlier versions
+
+On startup LCR can link an unambiguous old brief to a new card when the
+author binding and exact snapshot still exist. Review any remaining earlier
+requests before switching off old forms. Board references in previous briefs
+remain readable. New reports may link only their own open card.
 
 For an already saved brief without this field, the LCR host can supply a
 reviewed pairing in `owner-desk-links.json` beside the database. Keep this
@@ -155,7 +167,7 @@ local file private. Each entry pins one checkout and exact recorded timestamp.
 For a native card, replace the three board fields with `owner_card_id`.
 A host-reviewed brief covering several items on the same board can include
 `also_item_ids` with the other IDs. All must be open at the same revision.
-Each item keeps its own answer page and the full brief is available on each.
+Verify all original conditions before migrating a combined request.
 For a relay from another registered director, pin `target_checkout`,
 `target_provider` and `target_session` in the private mapping as well.
 Both board assignments must still match. Only the host can supply relays.
@@ -177,9 +189,9 @@ watch, timestamps and online board confirm the match. If the receipt leaves
 the visible history, the item reopens or evidence conflicts, the brief is
 shown again. Refresh the original brief once the question is settled.
 
-## Optional personal follow-ups
+## Compatibility feed for independent follow-ups
 
-A trusted local assistant can supply independent tasks such as a separate
+The compatibility API retains independent tasks such as a separate
 playtest. To opt in, place a private regular file named `owner-desk-source.json`
 (mode 0600) in the LCR data directory beside `owner-desk-links.json`.
 
@@ -188,9 +200,9 @@ playtest. To opt in, place a private regular file named `owner-desk-source.json`
 ```
 
 Use the exact assistant checkout and a numeric loopback HTTP origin with a
-port. The desk reads both files on Refresh. Remove them and refresh to undo
-the integration. Keep them out of repositories. Older hosts need the new
-code running first. Keep Palace available until live parity is checked.
+port. The compatibility endpoint reads both files. Remove them to undo
+the integration. Keep them out of repositories. Keep the original source
+available until its open items and history have been checked.
 
 The host requests `GET /api/owner-followups` directly, without credentials,
 proxies or redirects. The adapter checks current visibility independently
@@ -208,22 +220,22 @@ Use stable IDs and RFC 3339 timestamps. Both `since` and `due` are optional.
 The host checks the source and item checkouts again. Only visible, in-scope
 projects on disk qualify. The only link is the registered origin's `/#today`.
 The feed has an eight-second timeout and a two-minute freshness limit.
-The desk warns on partial, stale, invalid or unavailable data and gives the
-last successful check in this tab when known. A partial response can show
-verified items. Old personal data is never reused after a failed adapter
-check. A successful check covers this feed only. It cannot attest to every
-chat or device, or establish that a missing task was completed.
+Read the feed status from the compatibility response. Independent personal
+tasks stay in the originating service. A successful read does not establish
+whether someone completed a task.
 
 Before switching, compare IDs, versions, destinations and comments against
 the original sources. Check that an independent follow-up survives beside
 a board decision for the same project, that privacy changes remove both links
-and rows, and that offline sources warn after refresh and restart. Confirm
+and rows, and that the API reports offline sources after refresh and restart. Confirm
 delivery and execution separately. Keep the previous routes available.
 
 Run `node --test internal/server/owner_board_rows.test.cjs` to check the
-combined list in addition to the Go tests.
+inbox and notification routing in addition to the Go tests. Run
+`bash scripts/test-decision-upgrade.sh` for a temporary profile created
+with v0.8.12 and read back with the candidate at HEAD.
 
-## Register an acceptance board
+## Existing acceptance board registry
 
 Add one entry to the LCR host's TOML config. Use a stable board ID and the
 exact LCR project or worktree path. Use the same ID as the board's review
@@ -232,15 +244,15 @@ an HTTP root on a numeric loopback address with an explicit port.
 
 ```toml
 [[owner_boards]]
-id = "air-crisis-game"
-title = "Air Crisis development"
-project_path = "/absolute/path/to/the/air-crisis-director-worktree"
-url = "http://127.0.0.1:8743/"
+id = "example"
+title = "Example"
+project_path = "/absolute/path/to/studio"
+url = "http://127.0.0.1:9876/"
 legacy_acceptance = true
 ```
 
-Use `legacy_acceptance = true` for the Air Crisis development board, which
-serves **Needs you** and **Ready for you to check** sections and saved choices
+Use `legacy_acceptance = true` for legacy boards that
+serve **Open questions** and **Ready for you to check** sections and saved choices
 in `/api/state`. Other acceptance boards default to the structured
 `/api/owner` active items. The registry works without a review watch. To
 display the director in that case, optionally supply `director_provider`
@@ -253,7 +265,7 @@ director and overrides the optional config binding. LCR follows recorded
 inventory. Rebind explicitly if the board or its outbox moves to a new
 checkout.
 
-## Palace integration
+## Read-only inventory integration
 
 For project navigation, the host's `GET /projects` includes an optional
 `owner_boards` array with each registered board's `id`, `title`, and root
@@ -263,7 +275,7 @@ pending decisions or the board is offline. Project reads never wait for a
 board to respond. The links are only included on loopback requests and follow
 the visibility rules of the project list.
 
-The Palace backend can read `GET /api/owner-boards` from the same local LCR
+An integration can read `GET /api/owner-boards` from the same local LCR
 listener for card, availability, and receipt updates. The endpoint is host-only
 and uses the same project visibility filtering as LCR's other read surfaces.
 The version 1 envelope includes `as_of`, `boards` and an optional `cards`
@@ -287,6 +299,6 @@ expired notification remains an outstanding review until the board reports a
 resolution or cancellation. An answer saved on a board without an LCR
 review event has no delivery or review evidence in LCR.
 
-Palace links to the original card for decisions. The inventory uses read-only
+An integration links to the original card for decisions. The inventory uses read-only
 requests and exposes card titles and status without saved answer text or
 notes. A board can stay online with unchanged cards indefinitely.

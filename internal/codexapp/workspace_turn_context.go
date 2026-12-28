@@ -44,7 +44,7 @@ func (s *appServerSession) managedTurnContext() map[string]additionalContextEntr
 		if contextEntries == nil {
 			contextEntries = make(map[string]additionalContextEntry)
 		}
-		contextEntries[reportContractContextSource] = additionalContextEntry{Kind: applicationContextKind, Value: ReportContractInstructions()}
+		contextEntries[reportContractContextSource] = additionalContextEntry{Kind: applicationContextKind, Value: namedContract(s.userName)}
 	}
 	if s.runtimeMCPExpected {
 		if contextEntries == nil {

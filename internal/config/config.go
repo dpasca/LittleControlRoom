@@ -122,6 +122,7 @@ type AppConfig struct {
 	SanitizeProject           string
 	SanitizeSessionID         string
 	HideReasoningSections     bool
+	UserName                  string
 	PrivacyMode               bool
 }
 
@@ -308,6 +309,7 @@ type fileConfig struct {
 	MobileListenAddress       *string                  `toml:"mobile_listen_address"`
 	OwnerBoards               []OwnerBoard             `toml:"owner_boards"`
 	HideReasoningSections     *bool                    `toml:"hide_reasoning_sections"`
+	UserName                  *string                  `toml:"user_name"`
 	PrivacyMode               *bool                    `toml:"privacy_mode"`
 }
 
@@ -970,6 +972,9 @@ func applyConfigFile(cfg *AppConfig) error {
 	if fc.HideReasoningSections != nil {
 		cfg.HideReasoningSections = *fc.HideReasoningSections
 	}
+	if fc.UserName != nil {
+		cfg.UserName = strings.TrimSpace(*fc.UserName)
+	}
 	if fc.PrivacyMode != nil {
 		cfg.PrivacyMode = *fc.PrivacyMode
 	}
@@ -1253,4 +1258,11 @@ func trimmedOrDefault(value, fallback string) string {
 		return trimmed
 	}
 	return strings.TrimSpace(fallback)
+}
+
+func (cfg AppConfig) UserLabel() string {
+	if name := strings.TrimSpace(cfg.UserName); name != "" {
+		return name
+	}
+	return "user"
 }

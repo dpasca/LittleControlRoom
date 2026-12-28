@@ -60,8 +60,11 @@ func readDeskAliases(dir string) []deskAlias {
 }
 
 func briefAlias(b *model.ProjectBrief, aliases []deskAlias) (deskAlias, bool) {
-	if b.Needs == nil || b.Needs.Check != nil || b.AuthorSessionID == "" || b.Provider == "" || b.RecordedAt.IsZero() {
+	if b.Needs == nil || b.AuthorSessionID == "" || b.Provider == "" || b.RecordedAt.IsZero() {
 		return deskAlias{}, false
+	}
+	if b.Needs.Check != nil || b.OwnerCardID != "" {
+		return deskAlias{OwnerCardID: b.OwnerCardID}, b.OwnerCardID != ""
 	}
 	if b.Needs.BoardItem != nil {
 		return deskAlias{BoardItemRef: *b.Needs.BoardItem}, b.Needs.OwnerCardID == ""

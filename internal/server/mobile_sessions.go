@@ -478,7 +478,7 @@ func (s *Server) visibleMobileProjectDetail(ctx context.Context, projectPath str
 		return model.ProjectDetail{}, err
 	}
 	cfg := s.svc.Config()
-	if projectSummaryHidden(detail.Summary, cfg.ExcludeProjectPatterns) || (cfg.PrivacyMode && detail.Summary.CategoryPrivate) {
+	if uisurface.ProjectHidden(detail.Summary, cfg.ExcludeProjectPatterns) || (cfg.PrivacyMode && detail.Summary.CategoryPrivate) {
 		return model.ProjectDetail{}, errors.New("project not found")
 	}
 	return detail, nil

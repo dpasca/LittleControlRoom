@@ -1505,16 +1505,7 @@ func expandVisibleWorktreeFamilies(filtered, sorted []model.ProjectSummary) []mo
 }
 
 func filterProjectsByPrivacy(projects []model.ProjectSummary) []model.ProjectSummary {
-	if len(projects) == 0 {
-		return projects
-	}
-	filtered := make([]model.ProjectSummary, 0, len(projects))
-	for _, project := range projects {
-		if !project.CategoryPrivate {
-			filtered = append(filtered, project)
-		}
-	}
-	return filtered
+	return uisurface.VisibleProjects(projects, nil, true)
 }
 
 func (m Model) projectsVisibleForPrivacy(projects []model.ProjectSummary) []model.ProjectSummary {
@@ -1524,21 +1515,8 @@ func (m Model) projectsVisibleForPrivacy(projects []model.ProjectSummary) []mode
 	return filterProjectsByPrivacy(projects)
 }
 
-func filterProjectsByName(projects []model.ProjectSummary, excludeProjectPatterns []string) []model.ProjectSummary {
-	if len(projects) == 0 {
-		return nil
-	}
-	if len(excludeProjectPatterns) == 0 {
-		return append([]model.ProjectSummary(nil), projects...)
-	}
-	filtered := make([]model.ProjectSummary, 0, len(projects))
-	for _, project := range projects {
-		if projectMatchesExcludedName(project, excludeProjectPatterns) {
-			continue
-		}
-		filtered = append(filtered, project)
-	}
-	return filtered
+func filterProjectsByName(projects []model.ProjectSummary, patterns []string) []model.ProjectSummary {
+	return uisurface.VisibleProjects(projects, patterns, false)
 }
 
 func filterProjectsByFilter(projects []model.ProjectSummary, projectFilter string) []model.ProjectSummary {
@@ -1557,17 +1535,6 @@ func filterProjectsByFilter(projects []model.ProjectSummary, projectFilter strin
 		filtered = append(filtered, project)
 	}
 	return filtered
-}
-
-func projectMatchesExcludedName(project model.ProjectSummary, excludeProjectPatterns []string) bool {
-	if config.ProjectNameExcluded(project.Name, excludeProjectPatterns) {
-		return true
-	}
-	base := filepath.Base(filepath.Clean(project.Path))
-	if strings.EqualFold(strings.TrimSpace(base), strings.TrimSpace(project.Name)) {
-		return false
-	}
-	return config.ProjectNameExcluded(base, excludeProjectPatterns)
 }
 
 func projectMatchesFilter(project model.ProjectSummary, projectFilter string) bool {

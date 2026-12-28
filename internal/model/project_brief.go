@@ -34,6 +34,7 @@ type ProjectBriefCheck struct {
 }
 
 type ProjectBrief struct {
+	OwnerCardID     string `json:"owner_card_id,omitempty"`
 	AuthorSessionID string `json:"-"`
 	ProjectBriefText
 	CheckoutPath string        `json:"checkout_path"`

@@ -718,6 +718,7 @@ func (s *Service) ApplyEditableSettings(settings config.EditableSettings) error 
 	s.cfg.MobileInputEnabled = settings.MobileInputEnabled
 	s.cfg.MobileListenAddress = strings.TrimSpace(settings.MobileListenAddress)
 	s.cfg.HideReasoningSections = settings.HideReasoningSections
+	s.cfg.UserName = settings.UserName
 	s.cfg.PrivacyMode = settings.PrivacyMode
 	if reconfigureAIClients {
 		s.configureAIClientsLocked()

@@ -1756,3 +1756,38 @@ func TestSavedYoloReviewChoice(t *testing.T) {
 		})
 	}
 }
+
+func TestDeskUserNameFreshAndUpgrade(t *testing.T) {
+	for _, previous := range []string{"", "privacy_mode = true\nmobile_enabled = false\n"} {
+		cfg := Default()
+		cfg.ConfigPath = filepath.Join(t.TempDir(), "config.toml")
+		if previous != "" {
+			if err := os.WriteFile(cfg.ConfigPath, []byte(previous), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := applyConfigFile(&cfg); err != nil {
+			t.Fatal(err)
+		}
+		if cfg.UserName != "" || cfg.UserLabel() != "user" {
+			t.Fatal("guessed a name")
+		}
+		for _, next := range []string{"Jo 李", ""} {
+			settings := EditableSettingsFromAppConfig(cfg)
+			settings.UserName = next
+			if err := SaveEditableSettings(cfg.ConfigPath, settings); err != nil {
+				t.Fatal(err)
+			}
+			if err := applyConfigFile(&cfg); err != nil {
+				t.Fatal(err)
+			}
+			want := next
+			if want == "" {
+				want = "user"
+			}
+			if cfg.UserName != next || cfg.UserLabel() != want || (previous != "" && (!cfg.PrivacyMode || cfg.MobileEnabled)) {
+				t.Fatal(cfg.UserLabel())
+			}
+		}
+	}
+}

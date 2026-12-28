@@ -2600,6 +2600,60 @@
     });
   });
   elements.sessionFollowButton.addEventListener("click", scrollSessionToLatest);
+  // Ordinary sends, relays and quoted text never enter the decision path.
+  if (["127.0.0.1","localhost","[::1]"].includes(location.hostname)) {
+    const reply = createElement("button", "", "Reply to a decision…");
+    reply.type = "button";
+    elements.sessionComposer.append(reply);
+    reply.onclick = async () => {
+      if (reply.disabled) return;
+      const project=state.selectedPath, session=state.selectedSessionID;
+      const text=elements.sessionMessage.value;
+      reply.disabled=true;
+      try {
+        const headers={"X-LCR-Board":"1","X-LCR-Reply-Session":session};
+        const res=await fetch("/api/owner-cards?inbox=1",{headers});
+        if(!res.ok) throw Error("Cannot check decisions. Refresh and retry.");
+        const {cards,direct}=await res.json();
+        if(project!==state.selectedPath || session!==state.selectedSessionID) return;
+        const dialog=createElement("dialog"), back=createElement("button","","Back");
+        back.onclick=()=>dialog.close();
+        dialog.append(back, createElement("h3","Select the decision for this reply"),createElement("p","",text));
+        if(!cards.length) dialog.append(createElement("p","","No open decisions."));
+        for(const c of cards) {
+          const bound=project===c.project && direct?.includes(c.id) && c.questions[0].options.includes(text);
+          const pick=createElement("button","",(bound?"Send “"+text+"” for ":"Review ")+c.project.split("/").pop()+" · "+c.title);
+          if(bound) dialog.append(createElement("p","",c.detail),createElement("p","",c.questions[0].text));
+          pick.onclick=async()=>{
+            if(project!==state.selectedPath||session!==state.selectedSessionID||text!==elements.sessionMessage.value){dialog.close();return;}
+            if(bound){
+              pick.disabled=true;
+              try {
+                const response=await fetch("/api/owner-cards/"+c.id+"/answer",{method:"POST",
+                  headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify({choices:[text],comment:""})});
+                if(!response.ok||!(await response.json()).saved) throw Error("Answer unconfirmed. Check the desk.");
+                if(project===state.selectedPath&&session===state.selectedSessionID&&text===elements.sessionMessage.value){
+                  elements.sessionMessage.value="";
+                  persistSessionDraft();
+                  elements.sessionComposerFeedback.textContent="Answer saved.";
+                }
+                dialog.close();
+              } catch(err){pick.disabled=false;dialog.append(createElement("p","",err.message));}
+              return;
+            }
+            const draft={id:c.id,text,notes:c.notes?.length||0};
+            sessionStorage.setItem("lcr-review-reply",JSON.stringify(draft));
+            location.assign("/boards#"+c.id);
+          };
+          dialog.append(pick,createElement("br"));
+        }
+        dialog.onclose=()=>dialog.remove();
+        document.body.append(dialog);
+        dialog.showModal();
+      } catch(err) {elements.sessionComposerFeedback.textContent=err.message;}
+      finally {reply.disabled=false;}
+    };
+  }
   elements.sessionComposer.addEventListener("submit", (event) => {
     event.preventDefault();
     void submitSessionMessage();

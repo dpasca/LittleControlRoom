@@ -20,12 +20,13 @@ type Reader interface {
 }
 
 type savedBrief struct {
-	Text      model.ProjectBriefText
-	Provider  model.SessionSource
-	SessionID string
-	Family    string
-	Git       *gitState
-	Answered  *bool
+	OwnerCardID string `json:",omitempty"`
+	Text        model.ProjectBriefText
+	Provider    model.SessionSource
+	SessionID   string
+	Family      string
+	Git         *gitState
+	Answered    *bool
 }
 
 func familyPath(project model.ProjectSummary) string {
@@ -163,7 +164,7 @@ func Own(ctx context.Context, reader Reader, project model.ProjectSummary) (*mod
 
 func projectBrief(ctx, gitCtx context.Context, reader Reader, row store.ProjectBriefRow, saved savedBrief, eligible map[string]model.ProjectSummary) (*model.ProjectBrief, error) {
 	brief := model.ProjectBrief{
-		ProjectBriefText: saved.Text, AuthorSessionID: saved.SessionID, CheckoutPath: row.CheckoutPath, Provider: saved.Provider,
+		ProjectBriefText: saved.Text, OwnerCardID: saved.OwnerCardID, AuthorSessionID: saved.SessionID, CheckoutPath: row.CheckoutPath, Provider: saved.Provider,
 		RecordedAt: row.RecordedAt, NeedsStatus: "none",
 	}
 	newer, err := reader.HasNewerProjectBriefSession(ctx, row.CheckoutPath, row.RecordedAt, saved.Provider, saved.SessionID)

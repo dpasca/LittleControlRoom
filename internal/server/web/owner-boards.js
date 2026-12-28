@@ -2,23 +2,19 @@
 (() => {
   const $ = selector => document.querySelector(selector);
   const drafts = new Map();
-  let data = {cards:[],boards:[],requests:[],briefs:[]}, selected = "", historyMode = false, busy = false, lastSuccess;
+  let data = {cards:[],boards:[],requests:[],briefs:[]}, selected = "", historyMode = false, busy = false, lastSuccess, pendingNavigation;
   const node = (tag, text, cls) => {
     const el = document.createElement(tag);
     if (text != null) el.textContent = text;
     if (cls) el.className = cls;
     return el;
   };
-  const button = (label, fn) => {
-    const el = node("button", label);
-    el.type = "button";
-    el.onclick = fn;
-    return el;
-  };
+  const button = (label, fn) => Object.assign(node("button",label), {type:"button", onclick:fn});
   const local = date => new Date(date).toLocaleString(undefined, {
     weekday:"short", month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"
   });
   const source = card => card.project.split("/").pop();
+  const delivery = c => c.closed && c.delivery==="failed" ? "Outcome recorded · notification did not complete" : "Notification "+(c.delivery||"unknown");
   const opened = card => card.closed ? "Closed" : card.answer ? "Answered" : "Open";
   function preview(c, asset, index) {
     const figure = node("figure");
@@ -60,86 +56,35 @@
     return figure;
   }
 
-  const link = (label,url) => {
-    const a = node("a",label+" ↗");
-    a.href=url;
-    a.target="_blank";
-    a.rel="noreferrer";
-    return a;
-  };
+  const link = (label,url) => Object.assign(node("a",label+" ↗"),{
+    href:url, target:url.startsWith("#") ? "_self" : "_blank", rel:"noreferrer"
+  });
   const byTime = date => Date.parse(date) || Infinity;
-  const visibleDate = date => date ? local(date) : "unknown";
   const finished = c => !!(c.answer || c.closed);
-  const rank = c => c.kind==="upcoming" ? 4 : c.impact ? 0 : c.due ? 1 : c.kind==="brief" ? 3 : 2;
-  function rows(data,historyMode) {
-    const cards = data.cards.map(c=>{
-      const waiting = data.cards.find(x=>x.depends_on===c.id && !finished(x) && x.kind==="upcoming" && x.impact);
-      return {...c,native:true,impact:c.impact || waiting?.impact};
-    });
-    const result=cards.filter(c=>finished(c)===historyMode);
-    const receipts=new Map();
-    for(const b of data.boards) {
-      for(const r of b.receipts||[]) {
-        const key=JSON.stringify([b.id,r.item_id,r.event_id]);
-        const row={
-          ...r, project:b.title, kind:"receipt", id:key,
-          created:r.reviewed_at || r.requested_at, label:receipt(r)
-        };
-        if(historyMode) result.push(row);
-        if(b.availability==="online" && r.delivery==="delivered" && r.review==="reviewed") receipts.set(key,row);
-      }
-      if(!historyMode) for(const c of b.open_cards) {
-        result.push({
-          project:b.title,kind:"board",id:JSON.stringify([b.id,c.id]),
-          title:c.title===c.id?"Review "+b.title+" item "+c.id:c.title,
-          label:b.availability==="online" ? "Project board · "+c.id : "Last known "+visibleDate(b.last_seen_at)+" · Check source",
-          url:c.url, board:b.id, item:c.id, revision:c.view_revision, checkout:b.project_path
-        });
+  const rank = c => c.impact ? 0 : c.due ? 1 : 2;
+  function rows(data, historyMode) {
+    const cards = (data.cards || []).map(c=>({...c, native:true}));
+    if (!historyMode) {
+      return cards.filter(c=>!finished(c) && (c.kind==="decision" || c.kind==="review"))
+        .sort((a,b)=>rank(a)-rank(b) || byTime(a.due)-byTime(b.due) || byTime(a.created)-byTime(b.created));
+    }
+    const result = cards.filter(c=>finished(c) || c.kind==="upcoming");
+    for (const board of data.boards || []) {
+      for (const r of board.receipts || []) {
+        result.push({...r, project:board.title, kind:"receipt", id:JSON.stringify([board.id,r.item_id,r.event_id]),
+          created:r.reviewed_at || r.requested_at, label:receipt(r)});
       }
     }
-    // Only fold a brief if every host-bound destination is in this snapshot.
-    for(const b of data.briefs) {
+    // Preserve explicit historical context without guessing from titles or chat.
+    for (const b of data.briefs || []) {
       const ref=data.desk_links?.[b.checkout_path];
-      if(ref && ref.recorded_at===b.recorded_at) {
-        if(ref.receipt) {
-          const r=ref.receipt;
-          const row=receipts.get(JSON.stringify([r.board_id,r.item_id,r.event_id]));
-          if(row) {
-            (row.briefs ||= []).push(b);
-            row.title=b.needs.question;
-            row.url=r.url;
-            continue;
-          }
-        }
-        const matches=ref.owner_card_id
-          ? [cards.find(c=>c.project===b.checkout_path && c.id===ref.owner_card_id)]
-          : (ref.items||[]).map(i=>result.find(c=>c.kind==="board" && c.board===i.board_id &&
-              c.item===i.item_id && c.revision===i.view_revision));
-        if(matches.length && matches.every(Boolean)) {
-          for(const c of matches) {
-            (c.briefs ||= []).push(b);
-            if(byTime(b.needs.deadline)<byTime(c.due)) c.due=b.needs.deadline;
-            if(!c.native && matches.length===1 && c.checkout===b.checkout_path) {
-              c.title=b.needs.question;
-              c.created=b.recorded_at;
-            }
-          }
-          continue;
-        }
-      }
-      if(!historyMode) result.push({
-        kind:"brief",project:b.checkout_path,title:b.needs.question,id:JSON.stringify([b.checkout_path,b.recorded_at]),
-        created:b.recorded_at,due:b.needs.deadline,brief:b,
-        label:"Director brief · "+(b.newer_session || b.git_changed || b.needs_status==="unverified" ? "Verify current state" : "Check in chat")
-      });
+      if (!ref || ref.recorded_at!==b.recorded_at) continue;
+      const r=ref.receipt;
+      const item=r ? result.find(c=>c.kind==="receipt" && c.id===JSON.stringify([r.board_id,r.item_id,r.event_id])) :
+        result.find(c=>c.native && c.project===b.checkout_path && c.id===ref.owner_card_id);
+      if (item) (item.briefs ||= []).push(b);
     }
-    if(historyMode) return result.sort((a,b)=>byTime(b.closed||b.answered||b.created)-byTime(a.closed||a.answered||a.created));
-    for(const item of data.followups?.items||[]) result.push({
-      kind:"followup",id:"followup-"+item.id,project:item.project_path,title:item.title,
-      created:item.since,due:item.due,url:item.url,label:"Personal follow-up"
-    });
-    for(const b of data.requests) result.push({...b,kind:"request",id:"request-"+b.id,created:b.since,label:"Requires "+b.route});
-    return result.sort((a,b)=>rank(a)-rank(b) || byTime(a.due)-byTime(b.due) || byTime(a.created)-byTime(b.created));
+    return result.sort((a,b)=>byTime(b.closed||b.answered||b.created)-byTime(a.closed||a.answered||a.created));
   }
 
   const receipt = r => {
@@ -148,58 +93,118 @@
   };
 
   // Exercise the same projection in Node without starting a browser.
-  if(typeof document === "undefined") {
-    module.exports = rows;
-    return;
+  if(typeof document === "undefined") return module.exports = rows;
+  let alerts;
+  if ("serviceWorker" in navigator && "Notification" in window) {
+    navigator.serviceWorker.addEventListener("message",async e=>{
+      const id=e.data?.review;
+      if(!deskTarget(id)) return;
+      // A busy tab or a failed fetch lets the worker try another client.
+      const ready=!busy && !document.querySelector("dialog") && await load(id,false,"",e.data.until);
+      e.ports[0]?.postMessage(ready ? id : null);
+    });
+    const enable = async () => {
+      alerts=await navigator.serviceWorker.register("/owner-desk-sw.js",{scope:"/boards"});
+      await navigator.serviceWorker.ready;
+    };
+    if(Notification.permission==="granted") enable().catch(()=>{});
+    else if(Notification.permission==="default"){
+      const opt=button("Enable alerts",async()=>{
+        if(await Notification.requestPermission()!=="granted") return opt.textContent="Alerts disabled";
+        try {await enable();opt.remove();} catch {opt.textContent="Retry alerts";}
+      });
+      $("header").append(opt);
+    }
+  }
+  const controlID=c=>"control_"+c.id;
+  const deskTarget=id=>id?.startsWith("card_")||id?.startsWith("control_");
+  async function notify(batch) {
+    if(!alerts?.active) return;
+    const ids=rows(batch,false).map(c=>c.id);
+    if(!batch.controls?.some(c=>!c.id) && !batch.requests?.some(c=>!c.id)) localStorage.removeItem("desk-alert-control_0");
+    for(const control of batch.controls||batch.requests||[]) ids.push(controlID(control));
+    for(const id of ids) {
+      const key="desk-alert-"+id;
+      if(localStorage.getItem(key)) continue;
+      localStorage.setItem(key,"1");
+      try {await alerts.showNotification("Review needed",{body:"Open your review desk",tag:id});}
+      catch(err) {localStorage.removeItem(key);throw err;}
+    }
   }
   const desk = $("#desk"), sync = $("#sync"), issues = $("#issues");
 
+  const lostDraft=node("p","A draft was not sent. The question was resolved or is no longer available. ","warning");
+  lostDraft.append(button("Dismiss",()=>lostDraft.remove()));
+  const resetIssues=(...items)=>issues.replaceChildren(...(lostDraft.isConnected ? [lostDraft] : []),...items);
+
+  function controlRow(control) {
+    const row=node("article"), summary=node("div",null,"summary");
+    row.id=controlID(control);
+    summary.append(node("strong","Action required · "+control.title),node("small",control.id ? source(control) : control.route));
+    if(!control.id){row.append(summary);return row;}
+    const open=button("Review in LCR",async()=>{
+      if(open.disabled) return;
+      open.disabled=true;
+      try {
+        const res=await fetch("/api/owner-controls/"+control.id+"/open",{
+          method:"POST",headers:{"X-LCR-Board":"1","Content-Type":"application/json"},body:"{}"
+        });
+        if(!res.ok) throw Error(await res.text());
+        summary.lastChild.textContent="Review requested in LCR. Check pending requests with alt+w.";
+      } catch(err) {summary.lastChild.textContent=err.message;}
+      finally {open.disabled=false;}
+    });
+    row.append(summary,open);
+    return row;
+  }
+
   function show(id="", past=false) {
-    if(busy) return;
-    const requested = data.cards.find(c=>c.id===id);
-    historyMode=requested ? finished(requested) : past;
-    $("#open").setAttribute("aria-pressed",!historyMode);
-    $("#history").setAttribute("aria-pressed",historyMode);
-    const items=rows(data,historyMode);
-    const chosen=items.find(c=>c.id===id) || (!past && items.find(c=>c.native && c.kind!=="upcoming"));
-    selected=chosen?.id || "";
-    history.replaceState(null,"",requested ? "#"+requested.id : historyMode ? "#history" : location.pathname);
+    const requested=data.cards.some(c=>c.id===id)||(!past && data.controls?.some(c=>controlID(c)===id));
+    historyMode=past;
+    $("#open").setAttribute("aria-pressed",!past);
+    $("#history").setAttribute("aria-pressed",past);
+    selected=requested ? id : "";
+    history.replaceState(null,"",requested ? "#"+id : past ? "#history" : location.pathname);
     desk.replaceChildren();
-    if(id.startsWith("card_") && !requested) desk.append(node("p","That review is unavailable. Showing the current list.","warning"));
-    if(!items.length) desk.append(node("p",historyMode ? "No history here yet." : "No open questions from the sources checked.","empty"));
+    if(id && !requested) desk.append(node("p","This review is unavailable.","warning"));
+    appendRows(data,past);
+    if(selected) document.getElementById(selected)?.scrollIntoView({block:"start"});
+  }
+
+  function appendRows(batch,past) {
+    const items=rows(batch,past), controls=past ? [] : batch.controls||[];
+    const visible=new Set([...items.map(c=>c.id),...controls.map(controlID)]);
+    for(const row of [...desk.children]) if(row.id && !visible.has(row.id)) row.remove();
+    if(!past) for(const key of drafts.keys()) if(!visible.has(key)) {
+      drafts.delete(key);
+      if(!lostDraft.isConnected) issues.append(lostDraft);
+    }
+    for(const c of controls) if(!document.getElementById(controlID(c))) desk.append(controlRow(c));
+    if(!items.length && !desk.childElementCount) desk.append(node("p",past ? "No history yet." : "No open questions for "+(batch.user||"user")+".","empty"));
     for(const c of items) {
+      const current=!past && document.getElementById(c.id);
+      if(current) {current.updateNotes(c.notes);continue;}
       const row=node("article");
-      const active=chosen===c;
-      const meta=[source(c),c.label || (historyMode ? opened(c) : c.kind==="upcoming" ? "Upcoming" : "Review")];
+      const meta=[source(c), c.label || (past ? opened(c) : c.kind==="review" ? "Review" : "Decision")];
       if(c.blocks) meta.unshift(c.blocks);
-      if(historyMode && c.native && c.delivery) meta.push("Notification "+c.delivery);
-      if(c.due) meta.push("Due "+local(c.due));
+      if(past && c.delivery) meta.push(delivery(c));
+      if(!past && c.due) meta.push("Due "+local(c.due));
       else if(c.created) meta.push(local(c.closed||c.answered||c.created));
-      if(active && c.native) {
-        row.className="active";
+      if(c.native && (!past || c.id===selected)) {
+        row.className=c.id===selected?"active selected":"active";
+        row.id=c.id;
         render(row,c,meta);
       } else {
         const summary=node("div",null,"summary");
         summary.append(node("strong",c.title),node("small",meta.join(" · ")));
-        if(c.url) {
-          for(const b of c.briefs||[]) summary.append(briefDetails(b));
-          row.append(summary,link(historyMode ? "View source" : c.kind==="followup" ? "Open follow-up" : "Open board",c.url));
-        }
-        else if(c.kind==="request") row.append(summary,node("b",c.route));
-        else {
-          const toggle=button("",()=>{
-            show(active ? "" : c.id,historyMode);
-            if(!active) desk.querySelector(".active")?.scrollIntoView({block:"start"});
-          });
-          toggle.append(summary,node("span",active ? "Less ↑" : c.native ? "View →" : "Details →"));
+        if(c.native) {
+          const toggle=button("",()=>show(c.id,true));
+          toggle.append(summary,node("span","View →"));
           row.append(toggle);
-          if(active) {
-            row.className="active";
-            const b=c.brief;
-            row.append(node("p",b.now),node("p","Options · "+b.needs.options.join(" / ")),
-              node("p","Recommendation · "+b.needs.recommendation),node("p","If unanswered · "+b.needs.default),
-              node("small","Verify in the director’s "+b.provider+" chat · "+b.checkout_path+" · "+local(b.recorded_at)));
-          }
+        } else {
+          for(const b of c.briefs||[]) summary.append(briefDetails(b));
+          row.append(summary);
+          if(c.url) row.append(link("View record",c.url));
         }
       }
       desk.append(row);
@@ -227,29 +232,48 @@
     }
     content.append(node("h2",c.title),node("p",c.detail,"prose"));
     for(const b of c.briefs||[]) content.append(briefDetails(b));
-    const parent=data.cards.find(p=>p.id===c.depends_on);
-    if(parent) content.append(button("Linked review · "+parent.title+" · "+opened(parent)+" →",()=>show(parent.id)));
-    for(const item of data.cards.filter(d=>d.depends_on===c.id && !d.closed)) {
-      content.append(button("Linked · "+item.title+" →",()=>show(item.id)));
+    const parent=historyMode && data.cards.find(p=>p.id===c.depends_on);
+    if(parent) content.append(button("Linked review · "+parent.title+" · "+opened(parent)+" →",()=>load(parent.id)));
+    if(historyMode) for(const item of data.cards.filter(d=>d.depends_on===c.id && !d.closed)) {
+      content.append(button("Linked · "+item.title+" →",()=>load(item.id)));
     }
-    for(const note of c.notes||[]) {
-      content.append(node("h3","Comment · "+local(note.created*1000)+" · "+(note.delivery||"unknown")),node("p",note.comment,"prose"));
-    }
+    const notes=node("div");
+    content.append(notes);
+    viewer.updateNotes=(latest=[])=>{
+      for(const note of latest.slice(notes.children.length/2)) notes.append(node("h3","Comment · "+local(note.created*1000)),node("p",note.comment,"prose"));
+      c.notes=latest;
+    };
+    viewer.updateNotes(c.notes);
     if(c.answer) {
       (c.questions||[]).forEach((q,i)=>content.append(node("h3",q.text),node("p",c.answer.choices[i],"choice")));
       if(c.answer.comment) content.append(node("h3","Your comment"),node("p",c.answer.comment,"prose"));
-      content.append(node("p","Saved "+local(c.answered)+" · Notification "+(c.delivery||"unknown")+(c.delivered?" "+local(c.delivered):""),"receipt"));
+      content.append(node("p","Saved "+local(c.answered)+" · "+delivery(c)+(c.delivered?" "+local(c.delivered):""),"receipt"));
     }
     if(c.closed) content.append(node("h3","Outcome · "+local(c.closed)),node("p",c.outcome,"prose"));
-    if(!finished(c)) content.append(formFor(c));
+    if(!historyMode && !finished(c)) content.append(formFor(c));
     split.append(content);
     viewer.append(split);
   }
 
   function formFor(c) {
     const form=node("form");
+    let fromChat=false;
+    if(!drafts.has(c.id) && c.id===selected) {
+      let transfer;
+      try {transfer=sessionStorage.getItem("lcr-review-reply");} catch { /* storage disabled */ }
+      if(transfer) {
+        sessionStorage.removeItem("lcr-review-reply");
+        const incoming=JSON.parse(transfer);
+        if(incoming.id===c.id && incoming.notes===(c.notes?.length||0)){
+          // Only an exact enumerated value can fill an option. No inference.
+          const single=c.questions?.length===1 && c.questions[0].options.includes(incoming.text);
+          fromChat=single||(!c.questions?.length&&incoming.text.trim());
+          drafts.set(c.id,{choices:single?[incoming.text]:[],comment:single?"":incoming.text});
+        }
+      }
+    }
     const draft=drafts.get(c.id)||{choices:[],comment:""};
-    const remember=()=>drafts.set(c.id,draft);
+    const remember=()=>draft.comment || draft.choices.some(Boolean) ? drafts.set(c.id,draft) : drafts.delete(c.id);
     (c.questions||[]).forEach((q,i)=>{
       const field=node("fieldset");
       field.append(node("legend",q.text));
@@ -277,12 +301,7 @@
     const status=node("small","Comment sends feedback only. The question stays open.");
     status.setAttribute("role","status");
     const decision=!!c.questions?.length;
-    if(c.kind!=="upcoming") {
-      const submit=node("button",decision ? "Review answer…" : "Finish review…");
-      submit.type="submit";
-      actions.append(submit);
-    }
-    actions.append(button("Comment",()=>review(true)));
+    actions.append(node("button",decision ? "Review answer…" : "Finish review…"),button("Comment",()=>review(true)));
     form.append(comment,actions,status);
     form.onsubmit=e=>{e.preventDefault();review(false);};
     function review(note) {
@@ -292,7 +311,7 @@
         comment.focus();
         return;
       }
-      const dialog=node("dialog");
+      const dialog=node("dialog"), seen=c.notes.length;
       dialog.setAttribute("aria-label","Check response");
       const back=button("Back",()=>dialog.close());
       back.autofocus=true;
@@ -303,13 +322,14 @@
         "This response is final. Check the version, destination and conditions before sending.","warning"));
       const confirm=button(note ? "Send comment" : "Confirm response",()=>{
         dialog.close();
-        save(note);
+        if(seen!==c.notes.length) return status.textContent="A new comment arrived. Review it before sending.";
+        if(form.isConnected) save(note);
       });
       const controls=node("div",null,"actions");
       controls.append(back,confirm);
       dialog.append(controls);
       dialog.onclose=()=>dialog.remove();
-      document.body.append(dialog);
+      form.append(dialog);
       dialog.showModal();
     }
     async function save(note) {
@@ -331,78 +351,90 @@
         busy=false;
         return;
       }
-      drafts.delete(c.id);
+      if(note) {draft.comment="";remember();}
+      else drafts.delete(c.id);
       busy=false;
-      status.textContent="Saved. Refresh to check delivery.";
-      await load(note ? c.id : "",false,note ? "Comment saved. No vote recorded." : "Response saved. Track delivery in History.");
+      status.textContent="Saved.";
+      await load(note ? c.id : "",false,note ? "Comment saved. No vote recorded." : "Response saved.");
     }
+    if(fromChat) queueMicrotask(()=>{if(form.isConnected && !document.querySelector("dialog"))review(false);});
     return form;
   }
-  async function load(id="",past=false,notice="") {
-    if(busy)return;
+  async function read(query) {
+    const res=await fetch("/api/owner-cards?"+query,{headers:{"X-LCR-Board":"1"},signal:AbortSignal.timeout(12000)});
+    if(!res.ok)throw Error();
+    const next=await res.json();
+    next.cards ||= [];
+    return next;
+  }
+  async function load(id="",past=false,notice="",until) {
+    if(busy){pendingNavigation={id,past};return;}
     busy=true;
     $("#refresh").disabled=true;
     sync.textContent="Refreshing…";
     try {
-      const res=await fetch("/api/owner-cards?desk=1",{headers:{"X-LCR-Board":"1"},signal:AbortSignal.timeout(12000)});
-      if(!res.ok)throw Error();
-      const next=await res.json();
-      const warnings=[];
-      lastSuccess ||= {};
-      for(const [key,name] of Object.entries({cards:"Reviews",briefs:"Director briefs",requests:"Human requests",boards:"Project boards"})){
-        if(next[key]===undefined) {
-          warnings.push(name+" unavailable. Last successful check "+(lastSuccess?.[key]||"unknown")+".");
-          const allowed=new Set(next.retained_paths||[]);
-          next[key]=data[key].filter(row=>allowed.has(row.checkout_path||row.project_path||row.project));
-        } else {
-          lastSuccess[key]=new Date().toLocaleTimeString();
-        }
-
-        next[key] ||= [];
+      let next=await read(past ? "desk=1" : "inbox=1");
+      notify(next).catch(()=>{});
+      if(id.startsWith("card_") && !past && !next.cards.some(c=>c.id===id)) {
+        const archive=await read("desk=1");
+        if(rows(archive,true).some(c=>c.id===id)){next=archive;past=true;}
       }
-      for(const b of next.boards) if(b.availability!=="online"){
-        warnings.push(b.title+" offline · Last successful check "+visibleDate(b.last_seen_at)+". Showing last known items.");
-      }
-      const feed=next.followups;
-      if(feed?.state==="current") lastSuccess.followups=new Date().toLocaleTimeString();
-      else if(feed) warnings.push("Personal follow-ups "+feed.state+" · Last successful check "+(lastSuccess.followups||"unknown")+". Check the original list.");
-      else delete lastSuccess.followups;
-      const before=JSON.stringify(data);
-      for(const c of next.cards){
-        if(finished(c)) drafts.delete(c.id);
-        if(!c.closed && ["failed","expired"].includes(c.delivery)) warnings.push(c.title+" · Notification "+c.delivery+". Check History before contacting the director.");
-      }
+      if(until && Date.now()>=until) {sync.textContent="Alert opened elsewhere";return false;}
+      const changed=JSON.stringify(data)!==JSON.stringify(next);
       data=next;
-      issues.replaceChildren();
+      lastSuccess=new Date().toLocaleTimeString();
+      resetIssues();
       if(notice)issues.append(node("p",notice,"choice"));
-      for(const text of warnings)issues.append(node("p",text,"warning"));
-      sync.textContent=(warnings.length ? "Partial coverage · " : "")+"Checked "+new Date().toLocaleTimeString();
-      const sources=$("#sources");
-      sources.replaceChildren(node("span",feed?.state==="current"
-        ? "Check the original chat for chat-only questions and Palace for device status."
-        : "Check Palace for personal tasks and device status, and chats for chat-only questions."));
-      if(feed?.url) sources.append(link("Palace",feed.url));
-      for(const b of data.boards) sources.append(link(b.title,b.url));
-      busy=false;
-      if(before!==JSON.stringify(data) || selected!==id || historyMode!==past || notice) show(id,past);
+      sync.textContent="Checked "+lastSuccess;
+      if(changed || selected!==id || historyMode!==past || notice) show(id,past);
+      if(!past && next.compatibility) {
+        const batch=data;
+        read("desk=1").then(old=>{
+          if(data!==batch||historyMode) return;
+          const pending=(old.boards||[]).flatMap(b=>b.open_cards||[]).filter(c=>!c.answer_saved);
+          const briefs=(old.briefs||[]).filter(b=>!old.desk_links?.[b.checkout_path]);
+          if(!pending.length && !briefs.length && !old.retained_paths?.length) return;
+          desk.querySelector(".empty")?.remove();
+          const warning=node("details");
+          warning.open=true;
+          warning.append(node("summary","Earlier requests awaiting migration"));
+          for(const c of pending) warning.append(link(c.title,c.url));
+          for(const b of briefs) warning.append(briefDetails(b));
+          if(old.retained_paths?.length) warning.append(node("p","Legacy inventory incomplete. Refresh to retry."));
+          issues.append(warning);
+        }).catch(()=>{if(data===batch) issues.append(node("p","Could not check earlier requests.","warning"));});
+      }
+      return !pendingNavigation && id===selected && !!document.getElementById(id);
     }catch{
-      sync.textContent="Refresh failed · Last successful check "+(lastSuccess?.cards||"unknown");
-      issues.replaceChildren(node("p","Showing last known items. Check the connection and refresh before answering.","warning"));
+      sync.textContent="Refresh failed";
+      resetIssues(node("p","Could not load questions. Last check "+(lastSuccess||"unknown")+". Refresh to retry.","warning"));
     }finally{
       busy=false;
       $("#refresh").disabled=false;
+      if(pendingNavigation) {
+        const pending=pendingNavigation;
+        pendingNavigation=null;
+        load(pending.id,pending.past);
+      }
     }
   }
-  const target=()=>location.hash.startsWith("#card_") ? location.hash.slice(1) : "";
-  $("#open").onclick=()=>show();
-  $("#history").onclick=()=>show("",true);
+  const target=()=>deskTarget(location.hash.slice(1)) ? location.hash.slice(1) : "";
+  $("#open").onclick=()=>load();
+  $("#history").onclick=()=>load("",true);
   $("#refresh").onclick=()=>load(selected,historyMode);
   window.addEventListener("hashchange",()=>load(target(),location.hash==="#history"));
   window.addEventListener("beforeunload",event=>{if(drafts.size){event.preventDefault();event.returnValue=true;}});
   setInterval(()=>{
-    if(document.hidden||document.querySelector("dialog,form:focus-within")||drafts.size||
-       [...document.querySelectorAll("video")].some(v=>!v.paused)) return;
-    load(selected,historyMode);
-  },60000);
+    if(busy) return;
+    if(!document.querySelector("dialog,form:focus-within") && !drafts.size &&
+       ![...document.querySelectorAll("video")].some(v=>!v.paused)) return load(selected,historyMode);
+    const before=data;
+    read("inbox=1").then(next=>{
+      if(busy || before!==data) return;
+      if(!historyMode) appendRows(next,false);
+      sync.textContent="Checked for new items "+new Date().toLocaleTimeString();
+      return notify(next);
+    }).catch(()=>{sync.textContent="New item check failed";});
+  },15000);
   load(target(),location.hash==="#history");
 })();

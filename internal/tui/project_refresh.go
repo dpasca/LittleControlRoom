@@ -747,6 +747,9 @@ func (m Model) loadProjects(timeout time.Duration) projectsMsg {
 	load("inspecting agent tasks", &msg.agentTaskErr, func(ctx context.Context) error {
 		var err error
 		msg.openAgentTasks, err = m.svc.ListOpenAgentTasks(ctx, tuiOpenAgentTaskLimit)
+		if err == nil {
+			return m.svc.Store().ProjectTaskActivity(ctx, msg.openAgentTasks)
+		}
 		return err
 	})
 	load("reading manager designations", &msg.managerProjectsErr, func(ctx context.Context) error {

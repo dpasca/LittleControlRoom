@@ -606,7 +606,11 @@ operator. **`/wakeups`** on the dashboard lists every project's pending
 wakeups, and from an embedded pane lists that project's; `c` cancels the
 selected one.
 
-## Owner-board click-to-wake
+## Owner decisions
+
+Use one `owner_card` on /boards for decisions and media reviews. A pending answer has no expiry. Notes alone never authorize action. Read all conditions and verify the outcome before closing.
+
+## Legacy owner-board click-to-wake
 
 `engineer.board_watch_register` (operator-confirmed) opts one owner board's
 typed review outbox in to durable wakes for one exact session of the calling

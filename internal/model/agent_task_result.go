@@ -184,3 +184,27 @@ func (t AgentTask) ReviewState() string {
 	}
 	return ""
 }
+
+// DisplayState separates an open assignment from a running provider turn.
+// This projection must never change the persisted workflow or its permissions.
+func (t AgentTask) DisplayState(activity map[string]any, blocks []HumanBlock) AgentTask {
+	if t.Status != AgentTaskStatusActive {
+		return t
+	}
+	for _, b := range blocks {
+		if b.Project == t.WorkspacePath && b.Provider == string(t.Provider) && ((b.SessionID != "" && b.SessionID == t.SessionID) || (b.SessionID == "" && b.ControlKey != "" && b.ControlKey == t.Workflow.WorkerKey)) {
+			t.Status = AgentTaskStatusNeedsOwner
+			if t.Workflow.Phase == "working" {
+				t.Workflow.Phase = "needs_owner"
+			}
+			return t
+		}
+	}
+	if activity["state"] == "exited" {
+		t.Status = AgentTaskStatusWaiting
+		if t.Workflow.Phase == "working" {
+			t.Workflow.Phase = "exited"
+		}
+	}
+	return t
+}

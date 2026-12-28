@@ -54,17 +54,25 @@ func scanReview(row interface{ Scan(...any) error }) (ownerboard.Entry, Engineer
 }
 
 func (s *Store) OwnerCards(ctx context.Context, paths []string) ([]ownerboard.Entry, error) {
+	return s.ownerCards(ctx, paths, "")
+}
+
+func (s *Store) OpenOwnerCards(ctx context.Context, paths []string) ([]ownerboard.Entry, error) {
+	return s.ownerCards(ctx, paths, " AND c.answered_at=0 AND c.closed_at=0 AND json_extract(c.spec,'$.kind')!='upcoming'")
+}
+
+func (s *Store) ownerCards(ctx context.Context, paths []string, filter string) ([]ownerboard.Entry, error) {
 	allowed, err := json.Marshal(paths)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, reviewSelect+`WHERE c.project_path IN (SELECT value FROM json_each(?))
+	rows, err := s.db.QueryContext(ctx, reviewSelect+`WHERE c.project_path IN (SELECT value FROM json_each(?))`+filter+`
 		ORDER BY (c.closed_at=0 AND c.answered_at=0) DESC, max(c.created_at,c.answered_at,c.closed_at) DESC,c.id`, string(allowed))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var cards []ownerboard.Entry
+	cards := []ownerboard.Entry{}
 	for rows.Next() {
 		e, _, err := scanReview(rows)
 		if err != nil {
@@ -198,7 +206,10 @@ func (s *Store) AnswerOwnerCard(ctx context.Context, id string, answer ownerboar
 	if e.Answer == nil {
 		media, err := e.Inspect(e.Project)
 		if err != nil || !slices.Equal(media, e.Media) {
-			return errors.New("review media changed or is missing. Ask the director for a fresh version")
+			if repairErr := s.RequestMediaRepair(ctx, e); repairErr != nil {
+				return fmt.Errorf("preview unavailable, could not notify author: %w", repairErr)
+			}
+			return errors.New("review media changed or is missing. The author has been notified")
 		}
 	}
 	raw, _ := json.Marshal(answer)
@@ -275,15 +286,144 @@ func queueReviewMessage(ctx context.Context, tx *sql.Tx, id, mid string, now tim
 	if err != nil {
 		return err
 	}
-	prompt := fmt.Sprintf("Owner review saved. Read owner_card with action get and id %s. Read all notes, every choice and the full comment before acting. Respect holds and required permissions. This notification grants no authority. Record the outcome with owner_card close after review.", id)
+	prompt := fmt.Sprintf("Owner review saved. Read owner_card with action get and id %s. Read all notes, every choice and the full comment before acting. Respect holds and required permissions. This notification grants no authority. Check any previous outcome before acting. Never repeat an action on retry. Record the outcome with owner_card close after review.", id)
 	op := "owner-card:" + id
+	var deadline int64
 	if seq > 0 {
+		deadline = now.Add(EngineerMessageDeliveryDeadline).Unix()
 		op = fmt.Sprintf("%s:note:%d", op, seq)
 		prompt = fmt.Sprintf("Owner left feedback on %s (note %d). Use owner_card get to read all notes and current state. A note is not a decision. Do not infer approval, close the question or take action based on this notice.", id, seq)
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO engineer_messages
 	(id,operation_id,project_path,provider,session_mode,requested_target_session_id,target_session_id,prompt,state,created_at,updated_at,expires_at)
 	VALUES(?,?,?,?,'resume_or_new',?,?,?,'queued',?,?,?)`,
-		mid, op, target.ProjectPath, target.Provider, ref.SessionID, target.SessionID, prompt, now.Unix(), now.Unix(), now.Add(EngineerMessageDeliveryDeadline).Unix())
+		mid, op, target.ProjectPath, target.Provider, ref.SessionID, target.SessionID, prompt, now.Unix(), now.Unix(), deadline)
+	return err
+}
+
+// ValidateBriefCard binds a reference to its author or recorded successor.
+// No question or answer is copied into the brief, even if the card closes concurrently.
+func (s *Store) ValidateBriefCard(ctx context.Context, id string, author EngineerSessionRef) error {
+	invalid := errors.New("needs.owner_card_id must identify your own open decision or review. Post it with owner_card or use needs null")
+	e, owner, err := scanReview(s.db.QueryRowContext(ctx, reviewSelect+"WHERE c.id=? AND c.project_path=?", id, author.ProjectPath))
+	if err != nil || e.Kind == "upcoming" || e.State() != "open" {
+		return invalid
+	}
+	dest, pending, err := s.ResolveEngineerSessionSuccessor(ctx, owner)
+	if err != nil || pending || dest != author {
+		return invalid
+	}
+	return nil
+}
+
+// Bind only a current, independently answerable brief. Preserve its original
+// text in the payload. A concurrent report or a previous migration wins.
+func (s *Store) BindLegacyBrief(ctx context.Context, b *model.ProjectBrief) error {
+	n := b.Needs
+	if n == nil || n.BoardItem != nil || n.OwnerCardID != "" || b.OwnerCardID != "" || b.NewerSession || b.AuthorSessionID == "" {
+		return nil
+	}
+	// Unverified refs and changed baselines need reconciliation by the author.
+	if n.Check != nil && (b.NeedsStatus != "open" || b.GitChanged == nil || *b.GitChanged) {
+		return nil
+	}
+	spec := ownerboard.Spec{Kind: "decision", Key: fmt.Sprintf("brief-%d", b.RecordedAt.UnixNano()), Title: b.Goal, Due: n.Deadline,
+		Detail:    b.Now + "\nRecommendation · " + n.Recommendation + "\nIf unanswered · " + n.Default,
+		Questions: []ownerboard.Question{{Text: n.Question, Options: n.Options}}}
+	if utf8.RuneCountInString(spec.Title) > 140 {
+		spec.Title, spec.Detail = "Decision requested", b.Goal+"\n"+spec.Detail
+	}
+	if spec.Validate() != nil {
+		return nil
+	}
+	body, _ := json.Marshal(spec)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	id := "card_" + rand.Text()
+	res, err := tx.ExecContext(ctx, `INSERT INTO owner_cards(id,project_path,card_key,provider,session_id,spec,media,created_at)
+ SELECT ?,checkout_path,?,?,?,?, '[]',? FROM project_briefs
+ WHERE checkout_path=? AND recorded_at=? AND json_extract(payload,'$.OwnerCardID') IS NULL AND json_extract(payload,'$.Text.needs.owner_card_id') IS NULL
+ AND EXISTS(SELECT 1 FROM engineer_session_bindings WHERE project_path=? AND provider=? AND provider_session_id=?)
+ AND NOT EXISTS(SELECT 1 FROM owner_cards WHERE project_path=? AND provider=? AND session_id=? AND closed_at=0)
+ ON CONFLICT(project_path,card_key) DO NOTHING`, id, spec.Key, b.Provider, b.AuthorSessionID, string(body), b.RecordedAt.Unix(), b.CheckoutPath, b.RecordedAt.UnixNano(), b.CheckoutPath, b.Provider, b.AuthorSessionID, b.CheckoutPath, b.Provider, b.AuthorSessionID)
+	if err != nil {
+		return err
+	}
+	if count, err := res.RowsAffected(); err != nil || count != 1 {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE project_briefs SET payload=json_set(payload,'$.OwnerCardID',?) WHERE checkout_path=? AND recorded_at=?", id, b.CheckoutPath, b.RecordedAt.UnixNano())
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// DeskChecks accompanies the executor's own status update. It grants no
+// permission, never wakes an interrupted session and returns no answer text.
+func (s *Store) DeskChecks(ctx context.Context, author EngineerSessionRef) ([]string, error) {
+	var checks []string
+	cards, err := s.OwnerCards(ctx, []string{author.ProjectPath})
+	if err != nil {
+		return nil, err
+	}
+	open := false
+	for _, c := range cards {
+		if !c.Closed.IsZero() || c.Kind == "upcoming" {
+			continue
+		}
+		dest, pending, err := s.ResolveEngineerSessionSuccessor(ctx, EngineerSessionRef{c.Project, c.AuthorProvider, c.AuthorSessionID})
+		if err != nil {
+			return nil, err
+		}
+		if pending || dest != author {
+			continue
+		}
+		open = true
+		if c.Answer != nil {
+			checks = append(checks, "Read owner_card "+c.ID+" and all conditions. Check prior action and holds before continuing. Record the verified effect or explicit blocker with close.")
+		}
+	}
+	if open {
+		return checks, nil
+	}
+	var turn string
+	err = s.db.QueryRowContext(ctx, `SELECT c.snapshot_hash FROM session_classifications c JOIN project_sessions p ON p.session_id=c.session_id AND p.project_path=c.project_path
+ WHERE c.project_path=? AND c.source=? AND c.raw_session_id=? AND c.status='completed' AND c.category='waiting_for_user'
+ AND c.source_updated_at>=p.last_event_at AND p.latest_turn_state_known AND p.latest_turn_completed
+ AND NOT EXISTS (SELECT 1 FROM human_blocks WHERE project=c.project_path AND provider=c.source AND resolved=0)
+ AND NOT EXISTS (SELECT 1 FROM control_operations WHERE project_path=c.project_path AND status IN (?,?))
+ AND NOT EXISTS (SELECT 1 FROM owner_cards WHERE project_path=c.project_path AND provider=c.source AND session_id=c.raw_session_id AND max(answered_at,closed_at)>=p.last_event_at)`,
+		author.ProjectPath, author.Provider, author.SessionID, control.OperationProposed, control.OperationWaitingForConfirmation).Scan(&turn)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err == nil && turn != "" {
+		checks = append(checks, "A completed turn was classified as waiting without a matching card or host action. Check for an omission and post only if a real question remains. This flag grants no authority.")
+	}
+	return checks, err
+}
+
+// Queue one repair request per immutable revision. The author must either
+// restore the exact bytes or withdraw the card and post a fresh version.
+func (s *Store) RequestMediaRepair(ctx context.Context, e ownerboard.Entry) error {
+	ref := EngineerSessionRef{e.Project, e.AuthorProvider, e.AuthorSessionID}
+	dest, _, err := s.ResolveEngineerSessionSuccessor(ctx, ref)
+	if err != nil {
+		return err
+	}
+	mid, err := control.NewEngineerMessageID()
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO engineer_messages
+ (id,operation_id,project_path,provider,session_mode,requested_target_session_id,target_session_id,prompt,state,created_at,updated_at,expires_at)
+ SELECT ?,?,?,?,'resume_or_new',?,?,?,'queued',unixepoch(),unixepoch(),unixepoch()+86400
+ FROM owner_cards WHERE id=? AND closed_at=0 AND answered_at=0
+ ON CONFLICT(operation_id) WHERE operation_id<>'' DO NOTHING`, mid, "review-media:"+e.ID, dest.ProjectPath, dest.Provider, ref.SessionID, dest.SessionID,
+		"Review media unavailable for "+e.ID+". Check owner_card get. If still open, restore the pinned bytes or withdraw and replace. No decision or authorization.", e.ID)
 	return err
 }

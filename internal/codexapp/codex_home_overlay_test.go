@@ -653,3 +653,27 @@ func assertSymlinkTo(t *testing.T, path, wantTarget string) {
 		t.Fatalf("readlink %s = %q, want %q", path, target, wantTarget)
 	}
 }
+
+func TestFirstCodexSessionSurvivesFreshOverlay(t *testing.T) {
+	for _, shadow := range []bool{false, true} {
+		home := filepath.Join(t.TempDir(), "empty-home")
+		first, err := prepareCodexHomeOverlayWithOptions(t.TempDir(), home, shadow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(first, "sessions", "rollout.jsonl"), []byte("first"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.RemoveAll(first); err != nil {
+			t.Fatal(err)
+		}
+		next, err := prepareCodexHomeOverlayWithOptions(t.TempDir(), home, shadow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(filepath.Join(next, "sessions", "rollout.jsonl"))
+		if err != nil || string(got) != "first" {
+			t.Fatalf("resume got %q, %v", got, err)
+		}
+	}
+}
