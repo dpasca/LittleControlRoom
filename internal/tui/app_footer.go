@@ -1499,16 +1499,6 @@ func renderHelpPanelActionRow(parts ...string) string {
 	return strings.Join(filtered, dialogPanelFillStyle.Render("   "))
 }
 
-func renderHelpPanelLegendLine() string {
-	legend := []string{
-		renderDialogAction("AGENT", "live", detailLabelStyle, detailValueStyle),
-		renderDialogAction("TODO", "open", commitActionKeyStyle, commitActionTextStyle),
-		renderDialogAction("RUN", "runtime", pushActionKeyStyle, pushActionTextStyle),
-		renderDialogAction("!", "warning", cancelActionKeyStyle, cancelActionTextStyle),
-	}
-	return strings.Join(legend, "  ")
-}
-
 func renderDialogPanel(panelWidth, panelInnerWidth int, content string) string {
 	return lipgloss.NewStyle().
 		Width(panelWidth).

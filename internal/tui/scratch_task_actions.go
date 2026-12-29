@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"lcroom/internal/model"
@@ -244,8 +243,4 @@ func (m Model) scratchTaskFooterActions(width int) []footerAction {
 		return nil
 	}
 	return []footerAction{footerHideAction("d", "task")}
-}
-
-func projectPathMatches(left, right string) bool {
-	return filepath.Clean(strings.TrimSpace(left)) == filepath.Clean(strings.TrimSpace(right))
 }

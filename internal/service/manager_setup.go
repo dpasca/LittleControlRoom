@@ -27,7 +27,7 @@ type ManagerTemplate struct {
 func ManagerTemplates() []ManagerTemplate {
 	return []ManagerTemplate{
 		{"resource_manager", "Resource Manager", "Observe local disk, memory and CPU pressure. Report risks without deleting files or stopping processes."},
-		{"integration_manager", "Integration Manager", "Review visible projects for uncommitted work, unmerged branches and sync risks. Report findings without changing repositories."},
+		{control.IntegrationManagerRole, "Integration Manager", "Review all visible Git projects and worktrees read-only. Report uncommitted, unmerged and unpushed work and any gaps in coverage."},
 	}
 }
 
@@ -213,9 +213,13 @@ func initManagerRepository(ctx context.Context, plan ManagerPlan) error {
 		return err
 	}
 	t := plan.Template
+	check := "Before each check, use responsibility.lookup to verify that " + t.Role + " is active and assigned to this checkout."
+	if t.Role == control.IntegrationManagerRole {
+		check = control.IntegrationReviewHint
+	}
 	files := []struct{ name, body string }{
 		{"README.md", "# " + t.Name + "\n\n" + t.Scope + "\n\nKeep durable findings and decisions here. Never store secrets or raw session logs. Local Git history needs a separate backup. LCR manages role assignments, permissions and schedules separately.\n"},
-		{"AGENTS.md", "# " + t.Name + "\n\nBefore each check, use responsibility.lookup to verify that " + t.Role + " is active and assigned to this checkout. Stop if it is unavailable or has changed.\n\n" + t.Scope + "\n\nUse read-only checks. Report unknowns and record a dated status with record_project_brief. Respect project visibility. This role grants no permissions. Do not contact external services, schedule work or take corrective actions without separate authorization.\n"},
+		{"AGENTS.md", "# " + t.Name + "\n\n" + check + " Stop if it is unavailable or has changed.\n\n" + t.Scope + "\n\nUse read-only checks. Report unknowns and record a dated status with record_project_brief. Respect project visibility. This role grants no permissions. Do not contact external services, schedule work or take corrective actions without separate authorization.\n"},
 	}
 	for _, file := range files {
 		f, err := os.OpenFile(filepath.Join(plan.Path, file.name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)

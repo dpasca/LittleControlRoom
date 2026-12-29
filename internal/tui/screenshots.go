@@ -718,21 +718,6 @@ func newScreenshotCodexManager(snapshots map[string]codexapp.Snapshot) *codexapp
 	return manager
 }
 
-func screenshotLiveCodexSnapshot(project model.ProjectSummary, now time.Time) codexapp.Snapshot {
-	return codexapp.Snapshot{
-		ThreadID:       "thread-live",
-		Preset:         codexcli.PresetYolo,
-		Started:        true,
-		Busy:           true,
-		BusySince:      now.Add(-48 * time.Second),
-		Status:         "Working",
-		LastActivityAt: now,
-		Entries: []codexapp.TranscriptEntry{
-			{Kind: codexapp.TranscriptStatus, Text: fmt.Sprintf("Embedded Codex ready in %s", screenshotProjectLabel(project))},
-		},
-	}
-}
-
 func screenshotEmbeddedCodexSnapshot(project model.ProjectSummary, now time.Time) codexapp.Snapshot {
 	projectName := screenshotProjectLabel(project)
 	return codexapp.Snapshot{

@@ -32,24 +32,6 @@ func formatSnoozeDuration(d time.Duration) string {
 	return d.String()
 }
 
-func (m Model) classificationTag(project model.ProjectSummary) string {
-	switch project.LatestSessionClassification {
-	case model.ClassificationCompleted:
-		return "OK"
-	case model.ClassificationPending:
-		return "Q"
-	case model.ClassificationRunning:
-		return spinnerFrames[m.spinnerFrame%len(spinnerFrames)]
-	case model.ClassificationFailed:
-		return "ERR"
-	default:
-		if project.LatestSessionFormat == "" {
-			return "--"
-		}
-		return ".."
-	}
-}
-
 func projectDisplayStatus(project model.ProjectSummary) string {
 	return projectActivityStatus(project)
 }
@@ -159,10 +141,6 @@ func latestCompletedAssessmentStatusLabel(project model.ProjectSummary, compact 
 		return "", model.SessionCategoryUnknown, false
 	}
 	return assessmentStatusLabelForCategory(project.LatestCompletedSessionClassificationType, compact)
-}
-
-func visibleAssessmentStatusLabel(project model.ProjectSummary) (string, model.SessionCategory, bool) {
-	return visibleAssessmentStatusLabelAt(project, time.Time{}, 0)
 }
 
 func visibleAssessmentStatusLabelAt(project model.ProjectSummary, now time.Time, stuckThreshold time.Duration) (string, model.SessionCategory, bool) {

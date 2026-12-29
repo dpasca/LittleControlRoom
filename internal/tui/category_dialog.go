@@ -361,32 +361,6 @@ func (m Model) updateCategoryCreateMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-func (m Model) submitCategoryDialogMove(categoryName string) (tea.Model, tea.Cmd) {
-	project, ok := m.selectedProject()
-	if !ok {
-		m.status = "No project selected"
-		return m, nil
-	}
-	categoryName = strings.TrimSpace(categoryName)
-	targetCategoryID := ""
-	if categoryName != "" {
-		if category, ok := m.projectCategoryByName(categoryName); ok {
-			targetCategoryID = category.ID
-		}
-	}
-	selectPath := m.categoryMoveSelectPath(project, targetCategoryID)
-	m.closeCategoryDialog("")
-	if categoryName == "" {
-		m.status = "Moving selected item to Main..."
-	} else {
-		m.status = fmt.Sprintf("Moving selected item to %s...", categoryName)
-	}
-	if task, ok := m.agentTaskForProjectPath(project.Path); ok {
-		return m, m.moveAgentTaskCategoryCmd(task, categoryName, selectPath)
-	}
-	return m, m.moveProjectCategoryCmd(project, categoryName, selectPath)
-}
-
 func (m Model) categoryMoveSelectPath(project model.ProjectSummary, targetCategoryID string) string {
 	if project.Archived || m.archiveMode == projectArchiveArchived {
 		return m.nextProjectSelectionPathAfter(project.Path)

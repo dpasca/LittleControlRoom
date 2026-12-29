@@ -734,6 +734,25 @@ func repositorySummary(project model.ProjectSummary) string {
 	}
 }
 
+// RepoSyncLabel is the short sync description shared by project detail surfaces.
+func RepoSyncLabel(project model.ProjectSummary) string {
+	switch project.RepoSyncStatus {
+	case model.RepoSyncNoRemote:
+		return "no remote"
+	case model.RepoSyncNoUpstream:
+		return "no upstream"
+	case model.RepoSyncSynced:
+		return "synced"
+	case model.RepoSyncAhead:
+		return fmt.Sprintf("ahead %d", project.RepoAheadCount)
+	case model.RepoSyncBehind:
+		return fmt.Sprintf("behind %d", project.RepoBehindCount)
+	case model.RepoSyncDiverged:
+		return fmt.Sprintf("diverged +%d/-%d", project.RepoAheadCount, project.RepoBehindCount)
+	}
+	return ""
+}
+
 func repositoryDescription(project model.ProjectSummary) string {
 	hasRepository := project.RepoBranch != "" || project.RepoDirty || project.RepoConflict || project.RepoSyncStatus != "" || project.WorktreeKind != model.WorktreeKindNone
 	if !hasRepository {
@@ -748,19 +767,8 @@ func repositoryDescription(project model.ProjectSummary) string {
 	default:
 		parts = append(parts, "clean")
 	}
-	switch project.RepoSyncStatus {
-	case model.RepoSyncNoRemote:
-		parts = append(parts, "no remote")
-	case model.RepoSyncNoUpstream:
-		parts = append(parts, "no upstream")
-	case model.RepoSyncSynced:
-		parts = append(parts, "synced")
-	case model.RepoSyncAhead:
-		parts = append(parts, fmt.Sprintf("ahead %d", project.RepoAheadCount))
-	case model.RepoSyncBehind:
-		parts = append(parts, fmt.Sprintf("behind %d", project.RepoBehindCount))
-	case model.RepoSyncDiverged:
-		parts = append(parts, fmt.Sprintf("diverged +%d/-%d", project.RepoAheadCount, project.RepoBehindCount))
+	if label := RepoSyncLabel(project); label != "" {
+		parts = append(parts, label)
 	}
 	if branch := strings.TrimSpace(project.RepoBranch); branch != "" {
 		parts = append(parts, branch)
@@ -775,7 +783,7 @@ func repositoryTone(project model.ProjectSummary) Tone {
 	if project.RepoSyncStatus == model.RepoSyncDiverged {
 		return ToneDanger
 	}
-	if project.RepoDirty || project.RepoSyncStatus == model.RepoSyncAhead || project.RepoSyncStatus == model.RepoSyncBehind || project.RepoSyncStatus == model.RepoSyncNoUpstream || project.RepoSubmoduleDirtyCount > 0 || project.RepoSubmoduleUnpushedCount > 0 {
+	if project.RepoDirty || RepoSyncWarning(project.RepoSyncStatus) || project.RepoSubmoduleDirtyCount > 0 || project.RepoSubmoduleUnpushedCount > 0 {
 		return ToneWarning
 	}
 	return ToneMuted

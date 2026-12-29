@@ -660,6 +660,11 @@ func engineerMessageDeliveryPrompt(message control.EngineerMessage) string {
 		if message.Unattended != nil {
 			grant = *message.Unattended
 		}
+		// Keep the stored prompt byte-for-byte verifiable across upgrades,
+		// including checks already queued by the previous binary.
+		if control.IsManagerOccurrence(message.OperationID) && message.ManagerRole == control.IntegrationManagerRole {
+			prompt += "\n\n" + control.IntegrationReviewHint
+		}
 		prompt = control.WakeupPromptPreamble(message.DeliverAt, grant) + "\n\n" + prompt
 	}
 	messageID := strings.TrimSpace(message.ID)

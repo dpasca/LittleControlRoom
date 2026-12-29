@@ -191,13 +191,6 @@ func (m Model) updateCodexArtifactPickerMode(msg tea.KeyMsg) (tea.Model, tea.Cmd
 	return m, nil
 }
 
-func (m Model) codexOpenTargetsForPicker(snapshot codexapp.Snapshot) []codexArtifactOpenTarget {
-	projectPath := strings.TrimSpace(firstNonEmptyString(snapshot.ProjectPath, m.codexVisibleProject))
-	visibleTargets := m.visibleCodexOpenTargets(snapshot)
-	progressiveTargets, progressiveComplete := m.cachedProgressiveCodexOpenTargetsWithState(snapshot)
-	return combineCodexOpenTargetsForPicker(visibleTargets, progressiveTargets, progressiveComplete, projectPath)
-}
-
 // The banner only needs to know whether a link is available. Rebuilding the
 // picker here reconciles every historical relative path against every absolute
 // path on each keypress, cursor blink, and mouse move in a long session.
@@ -1401,10 +1394,6 @@ func codexArtifactOpenTargets(snapshot codexapp.Snapshot) []codexArtifactOpenTar
 	return normalizeCodexArtifactOpenTargetsForProjectWithPathEvidence(targets, pathEvidence, projectPath)
 }
 
-func codexOpenTargetsFromTranscriptEntry(entry codexapp.TranscriptEntry) []codexArtifactOpenTarget {
-	return codexOpenTargetsFromTranscriptEntryForBlockMode(entry, codexDenseBlockSummary)
-}
-
 func codexOpenTargetsFromTranscriptEntryForBlockMode(entry codexapp.TranscriptEntry, blockMode codexDenseBlockMode) []codexArtifactOpenTarget {
 	return codexOpenTargetsFromTranscriptEntryForBlockModeInProject(entry, blockMode, "")
 }
@@ -1429,10 +1418,6 @@ func codexOpenTargetsFromTranscriptEntryForBlockModeInProject(entry codexapp.Tra
 		return nil
 	}
 	return codexArtifactOpenTargetsFromMarkdownInProject(text, projectPath)
-}
-
-func codexOpenTargetsFromTranscriptEntryFull(entry codexapp.TranscriptEntry) []codexArtifactOpenTarget {
-	return codexOpenTargetsFromTranscriptEntryFullInProject(entry, "")
 }
 
 func codexOpenTargetsFromTranscriptEntryFullInProject(entry codexapp.TranscriptEntry, projectPath string) []codexArtifactOpenTarget {
@@ -1603,10 +1588,6 @@ func codexArtifactOpenTargetsFromMarkdownInProject(text, projectPath string) []c
 		return nil
 	}
 	return codexArtifactOpenTargetsFromMarkdownPrefixInProject(text, len(text), projectPath)
-}
-
-func codexArtifactOpenTargetsFromMarkdownPrefix(text string, scanLimit int) []codexArtifactOpenTarget {
-	return codexArtifactOpenTargetsFromMarkdownPrefixInProject(text, scanLimit, "")
 }
 
 func codexArtifactOpenTargetsFromMarkdownPrefixInProject(text string, scanLimit int, projectPath string) []codexArtifactOpenTarget {

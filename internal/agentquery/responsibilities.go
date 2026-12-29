@@ -107,7 +107,7 @@ func (e *Executor) responsibilityRecord(ctx context.Context, responsibility cont
 		return nil, false, fmt.Errorf("check responsibility audience: %w", err)
 	}
 	status, brief := e.responsibilityStatus(ctx, manager, now)
-	return map[string]any{
+	record := map[string]any{
 		"role":          responsibility.Role,
 		"state":         "active",
 		"authority":     "discovery_only",
@@ -120,7 +120,16 @@ func (e *Executor) responsibilityRecord(ctx context.Context, responsibility cont
 		"manager":       map[string]any{"project_path": responsibility.ProjectPath, "name": manager.Name},
 		"contact":       responsibilityContact(responsibility.ProjectPath, manager, brief),
 		"status":        status,
-	}, true, nil
+	}
+	// The active manager receives the shipped guide on its normal role check.
+	if responsibility.Role == control.IntegrationManagerRole && e.originProjectPath == responsibility.ProjectPath {
+		guide, err := knowledgeFiles.ReadFile("knowledge/" + control.IntegrationReviewTopic + ".md")
+		if err != nil {
+			return nil, false, err
+		}
+		record["review_guidance"] = string(guide)
+	}
+	return record, true, nil
 }
 
 // responsibilityContact names how to reach the manager with host-observed

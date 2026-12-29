@@ -223,6 +223,17 @@ func TestRuntimeMCPManagerScheduleRequiresOneExplicitApproval(t *testing.T) {
 	if len(schedules) != 1 || schedules[0].(map[string]any)["schedule_id"] != id || schedules[0].(map[string]any)["auto_resume"] != true {
 		t.Fatalf("approved schedule absent from MCP: %+v", listed)
 	}
+	lookup := callRuntimeToolForMap(t, server, "run_lcr_query", `{"query":"responsibility.lookup","arguments":{"role":"integration_manager"}}`)
+	guide := lookup["responsibility"].(map[string]any)["review_guidance"]
+	topic := callRuntimeToolForMap(t, server, "run_lcr_query", `{"query":"knowledge.get","arguments":{"topic":"integration-review"}}`)
+	if guide == nil || guide != topic["markdown"] || schedules[0].(map[string]any)["duty"] != spec.Duty {
+		t.Fatal("expected current built-in guide alongside the original approved duty")
+	}
+	inventory := callRuntimeToolForMap(t, server, "run_lcr_query", `{"query":"project.list","arguments":{"view":"git"}}`)
+	row := inventory["projects"].([]any)[0].(map[string]any)
+	if row["path"] != path || row["git"] == nil || row["latest_summary"] != nil {
+		t.Fatalf("unexpected Git inventory: %+v", row)
+	}
 	stop := callRuntimeToolForMap(t, server, "propose_control_operation", fmt.Sprintf(`{"capability":"responsibility.schedule_stop","arguments":{"schedule_id":%q,"action":"cancel"}}`, id))
 	if stop["requires_new_user_turn"] != true {
 		t.Fatalf("unexpected stop proposal: %+v", stop)

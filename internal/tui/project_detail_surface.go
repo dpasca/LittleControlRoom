@@ -12,6 +12,7 @@ import (
 	"lcroom/internal/uisurface"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 )
 
 type projectDetailSurface = uisurface.ProjectDetailSurface
@@ -130,12 +131,14 @@ func (m Model) buildProjectDetailSurface(p model.ProjectSummary, d model.Project
 	}
 
 	if projectHasGitInfo(p) {
-		surface.RenderedField("Repo", m.repoCombinedDetailText(p), m.repoCombinedDetailTone(p), m.repoCombinedDetailValue(p))
+		repo := m.repoCombinedDetailValue(p)
+		surface.RenderedField("Repo", ansi.Strip(repo), m.repoCombinedDetailTone(p), repo)
 		if p.RepoConflict {
 			surface.WrappedField("Conflict", m.repoConflictDetailText(p), projectDetailToneConflict)
 		}
 		if projectHasSubmoduleAttention(p) {
-			surface.RenderedField("Submodules", repoSubmoduleAttentionDetailText(p), projectDetailToneWarning, repoSubmoduleAttentionDetailValue(p))
+			summary := repoSubmoduleAttentionDetailText(p)
+			surface.RenderedField("Submodules", summary, projectDetailToneWarning, detailWarningStyle.Render(summary))
 		}
 	}
 	if projectUsesRepoUI(p) && p.WorktreeKind == model.WorktreeKindLinked {
@@ -465,51 +468,6 @@ func (m Model) projectDetailLastActivityRenderedText(project model.ProjectSummar
 			lastSource = detailMutedStyle.Render("Git")
 		}
 		text += "  " + lastSource
-	}
-	return text
-}
-
-func (m Model) repoCombinedDetailText(project model.ProjectSummary) string {
-	var parts []string
-	if op, ok := m.pendingGitOperation(project.Path); ok {
-		parts = append(parts, op.summaryText())
-	} else if project.RepoConflict {
-		parts = append(parts, "conflict")
-	} else if project.RepoDirty {
-		parts = append(parts, "dirty")
-	} else {
-		parts = append(parts, "clean")
-	}
-	if resolver, ok := m.mergeConflictResolverForProject(project.Path); ok {
-		if label := resolver.repoLabel(); label != "" {
-			parts = append(parts, label)
-		}
-	}
-	if projectHasSubmoduleAttention(project) && m.pendingGitSummary(project.Path) == "" {
-		parts = append(parts, repoSubmoduleAttentionPlainText(project))
-	}
-	if projectShowsRemoteSyncStatus(project) && m.pendingGitSummary(project.Path) == "" {
-		switch project.RepoSyncStatus {
-		case model.RepoSyncNoRemote:
-			parts = append(parts, "no remote")
-		case model.RepoSyncNoUpstream:
-			parts = append(parts, "no upstream")
-		case model.RepoSyncSynced:
-			parts = append(parts, "synced")
-		case model.RepoSyncAhead:
-			parts = append(parts, fmt.Sprintf("ahead %d", project.RepoAheadCount))
-		case model.RepoSyncBehind:
-			parts = append(parts, fmt.Sprintf("behind %d", project.RepoBehindCount))
-		case model.RepoSyncDiverged:
-			parts = append(parts, fmt.Sprintf("diverged +%d/-%d", project.RepoAheadCount, project.RepoBehindCount))
-		}
-	}
-	text := strings.Join(parts, ", ")
-	if branch := strings.TrimSpace(project.RepoBranch); branch != "" {
-		if text == "" {
-			return "(" + branch + ")"
-		}
-		return text + " (" + branch + ")"
 	}
 	return text
 }

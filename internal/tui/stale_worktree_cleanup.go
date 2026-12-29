@@ -924,10 +924,6 @@ func (m Model) renderStaleWorktreeCleanupContent(dialog *staleWorktreeCleanupDia
 	return clampDialogContent(strings.Join(lines, "\n"), max(12, bodyH-4), 5, detailMutedStyle.Render("… details clipped to fit terminal …"))
 }
 
-func renderStaleWorktreeCleanupProgress(dialog *staleWorktreeCleanupDialogState, width, spinnerFrame int) string {
-	return renderStaleWorktreeCleanupProgressAt(dialog, width, spinnerFrame, time.Now())
-}
-
 func renderStaleWorktreeCleanupProgressAt(dialog *staleWorktreeCleanupDialogState, width, spinnerFrame int, now time.Time) string {
 	current := dialog.QueueIndex + 1
 	if current > len(dialog.Queue) {

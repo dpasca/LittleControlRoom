@@ -711,26 +711,6 @@ func (a *Assistant) replyWithToolsStream(ctx context.Context, req AssistantReque
 	}, nil
 }
 
-func (a *Assistant) streamFinalAnswer(ctx context.Context, req AssistantRequest, toolResults []bossToolResult, plannerAnswer string, emit func(AssistantStreamEvent)) (AssistantResponse, error) {
-	if a == nil || a.runner == nil {
-		return AssistantResponse{}, errors.New("Chat needs text chat inference for this request")
-	}
-	resp, err := runBossText(ctx, a.runner, llm.TextRequest{
-		Model:           strings.TrimSpace(a.model),
-		SystemText:      bossAssistantSystemPromptForRequest(req),
-		Messages:        bossFinalAnswerMessages(req, toolResults, plannerAnswer),
-		ReasoningEffort: a.mainReasoningEffort(),
-	}, emit)
-	if err != nil {
-		return AssistantResponse{}, err
-	}
-	return AssistantResponse{
-		Content: strings.TrimSpace(resp.OutputText),
-		Model:   strings.TrimSpace(resp.Model),
-		Usage:   resp.Usage,
-	}, nil
-}
-
 type bossReadOnlyRoute struct {
 	Kind              string `json:"kind"`
 	Answer            string `json:"answer"`

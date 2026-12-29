@@ -92,7 +92,7 @@ func TestManagerScheduleDailyFromOneApprovalAcrossRestart(t *testing.T) {
 		if err != nil || !found {
 			t.Fatalf("day %d queued = %t, %v", day, found, err)
 		}
-		if !got.ManagerAutoResume || got.TargetSessionID != spec.SessionID || got.Provider != spec.Provider || got.Unattended != nil ||
+		if got.ManagerRole != spec.Role || !got.ManagerAutoResume || got.TargetSessionID != spec.SessionID || got.Provider != spec.Provider || got.Unattended != nil ||
 			got.OperationID != control.ManagerOccurrenceOperation("schedule", slot) {
 			t.Fatalf("mailbox changed target or granted authority: %+v", got)
 		}
@@ -162,7 +162,7 @@ func TestManagerScheduleDowntimeAndUncertainDelivery(t *testing.T) {
 }
 
 func TestManagerScheduleStopsAndRechecksAuthority(t *testing.T) {
-	for _, change := range []string{"pause", "cancel", "interrupt", "revoke", "wrong_target", "expiry", "changed_duty", "changed_resume"} {
+	for _, change := range []string{"pause", "cancel", "interrupt", "revoke", "wrong_target", "expiry", "changed_duty", "changed_resume", "changed_role"} {
 		t.Run(change, func(t *testing.T) {
 			ctx := context.Background()
 			st, _, spec, now := managerScheduleFixture(t)
@@ -202,6 +202,8 @@ func TestManagerScheduleStopsAndRechecksAuthority(t *testing.T) {
 				}
 			case "changed_duty":
 				message.Prompt = "different"
+			case "changed_role":
+				message.ManagerRole = "other"
 			case "changed_resume":
 				message.ManagerAutoResume = true
 			case "wrong_target":

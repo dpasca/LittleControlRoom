@@ -53,41 +53,12 @@ func encodeSubmissionInput(input Submission) []userInput {
 	return items
 }
 
-func formatTranscriptEntry(kind TranscriptKind, text string) string {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return ""
-	}
-	switch kind {
-	case TranscriptUser:
-		return "You: " + text
-	case TranscriptAgent:
-		return "Codex: " + text
-	case TranscriptStatus:
-		return "[status] " + text
-	case TranscriptSystem:
-		return "[system] " + text
-	case TranscriptError:
-		return "[error] " + text
-	case TranscriptPlan:
-		return formatPlanTranscriptEntry(text)
-	case TranscriptReasoning:
-		return "Reasoning: " + text
-	default:
-		return text
-	}
-}
-
 func formatPlanTranscriptEntry(text string) string {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return ""
 	}
 	return "Plan:\n" + text
-}
-
-func renderResumedThreadItem(item map[string]json.RawMessage) (string, TranscriptKind, string) {
-	return renderResumedThreadItemForTurn("", item)
 }
 
 func renderResumedThreadItemForTurn(turnStatus string, item map[string]json.RawMessage) (string, TranscriptKind, string) {
@@ -501,30 +472,6 @@ func summarizeSandboxPolicy(raw json.RawMessage) sandboxPolicySummary {
 	return summary
 }
 
-func formatThreadTokenUsage(usage *threadTokenUsage) string {
-	if usage == nil {
-		return ""
-	}
-	parts := []string{}
-	if usage.Total.TotalTokens > 0 {
-		total := fmt.Sprintf("total %d", usage.Total.TotalTokens)
-		if usage.ModelContextWindow != nil && *usage.ModelContextWindow > 0 {
-			percent := int(float64(usage.Total.TotalTokens) * 100 / float64(*usage.ModelContextWindow))
-			total += fmt.Sprintf(" of %d tokens (%d%%)", *usage.ModelContextWindow, percent)
-		} else {
-			total += " tokens"
-		}
-		parts = append(parts, total)
-	}
-	if usage.Last.TotalTokens > 0 {
-		parts = append(parts, fmt.Sprintf("last turn %d tokens", usage.Last.TotalTokens))
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return strings.Join(parts, "; ")
-}
-
 func appendThreadTokenUsageStatusLines(lines *[]string, tokenUsage *threadTokenUsage) {
 	if lines == nil || tokenUsage == nil {
 		return
@@ -770,62 +717,6 @@ func clampPercent(percent int) int {
 	default:
 		return percent
 	}
-}
-
-func formatRateLimitStatus(primary *rateLimitSnapshot, byID map[string]rateLimitSnapshot) string {
-	snapshot := primary
-	if snapshot == nil && len(byID) > 0 {
-		if preferred, ok := byID["codex"]; ok {
-			snapshot = cloneRateLimitSnapshot(&preferred)
-		} else {
-			keys := make([]string, 0, len(byID))
-			for key := range byID {
-				keys = append(keys, key)
-			}
-			sort.Strings(keys)
-			first := byID[keys[0]]
-			snapshot = cloneRateLimitSnapshot(&first)
-		}
-	}
-	if snapshot == nil {
-		return ""
-	}
-	parts := []string{}
-	if label := firstNonEmpty(strings.TrimSpace(stringValue(snapshot.LimitName)), strings.TrimSpace(stringValue(snapshot.LimitID))); label != "" {
-		parts = append(parts, label)
-	}
-	if plan := strings.TrimSpace(stringValue(snapshot.PlanType)); plan != "" {
-		parts = append(parts, "plan "+plan)
-	}
-	if window := formatRateLimitWindow("primary", snapshot.Primary); window != "" {
-		parts = append(parts, window)
-	}
-	if window := formatRateLimitWindow("secondary", snapshot.Secondary); window != "" {
-		parts = append(parts, window)
-	}
-	if snapshot.Credits != nil {
-		switch {
-		case snapshot.Credits.Unlimited:
-			parts = append(parts, "credits unlimited")
-		case snapshot.Credits.HasCredits && strings.TrimSpace(stringValue(snapshot.Credits.Balance)) != "":
-			parts = append(parts, "credits "+strings.TrimSpace(stringValue(snapshot.Credits.Balance)))
-		}
-	}
-	return strings.Join(parts, "; ")
-}
-
-func formatRateLimitWindow(label string, window *rateLimitWindow) string {
-	if window == nil {
-		return ""
-	}
-	parts := []string{fmt.Sprintf("%s %d%%", label, window.UsedPercent)}
-	if window.WindowDurationMins != nil && *window.WindowDurationMins > 0 {
-		parts = append(parts, fmt.Sprintf("%dm", *window.WindowDurationMins))
-	}
-	if window.ResetsAt != nil && *window.ResetsAt > 0 {
-		parts = append(parts, "resets "+time.Unix(*window.ResetsAt, 0).Local().Format("15:04"))
-	}
-	return strings.Join(parts, " ")
 }
 
 func decodeRawBool(raw json.RawMessage) bool {

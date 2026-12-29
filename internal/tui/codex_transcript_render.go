@@ -1193,14 +1193,6 @@ func joinOpenCodeToolRun(entries []codexapp.TranscriptEntry) string {
 	return "Tool: " + strings.Join(summaries, " | ")
 }
 
-func compactCodexUserTranscriptText(text string) string {
-	return text
-}
-
-func isCodexTranscriptAttachmentLine(line string) bool {
-	return strings.HasPrefix(line, "[attached ") || strings.HasPrefix(line, "[attachment]")
-}
-
 func sanitizeCodexRenderedText(text string) string {
 	if text == "" {
 		return ""

@@ -74,14 +74,6 @@ func (s *bossCompanionSprite) set(x, y int, color bossCompanionColor) {
 	s.cells[y*s.width+x] = bossCompanionCell{color: color, filled: true}
 }
 
-func (s *bossCompanionSprite) fillRect(x, y, width, height int, color bossCompanionColor) {
-	for row := 0; row < height; row++ {
-		for col := 0; col < width; col++ {
-			s.set(x+col, y+row, color)
-		}
-	}
-}
-
 func (s bossCompanionSprite) cell(x, y int) bossCompanionCell {
 	if x < 0 || y < 0 || x >= s.width || y >= s.height {
 		return bossCompanionCell{}

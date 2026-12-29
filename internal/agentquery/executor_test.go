@@ -433,3 +433,41 @@ func mustMarshal(t *testing.T, value any) string {
 	}
 	return string(encoded)
 }
+
+func TestGitInventoryPagesKeepQuietProjectsAndRespectScope(t *testing.T) {
+	projects := []model.ProjectSummary{
+		{Path: "/z", InScope: true, RepoSyncStatus: model.RepoSyncAhead, RepoAheadCount: 16, LatestSessionSummary: "private details"},
+		{Path: "/hidden", InScope: true, CategoryPrivate: true},
+		{Path: "/archived", Archived: true},
+		{Path: "/b", InScope: true, WorktreeKind: model.WorktreeKindLinked, WorktreeRootPath: "/z", WorktreePrivate: true},
+		{Path: "/absent", InScope: true},
+	}
+	reader := newFakeReader(projects)
+	e := mustExecutor(t, reader, "/z", ScopePortfolio)
+	cursor := ""
+	for i, path := range []string{"/absent", "/b", "/z"} {
+		args, _ := json.Marshal(map[string]any{"view": "git", "limit": 1, "cursor": cursor})
+		page, err := e.Execute(t.Context(), QueryProjectList, args)
+		if err != nil || page["total"] != 3 || page["count"] != 1 || page["truncated"] != (i < 2) {
+			t.Fatalf("page %d: %v, %v", i, page, err)
+		}
+		row := page["projects"].([]map[string]any)[0]
+		if row["path"] != path || row["latest_summary"] != nil || row["brief"] != nil || row["present_on_disk"] == nil {
+			t.Fatalf("unexpected Git record %#v", row)
+		}
+		if path == "/z" && row["git"].(map[string]any)["ahead_count"] != 16 ||
+			path == "/b" && row["worktree"].(map[string]any)["private_local_only"] != true {
+			t.Fatalf("lost review evidence %#v", row)
+		}
+		cursor, _ = page["next_cursor"].(string)
+		// An attention reorder must not move paths between inventory pages.
+		reader.projectList[0], reader.projectList[4] = reader.projectList[4], reader.projectList[0]
+	}
+	scoped := mustExecutor(t, reader, "/z", ScopeProject)
+	if page, err := scoped.Execute(t.Context(), QueryProjectList, json.RawMessage(`{"view":"git"}`)); err != nil || page["total"] != 1 {
+		t.Fatalf("project-only inventory = %v, %v", page, err)
+	}
+	if _, err := e.Execute(t.Context(), QueryProjectList, json.RawMessage(`{"view":"unknown"}`)); err == nil {
+		t.Fatal("invalid view accepted")
+	}
+}

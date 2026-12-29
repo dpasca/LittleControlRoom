@@ -975,10 +975,6 @@ func (m Model) projectTabCount(tab projectTabDescriptor) int {
 	return count
 }
 
-func (m Model) projectTabHasActionableAttention(tab projectTabDescriptor) bool {
-	return m.projectTabHasActionableAttentionAt(tab, m.currentTime(), m.assessmentStallThreshold())
-}
-
 func (m Model) projectTabHasActionableAttentionAt(tab projectTabDescriptor, now time.Time, stallThreshold time.Duration) bool {
 	switch tab.mode {
 	case projectArchiveArchived:
@@ -1009,10 +1005,6 @@ func (m Model) projectTabHasActionableAttentionAt(tab projectTabDescriptor, now 
 		}
 	}
 	return false
-}
-
-func (m Model) projectSummaryHasTabAttention(project model.ProjectSummary) bool {
-	return m.projectSummaryHasTabAttentionAt(project, m.currentTime(), m.assessmentStallThreshold())
 }
 
 func (m Model) projectSummaryHasTabAttentionAt(project model.ProjectSummary, now time.Time, stallThreshold time.Duration) bool {

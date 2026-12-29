@@ -415,33 +415,6 @@ func worktreeMergeConfirmStatus(confirm *worktreeMergeConfirmState) string {
 	return "Confirm worktree merge-back"
 }
 
-func worktreeMergeConfirmBusyMessage(confirm *worktreeMergeConfirmState) string {
-	if confirm == nil {
-		return "Please wait while Little Control Room merges this worktree back. The dialog is temporarily locked."
-	}
-	steps := make([]string, 0, 5)
-	if confirm.StopRuntime && confirm.RuntimeRunning {
-		steps = append(steps, "shuts down the runtime")
-	}
-	if confirm.CommitBeforeMerge && confirm.SourceDirty {
-		steps = append(steps, "commits this worktree")
-	}
-	steps = append(steps, "merges it back")
-	if confirm.MarkTodoDone && confirm.HasLinkedTodo {
-		steps = append(steps, "marks the linked TODO done")
-	}
-	if confirm.RemoveNow {
-		steps = append(steps, "removes the merged checkout")
-	}
-	if len(steps) == 1 {
-		return "Please wait while Little Control Room " + steps[0] + ". The dialog is temporarily locked."
-	}
-	if len(steps) == 2 {
-		return "Please wait while Little Control Room " + steps[0] + " and " + steps[1] + ". The dialog is temporarily locked."
-	}
-	return "Please wait while Little Control Room " + strings.Join(steps[:len(steps)-1], ", ") + ", and " + steps[len(steps)-1] + ". The dialog is temporarily locked."
-}
-
 func (m *Model) beginAsyncWorktreeAction(projectPath, pendingSummary, status string) {
 	m.worktreeMergeConfirm = nil
 	m.worktreePostMerge = nil

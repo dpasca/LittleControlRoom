@@ -320,25 +320,6 @@ func (m Model) cycleModelTier(tier config.ModelTier) config.ModelTier {
 	}
 }
 
-func (m *Model) moveSetupRole(delta int) {
-	if delta == 0 {
-		return
-	}
-	m.setupConfigMode = false
-	m.setupReviewMode = false
-	m.setupConfigSelected = 0
-	m.blurSettingsFields()
-	count := int(setupRoleBossChat) + 1
-	next := int(m.setupFocusedRole) + delta
-	if next < 0 {
-		next = count - 1
-	}
-	if next >= count {
-		next = 0
-	}
-	m.setupFocusedRole = setupRole(next)
-}
-
 func (m *Model) moveSetupProvider(delta int) {
 	if delta == 0 {
 		return

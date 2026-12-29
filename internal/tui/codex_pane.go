@@ -265,10 +265,6 @@ func (m Model) currentEmbeddedProvider() codexapp.Provider {
 	return codexapp.ProviderCodex
 }
 
-func (m Model) currentEmbeddedProviderLabel() string {
-	return m.currentEmbeddedProvider().Label()
-}
-
 func embeddedNewCommand(provider codexapp.Provider) string {
 	switch provider.Normalized() {
 	case codexapp.ProviderOpenCode:
@@ -368,17 +364,6 @@ func (m *Model) completeCodexOpenRequest(requestID uint64) {
 		return
 	}
 	delete(m.codexOpenRevealByRequest, requestID)
-}
-
-func (m Model) revealPendingEmbeddedOpenOnSuccess(projectPath string) bool {
-	projectPath = normalizeProjectPath(projectPath)
-	if projectPath == "" || m.codexPendingOpen == nil {
-		return true
-	}
-	if normalizeProjectPath(m.codexPendingOpen.projectPath) != projectPath {
-		return true
-	}
-	return !m.codexPendingOpen.hideOnOpen
 }
 
 func (m Model) revealEmbeddedOpenOnSessionOpened(msg codexSessionOpenedMsg) bool {
@@ -2571,19 +2556,6 @@ func (m Model) respondVisibleElicitationCmd(decision codexapp.ElicitationDecisio
 		}
 		return codexActionMsg{projectPath: projectPath, status: "MCP input sent to " + label}
 	})
-}
-
-func (m Model) toggleCodexVisibility() (tea.Model, tea.Cmd) {
-	m.ensureCodexRuntime()
-	if m.codexVisible() {
-		return m.hideCodexSession()
-	}
-	projectPath := m.preferredHiddenCodexProject()
-	if projectPath == "" {
-		m.status = "No hidden embedded session"
-		return m, nil
-	}
-	return m.showCodexProject(projectPath, "Embedded session restored")
 }
 
 func (m Model) hidePendingCodexOpen(projectPath string) (tea.Model, tea.Cmd) {

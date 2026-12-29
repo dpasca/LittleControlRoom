@@ -885,11 +885,6 @@ func copyControlInvocationForBoss(inv control.Invocation) control.Invocation {
 	return out
 }
 
-func (m Model) executeEngineerSendPromptControl(input control.EngineerSendPromptInput) (tea.Model, tea.Cmd) {
-	outcome := m.executeEngineerSendPromptControlWithOutcome(engineerSendPromptInvocationFromInput(input), input)
-	return outcome.model, outcome.cmd
-}
-
 func (m Model) executeEngineerSendPromptControlWithOutcome(inv control.Invocation, input control.EngineerSendPromptInput) controlInvocationOutcome {
 	project, err := m.resolveControlProject(input)
 	if err != nil {
@@ -3294,10 +3289,6 @@ func (m Model) agentTaskLaunchPromptWithRuntimeContext(task model.AgentTask, pro
 
 func (m Model) engineerPromptWithRuntimeContext(project model.ProjectSummary, prompt string, todo model.TodoItem, provider codexapp.Provider) string {
 	return m.promptWithRuntimeContext(engineerLaunchPromptWithTodo(prompt, todo, provider), m.projectRuntimeContextLines(project))
-}
-
-func engineerLaunchPrompt(prompt string, provider codexapp.Provider) string {
-	return engineerLaunchPromptWithTodo(prompt, model.TodoItem{}, provider)
 }
 
 func engineerLaunchPromptWithTodo(prompt string, todo model.TodoItem, provider codexapp.Provider) string {

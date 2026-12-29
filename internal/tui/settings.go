@@ -1129,21 +1129,6 @@ func settingsSectionContainsField(section settingsSection, fieldIndex int) bool 
 	return false
 }
 
-func (m *Model) moveSettingsSection(delta int) tea.Cmd {
-	sections := settingsSections()
-	if len(sections) == 0 || delta == 0 {
-		return nil
-	}
-	index := m.activeSettingsSectionIndex() + delta
-	if index < 0 {
-		index = len(sections) - 1
-	}
-	if index >= len(sections) {
-		index = 0
-	}
-	return m.setSettingsSection(index)
-}
-
 func (m *Model) setSettingsSection(index int) tea.Cmd {
 	sections := settingsSections()
 	if len(sections) == 0 {
@@ -1445,10 +1430,6 @@ func settingsOpenAICompatibleFieldsRelevant(settings config.EditableSettings, ba
 	return settings.AIBackend == backend || settings.BossChatBackend == backend
 }
 
-func settingsProjectOpenAICompatibleFieldsRelevant(settings config.EditableSettings, backend config.AIBackend) bool {
-	return settings.AIBackend == backend
-}
-
 func (m Model) focusSettingsProviderDetail(backend config.AIBackend) (tea.Model, tea.Cmd) {
 	fieldIndex := settingsProviderDetailField(backend)
 	if fieldIndex < 0 || len(m.settingsFields) == 0 || !m.settingsFieldVisible(fieldIndex) {
@@ -1546,10 +1527,6 @@ func (m Model) settingsDrilldownFieldOrder(drilldown settingsDrilldownID) []int 
 	default:
 		return nil
 	}
-}
-
-func settingsProviderConnectionFields(backend config.AIBackend) []int {
-	return settingsProjectProviderConnectionFields(backend)
 }
 
 func settingsProjectProviderConnectionFields(backend config.AIBackend) []int {
@@ -2381,38 +2358,6 @@ func (m Model) settingsLabelWidth(width int, fieldIndexes []int) int {
 	return min(maxAllowed, max(18, widest))
 }
 
-func settingsSectionSidebarWidth(width int) int {
-	sections := settingsSections()
-	widest := lipgloss.Width("Sections:")
-	for _, section := range sections {
-		widest = max(widest, lipgloss.Width(section.label)+2)
-	}
-	return min(max(14, widest+2), max(14, width/3))
-}
-
-func (m Model) renderSettingsSectionSidebar(width int) string {
-	sections := settingsSections()
-	lines := make([]string, 0, len(sections)+1)
-	lines = append(lines, detailLabelStyle.Width(width).Render("Sections:"))
-	activeStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("16")).
-		Background(lipgloss.Color("81")).
-		Bold(true).
-		Width(width)
-	inactiveStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("244")).
-		Width(width)
-	for i, section := range sections {
-		label := "  " + section.label
-		if i == m.activeSettingsSectionIndex() {
-			lines = append(lines, activeStyle.Render(truncateText("> "+section.label, width)))
-			continue
-		}
-		lines = append(lines, inactiveStyle.Render(truncateText(label, width)))
-	}
-	return strings.Join(lines, "\n")
-}
-
 func (m Model) renderSettingsSectionHint(section settingsSection, width int) string {
 	text := fmt.Sprintf("%s section. %s", section.label, section.hint)
 	return commandPaletteHintStyle.Render(lipgloss.NewStyle().Width(max(18, width)).Render(text))
@@ -2772,11 +2717,6 @@ func (m Model) renderLCAgentCredentialSmokeLine(settings config.EditableSettings
 	return renderLCAgentCredentialSmokeState(state, style, detail)
 }
 
-func renderLCAgentCredentialSmokeLine(settings config.EditableSettings) string {
-	state, style, detail := lcagentCredentialSmokeCheck(settings)
-	return renderLCAgentCredentialSmokeState(state, style, detail)
-}
-
 func renderLCAgentCredentialSmokeState(state string, style lipgloss.Style, detail string) string {
 	if strings.TrimSpace(detail) == "" {
 		return style.Render(state)
@@ -2931,10 +2871,6 @@ func (m Model) settingsGettingStartedSteps() []settingsGettingStartedStep {
 	}
 }
 
-func settingsMobileStepState(settings config.EditableSettings) (string, string, lipgloss.Style, string) {
-	return settingsMobileStepStateForLAN(settings, nil)
-}
-
 func (m Model) settingsMobileStepState(settings config.EditableSettings) (string, string, lipgloss.Style, string) {
 	return settingsMobileStepStateForLAN(settings, m.mobileServerStatus.LANAddresses)
 }
@@ -3031,10 +2967,6 @@ func (m Model) selectedSettingsProviderChoice(role providerChoiceRole, backend c
 		return providerChoice{}
 	}
 	return choices[providerChoiceSelection(choices, backend)]
-}
-
-func settingsLCAgentStepState(settings config.EditableSettings) (string, string, lipgloss.Style, string) {
-	return settingsLCAgentStepStateWithCredentialCheck(settings, lcagentCredentialSmokeCheck)
 }
 
 func (m Model) settingsLCAgentStepState(settings config.EditableSettings) (string, string, lipgloss.Style, string) {
@@ -3362,20 +3294,6 @@ func settingsLCAgentVisionModelForLaunch(settings config.EditableSettings) strin
 	return model
 }
 
-func settingsLCAgentProviderForExplicitVisionModel(model string) string {
-	model = strings.TrimSpace(model)
-	if model == "" {
-		return ""
-	}
-	for _, provider := range []string{"openai", "deepseek", "moonshot", "xiaomi", "zai"} {
-		normalized := modeladapter.NormalizeModelForProvider(provider, model)
-		if modeladapter.ModelIsKnownForProvider(provider, normalized) {
-			return provider
-		}
-	}
-	return ""
-}
-
 func settingsLCAgentVisionAutoLabel(settings config.EditableSettings) string {
 	provider, model := settingsLCAgentVisionRoute(settings)
 	if provider == "main" {
@@ -3517,28 +3435,6 @@ func (m Model) renderSettingsGettingStartedStep(step settingsGettingStartedStep,
 		return dialogSelectedRowStyle.Width(width).Render(row)
 	}
 	return lipgloss.NewStyle().Width(width).Render(row)
-}
-
-func (m Model) renderSettingsGettingStartedFocusedEditor(width, labelWidth, inputWidth int) string {
-	if m.settingsSelected < 0 || m.settingsSelected >= len(m.settingsFields) || settingsFieldUsesPicker(m.settingsSelected) {
-		return ""
-	}
-	label := "Edit"
-	if m.settingsSelected == settingsFieldOpenAIAPIKey {
-		label = "Paste key"
-	}
-	if m.settingsSelected == settingsFieldMLXBaseURL || m.settingsSelected == settingsFieldOllamaBaseURL {
-		label = "Endpoint"
-	}
-	if m.settingsSelected == settingsFieldMLXModel || m.settingsSelected == settingsFieldOllamaModel {
-		label = "Model"
-	}
-	if m.settingsSelected == settingsFieldIncludePaths {
-		label = "Project roots"
-	}
-	field := m.settingsFields[m.settingsSelected]
-	row := m.renderSettingsFieldRow(m.settingsSelected, field, true, min(labelWidth, max(12, width/3)), max(12, inputWidth))
-	return detailSectionStyle.Render(label) + "\n" + row
 }
 
 type settingsBrowserProviderCapability struct {

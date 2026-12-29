@@ -1783,14 +1783,6 @@ func (m Model) renderHeader(width int) string {
 	return bossHeaderStyle.Width(width).Render(fitLine(text, width))
 }
 
-func (m Model) renderAttention(width, height int) string {
-	return m.renderBossSidebar(width, height)
-}
-
-func (m Model) attentionContent(width, height int) string {
-	return m.renderAttentionRows(bossPanelInnerWidth(width), attentionProjectLimit(height))
-}
-
 func (m Model) renderAttentionRows(width, limit int) string {
 	width = maxInt(24, width)
 	limit = clampInt(limit, 1, hotProjectLimit)
@@ -2468,10 +2460,6 @@ func renderBossInputBlock(_ textarea.Model, editorView string, width int) string
 	return bossInputShellStyle.Width(width).Render(editorView)
 }
 
-func renderHelpChatInput(input textarea.Model, width, height int) string {
-	return renderHelpChatInputBlock(input.View(), width, height)
-}
-
 func renderHelpChatInputWithSelection(input textarea.Model, sel *inputcomposer.SelectionState, width, height int) string {
 	editorView := input.View()
 	if sel != nil {
@@ -2500,22 +2488,6 @@ func helpChatInputInnerWidth(width int) int {
 	return maxInt(1, width-helpChatInputShellStyle.GetHorizontalPadding())
 }
 
-func panelHeightForRawLines(contentLines int) int {
-	return maxInt(4, contentLines+4)
-}
-
-func panelHeightForWrappedContent(content string, width int) int {
-	return panelHeightForRawLines(countWrappedBlockLines(content, width))
-}
-
-func attentionProjectLimit(height int) int {
-	bodyHeight := maxInt(0, height-4)
-	if bodyHeight <= 0 {
-		return defaultAttentionProjectLimit
-	}
-	return clampInt(bodyHeight, defaultAttentionProjectLimit, hotProjectLimit)
-}
-
 func renderAssistantMessage(content string, width int) string {
 	return renderAssistantMessageWithProjectHighlights(content, width, nil)
 }
@@ -2534,10 +2506,6 @@ func renderAssistantMessageWithStyles(content string, width int, projectHighligh
 
 func renderAssistantMessageWithStylesOptions(content string, width int, projectHighlights []bossProjectTextHighlight, prefix string, prefixStyle, continuationStyle, lineStyle lipgloss.Style, bodyBackground lipgloss.Color, indentContinuation bool) string {
 	return renderPrefixedMessageWithProjectHighlightsBackground(content, prefix, bossPanelText, bodyBackground, prefixStyle, continuationStyle, lineStyle, width, indentContinuation, nil, projectHighlights)
-}
-
-func renderAssistantChatMessage(message ChatMessage, width int, projectHighlights []bossProjectTextHighlight) string {
-	return renderAssistantChatMessageWithPrefix(message, width, projectHighlights, "Boss> ")
 }
 
 func (m Model) renderAssistantChatMessage(message ChatMessage, width int, projectHighlights []bossProjectTextHighlight) string {
@@ -2595,10 +2563,6 @@ func renderFlowNoticeMessage(message ChatMessage, width int, projectHighlights [
 		prefix = message.At.Format("15:04:05") + " "
 	}
 	return renderPrefixedMessageWithProjectHighlights(message.Content, prefix, bossPanelText, bossToolCallStyle, bossAssistantContinuationStyle, bossAssistantMessageStyle, width, false, highlights, projectHighlights)
-}
-
-func renderStreamingAssistantMessage(content string, toolCalls []string, width, spinnerFrame int, projectHighlights []bossProjectTextHighlight) string {
-	return renderStreamingAssistantMessageWithPrefix(content, toolCalls, width, spinnerFrame, projectHighlights, "Boss> ", "Chat")
 }
 
 func (m Model) renderStreamingAssistantMessage(content string, toolCalls []string, width, spinnerFrame int, projectHighlights []bossProjectTextHighlight) string {
@@ -2664,10 +2628,6 @@ func (m Model) chatSurfaceLabel() string {
 		return "Chat"
 	}
 	return "Chat"
-}
-
-func renderTemporaryToolCalls(toolCalls []string, width int) string {
-	return renderTemporaryToolCallsWithStyle(toolCalls, width, bossToolCallStyle)
 }
 
 func renderTemporaryToolCallsWithStyle(toolCalls []string, width int, style lipgloss.Style) string {
@@ -2975,23 +2935,6 @@ func spinnerDots(frame int) string {
 	}
 }
 
-func fitBlock(content string, width, height int) string {
-	if height <= 0 {
-		return ""
-	}
-	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
-	if len(lines) > height {
-		lines = lines[:height]
-	}
-	for len(lines) < height {
-		lines = append(lines, "")
-	}
-	for i, line := range lines {
-		lines[i] = fitLine(line, width)
-	}
-	return strings.Join(lines, "\n")
-}
-
 func fitWrappedBlock(content string, width, height int) string {
 	if height <= 0 {
 		return ""
@@ -3014,10 +2957,6 @@ func countBlockLines(content string) int {
 		return 0
 	}
 	return strings.Count(strings.ReplaceAll(content, "\r\n", "\n"), "\n") + 1
-}
-
-func countWrappedBlockLines(content string, width int) int {
-	return len(wrappedBlockLines(content, width))
 }
 
 func wrappedBlockLines(content string, width int) []string {
@@ -3055,16 +2994,6 @@ func fitStyledLine(line string, width int) string {
 		line += strings.Repeat(" ", padding)
 	}
 	return line
-}
-
-func blockWidth(content string) int {
-	width := 0
-	for _, line := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
-		if w := ansi.StringWidth(ansi.Strip(line)); w > width {
-			width = w
-		}
-	}
-	return width
 }
 
 func fitRenderedBlock(content string, width, height int) string {

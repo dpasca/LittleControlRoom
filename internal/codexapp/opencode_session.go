@@ -2094,16 +2094,6 @@ func openCodePermissionOverrideForPreset(preset codexcli.Preset) openCodePermiss
 	}
 }
 
-func openCodeConfigContentForPreset(preset codexcli.Preset) (string, error) {
-	raw, err := json.Marshal(openCodeConfigOverride{
-		Permission: openCodePermissionOverrideForPreset(preset),
-	})
-	if err != nil {
-		return "", err
-	}
-	return string(raw), nil
-}
-
 func openCodeConfigContentForLaunch(req LaunchRequest) (string, error) {
 	override := openCodeConfigOverride{
 		Permission: openCodePermissionOverrideForPreset(req.Preset),

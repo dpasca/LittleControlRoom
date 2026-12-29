@@ -15,28 +15,6 @@ type bossSupervisorItem struct {
 	Text string
 }
 
-func (m Model) renderSupervisorBrief(width int) string {
-	items := m.supervisorItems(m.now())
-	if len(items) == 0 {
-		return ""
-	}
-	lines := make([]string, 0, len(items))
-	for _, item := range items {
-		text := strings.TrimSpace(item.Text)
-		if text == "" {
-			continue
-		}
-		lines = append(lines, text)
-	}
-	if len(lines) == 0 {
-		return ""
-	}
-	for i, line := range lines {
-		lines[i] = renderBossHandoffMessage(line, width)
-	}
-	return strings.Join(lines, "\n")
-}
-
 func (m Model) supervisorItems(now time.Time) []bossSupervisorItem {
 	if now.IsZero() {
 		now = time.Now()

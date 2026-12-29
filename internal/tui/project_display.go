@@ -95,13 +95,6 @@ func projectHasGitInfo(project model.ProjectSummary) bool {
 	return project.RepoBranch != "" || project.RepoDirty || project.RepoConflict || projectHasSubmoduleAttention(project) || project.WorktreeKind != model.WorktreeKindNone
 }
 
-func projectHasRepoWarning(project model.ProjectSummary) bool {
-	if !projectUsesRepoUI(project) {
-		return false
-	}
-	return project.WorktreeBranchChanged() || project.RepoConflict || project.RepoDirty || projectHasSubmoduleAttention(project) || (projectShowsRemoteSyncStatus(project) && repoSyncWarning(project.RepoSyncStatus))
-}
-
 func projectHasSubmoduleAttention(project model.ProjectSummary) bool {
 	return project.RepoSubmoduleDirtyCount > 0 || project.RepoSubmoduleUnpushedCount > 0
 }
@@ -972,14 +965,6 @@ func repoSyncWarning(status model.RepoSyncStatus) bool {
 	return uisurface.RepoSyncWarning(status)
 }
 
-func repoSyncDetailLine(project model.ProjectSummary) string {
-	value := repoSyncDetailValue(project)
-	if value == "" {
-		return ""
-	}
-	return "Remote: " + value
-}
-
 func (m Model) repoCombinedDetailValue(project model.ProjectSummary) string {
 	var parts []string
 	if op, ok := m.pendingGitOperation(project.Path); ok {
@@ -1003,48 +988,22 @@ func (m Model) repoCombinedDetailValue(project model.ProjectSummary) string {
 			parts = append(parts, style.Render(label))
 		}
 	}
-	if projectHasSubmoduleAttention(project) && m.pendingGitSummary(project.Path) == "" {
-		parts = append(parts, detailWarningStyle.Render(repoSubmoduleAttentionPlainText(project)))
-	}
-	if projectShowsRemoteSyncStatus(project) && m.pendingGitSummary(project.Path) == "" {
-		switch project.RepoSyncStatus {
-		case model.RepoSyncNoRemote:
-			parts = append(parts, detailMutedStyle.Render("no remote"))
-		case model.RepoSyncNoUpstream:
-			parts = append(parts, repoSyncDetailStyle(project.RepoSyncStatus).Render("no upstream"))
-		case model.RepoSyncSynced:
-			parts = append(parts, repoSyncDetailStyle(project.RepoSyncStatus).Render("synced"))
-		case model.RepoSyncAhead:
-			parts = append(parts, repoSyncDetailStyle(project.RepoSyncStatus).Render(fmt.Sprintf("ahead %d", project.RepoAheadCount)))
-		case model.RepoSyncBehind:
-			parts = append(parts, repoSyncDetailStyle(project.RepoSyncStatus).Render(fmt.Sprintf("behind %d", project.RepoBehindCount)))
-		case model.RepoSyncDiverged:
-			parts = append(parts, repoSyncDetailStyle(project.RepoSyncStatus).Render(fmt.Sprintf("diverged +%d/-%d", project.RepoAheadCount, project.RepoBehindCount)))
+	if m.pendingGitSummary(project.Path) == "" {
+		if projectHasSubmoduleAttention(project) {
+			parts = append(parts, detailWarningStyle.Render(repoSubmoduleAttentionPlainText(project)))
+		}
+		if projectShowsRemoteSyncStatus(project) {
+			if label := uisurface.RepoSyncLabel(project); label != "" {
+				parts = append(parts, repoSyncDetailStyle(project.RepoSyncStatus).Render(label))
+			}
 		}
 	}
 	value := strings.Join(parts, ", ")
 	if branch := strings.TrimSpace(project.RepoBranch); branch != "" {
 		branchValue := detailValueStyle.Render("(" + branch + ")")
-		if value == "" {
-			return branchValue
-		}
 		return value + " " + branchValue
 	}
 	return value
-}
-
-func repoDirtyDetailValue(project model.ProjectSummary) string {
-	if project.RepoConflict {
-		return detailConflictStyle.Render("unmerged files")
-	}
-	if project.RepoDirty {
-		return detailWarningStyle.Render("dirty worktree")
-	}
-	return detailMutedStyle.Render("clean")
-}
-
-func repoSubmoduleAttentionDetailValue(project model.ProjectSummary) string {
-	return detailWarningStyle.Render(repoSubmoduleAttentionPlainText(project) + ". Use /commit to resolve submodule changes or push existing submodule commits.")
 }
 
 func repoSubmoduleAttentionPlainText(project model.ProjectSummary) string {
@@ -1072,28 +1031,6 @@ func worktreeIntegrationStatusDetailValue(project model.ProjectSummary) string {
 		return detailMutedStyle.Render(text)
 	}
 	return detailValueStyle.Render(text)
-}
-
-func repoSyncDetailValue(project model.ProjectSummary) string {
-	if !projectShowsRemoteSyncStatus(project) {
-		return ""
-	}
-	switch project.RepoSyncStatus {
-	case model.RepoSyncNoRemote:
-		return detailMutedStyle.Render("none")
-	case model.RepoSyncNoUpstream:
-		return repoSyncDetailStyle(project.RepoSyncStatus).Render("has remote, no upstream tracking branch")
-	case model.RepoSyncSynced:
-		return repoSyncDetailStyle(project.RepoSyncStatus).Render("synced")
-	case model.RepoSyncAhead:
-		return repoSyncDetailStyle(project.RepoSyncStatus).Render(fmt.Sprintf("ahead by %d", project.RepoAheadCount))
-	case model.RepoSyncBehind:
-		return repoSyncDetailStyle(project.RepoSyncStatus).Render(fmt.Sprintf("behind by %d", project.RepoBehindCount))
-	case model.RepoSyncDiverged:
-		return repoSyncDetailStyle(project.RepoSyncStatus).Render(fmt.Sprintf("diverged (+%d/-%d)", project.RepoAheadCount, project.RepoBehindCount))
-	default:
-		return ""
-	}
 }
 
 func projectShowsRemoteSyncStatus(project model.ProjectSummary) bool {
@@ -1288,20 +1225,6 @@ func classificationProgressStartedAt(stageStartedAt, updatedAt time.Time) time.T
 	return updatedAt
 }
 
-func classificationFailureText(classification *model.SessionClassification) string {
-	if classification == nil {
-		return "assessment failed"
-	}
-	label := "assessment failed"
-	if stageLabel := classificationProgressStageLabel(model.ClassificationRunning, classification.Stage); stageLabel != "" {
-		label += " during " + stageLabel
-	}
-	if strings.TrimSpace(classification.LastError) == "" {
-		return label
-	}
-	return label + ": " + classification.LastError
-}
-
 func (m *Model) appendBackgroundErrorLogEntry(status string, err error, projectPath string) errorLogAppendResult {
 	if err == nil {
 		return errorLogAppendResult{Status: errorSummaryText(status)}
@@ -1391,13 +1314,6 @@ func projectActivityStatus(project model.ProjectSummary) string {
 		return "moved"
 	}
 	return attentionStatusLabel(project.Status)
-}
-
-func shouldShowProjectActivity(project model.ProjectSummary) bool {
-	if projectMissing(project) || moveStatusActive(project.MovedAt, project.Path, project.LatestSessionDetectedProjectPath) {
-		return true
-	}
-	return project.Status != model.StatusIdle
 }
 
 func visibilityLabel(mode projectVisibilityMode) string {

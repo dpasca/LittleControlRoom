@@ -800,25 +800,6 @@ func newProjectSamePath(homeDirFn func() (string, error), left, right string) bo
 	return left != "" && right != "" && filepath.Clean(left) == filepath.Clean(right)
 }
 
-func newProjectPathComponents(path string) []string {
-	path = filepath.Clean(strings.TrimSpace(path))
-	if path == "" || path == "." {
-		return nil
-	}
-	volume := filepath.VolumeName(path)
-	path = strings.TrimPrefix(path, volume)
-	parts := strings.FieldsFunc(path, func(r rune) bool {
-		return r == '/' || r == '\\'
-	})
-	out := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if strings.TrimSpace(part) != "" {
-			out = append(out, part)
-		}
-	}
-	return out
-}
-
 func newProjectPathIsDir(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.IsDir()

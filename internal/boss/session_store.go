@@ -495,10 +495,6 @@ func writeBossSessionMarkdownMessage(w io.Writer, message ChatMessage) error {
 	return nil
 }
 
-func bossSessionMarkdownRole(role string) string {
-	return bossSessionMarkdownRoleForMessage(ChatMessage{Role: role})
-}
-
 func bossSessionMarkdownRoleForMessage(message ChatMessage) string {
 	if chatMessageIsLog(message) {
 		return "Log"

@@ -1785,16 +1785,6 @@ func diffAskFooterAction(state diffViewState) (footerAction, bool) {
 	return footerPrimaryAction("a", "ask"), true
 }
 
-func diffViewCloseLabel(state diffViewState) string {
-	if state.returnToCommitPreview != nil {
-		return "back"
-	}
-	if strings.TrimSpace(state.returnToCodexProject) != "" {
-		return "back"
-	}
-	return "close"
-}
-
 func diffViewEmptyTitle(state diffViewState) string {
 	if project := strings.TrimSpace(state.ProjectName); project != "" {
 		return project

@@ -299,6 +299,7 @@ func (e *Executor) portfolioOverview(ctx context.Context, raw json.RawMessage) (
 }
 
 type projectListArgs struct {
+	View              string `json:"view"`
 	Since             string `json:"since"`
 	Until             string `json:"until"`
 	OrderBy           string `json:"order_by"`
@@ -316,14 +317,23 @@ func (e *Executor) projectList(ctx context.Context, raw json.RawMessage) (map[st
 	if err != nil {
 		return nil, err
 	}
-	if args.OrderBy != "" && args.OrderBy != "attention" && args.OrderBy != "last_activity" {
-		return nil, errors.New("order_by must be attention or last_activity")
+	if args.View != "" && args.View != "full" && args.View != "git" {
+		return nil, errors.New("view must be full or git")
+	}
+	if args.View == "git" && args.OrderBy == "" {
+		args.OrderBy = "path"
+	}
+	if args.OrderBy != "" && args.OrderBy != "attention" && args.OrderBy != "last_activity" && args.OrderBy != "path" {
+		return nil, errors.New("order_by must be attention, last_activity or path")
 	}
 	projects, err := e.visibleProjects(ctx, args.IncludeHistorical)
 	if err != nil {
 		return nil, err
 	}
-	if args.OrderBy == "last_activity" {
+	switch args.OrderBy {
+	case "path":
+		sort.Slice(projects, func(i, j int) bool { return projects[i].Path < projects[j].Path })
+	case "last_activity":
 		sort.SliceStable(projects, func(i, j int) bool {
 			if projects[i].LastActivity.Equal(projects[j].LastActivity) {
 				return projects[i].Path < projects[j].Path
@@ -331,13 +341,20 @@ func (e *Executor) projectList(ctx context.Context, raw json.RawMessage) (map[st
 			return projects[i].LastActivity.After(projects[j].LastActivity)
 		})
 	}
-	records := make([]map[string]any, 0, len(projects))
+	filtered := projects[:0]
 	for _, project := range projects {
 		if queryTimeInRange(project.LastActivity, since, until) {
-			records = append(records, projectSummaryRecord(project))
+			filtered = append(filtered, project)
 		}
 	}
-	return pageResult("projects", records, args.Cursor, args.Limit)
+	if args.View == "git" {
+		result, err := recordPage("projects", filtered, args.Cursor, args.Limit, projectGitRecord)
+		if err == nil {
+			result["view"] = args.View
+		}
+		return result, err
+	}
+	return recordPage("projects", filtered, args.Cursor, args.Limit, projectSummaryRecord)
 }
 
 type projectSearchArgs struct {
@@ -360,7 +377,7 @@ func (e *Executor) projectSearch(ctx context.Context, raw json.RawMessage) (map[
 	if err != nil {
 		return nil, err
 	}
-	records := make([]map[string]any, 0)
+	matches := projects[:0]
 	for _, project := range projects {
 		haystack := strings.ToLower(strings.Join([]string{
 			project.Name,
@@ -370,10 +387,10 @@ func (e *Executor) projectSearch(ctx context.Context, raw json.RawMessage) (map[
 			project.LatestCompletedSessionSummary,
 		}, "\n"))
 		if strings.Contains(haystack, query) {
-			records = append(records, projectSummaryRecord(project))
+			matches = append(matches, project)
 		}
 	}
-	result, err := pageResult("projects", records, args.Cursor, args.Limit)
+	result, err := recordPage("projects", matches, args.Cursor, args.Limit, projectSummaryRecord)
 	if err != nil {
 		return nil, err
 	}
@@ -824,6 +841,11 @@ func goalResources(proposal bossrun.GoalProposal) []control.ResourceRef {
 }
 
 func pageResult(key string, records []map[string]any, cursor string, requestedLimit int) (map[string]any, error) {
+	return recordPage(key, records, cursor, requestedLimit, func(r map[string]any) map[string]any { return r })
+}
+
+// Build only the requested page, even when the portfolio spans many pages.
+func recordPage[T any](key string, records []T, cursor string, requestedLimit int, record func(T) map[string]any) (map[string]any, error) {
 	limit, err := boundedLimit(requestedLimit, defaultPageLimit, maximumPageLimit)
 	if err != nil {
 		return nil, fmt.Errorf("limit: %w", err)
@@ -836,7 +858,10 @@ func pageResult(key string, records []map[string]any, cursor string, requestedLi
 		return nil, errors.New("cursor is past the end of the current result set")
 	}
 	end := min(offset+limit, len(records))
-	page := append([]map[string]any(nil), records[offset:end]...)
+	var page []map[string]any
+	for _, item := range records[offset:end] {
+		page = append(page, record(item))
+	}
 	result := map[string]any{
 		key:         page,
 		"count":     len(page),

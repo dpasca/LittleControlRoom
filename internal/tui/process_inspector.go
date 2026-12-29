@@ -39,18 +39,6 @@ type processDialogState struct {
 	ScannedAt   time.Time
 }
 
-func (m *Model) openProcessDialogForSelection() tea.Cmd {
-	dialog := processDialogState{
-		ProjectName: "All Projects",
-		Loading:     true,
-	}
-	dialog.Findings, dialog.ScannedAt = m.globalProcessFindings()
-	m.processDialog = &dialog
-	m.err = nil
-	m.status = "Analyzing project processes..."
-	return m.requestProcessScanCmd("")
-}
-
 func (m Model) updateProcessDialogMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	dialog := m.processDialog
 	if dialog == nil {
@@ -515,14 +503,6 @@ func (m Model) projectProcessReport(projectPath string) (procinspect.ProjectRepo
 	}
 	report, ok := m.processReports[projectPath]
 	return report, ok
-}
-
-func (m Model) projectProcessWarningCount(projectPath string) int {
-	report, ok := m.projectProcessReport(projectPath)
-	if !ok {
-		return 0
-	}
-	return len(report.Findings)
 }
 
 func (m Model) projectProcessWarningStats(projectPath string) processWarningStats {

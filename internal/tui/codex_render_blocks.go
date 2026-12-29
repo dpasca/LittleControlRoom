@@ -28,20 +28,8 @@ func renderCodexMessageBlockForProject(label, body string, accent, bodyColor lip
 	return renderCodexMessageBlockWithStyleForProject(label, body, accent, bodyColor, width, false, projectPath)
 }
 
-func renderCodexCompactTranscriptLine(body string, accent lipgloss.Color, width int) string {
-	return renderCodexMessageBlockWithStyle("", body, accent, accent, width, false)
-}
-
-func renderCodexUserMessageBlock(body string, width int) string {
-	return renderCodexMessageBlockWithStyle("", body, lipgloss.Color("81"), lipgloss.Color("252"), width, true)
-}
-
 func renderCodexUserMessageBlockForProject(body string, width int, projectPath string) string {
 	return renderCodexMessageBlockWithStyleForProject("", body, lipgloss.Color("81"), lipgloss.Color("252"), width, true, projectPath)
-}
-
-func renderCodexPlanBlock(body string, width int) string {
-	return renderCodexPlanBlockForProject(body, width, "")
 }
 
 func renderCodexPlanBlockForProject(body string, width int, projectPath string) string {
@@ -57,10 +45,6 @@ func renderCodexPlanBlockForProject(body string, width int, projectPath string) 
 		BorderForeground(accent).
 		PaddingLeft(1).
 		Render(strings.Join(lines, "\n"))
-}
-
-func renderCodexPlanBody(body string, width int) string {
-	return renderCodexPlanBodyForProject(body, width, "")
 }
 
 func renderCodexPlanBodyForProject(body string, width int, projectPath string) string {
@@ -88,10 +72,6 @@ func parseCodexPlanMarker(line string) (marker, text string, ok bool) {
 		}
 	}
 	return "", "", false
-}
-
-func renderCodexPlanStatusLine(marker, text string, width int) []string {
-	return renderCodexPlanStatusLineForProject(marker, text, width, "")
 }
 
 func renderCodexPlanStatusLineForProject(marker, text string, width int, projectPath string) []string {
@@ -153,10 +133,6 @@ func renderCodexMessageBlockWithStyleForProject(label, body string, accent, body
 
 var reasoningBackgroundColor = lipgloss.Color("235")
 
-func renderCodexMessageBlockLines(label, body string, accent, bodyColor lipgloss.Color, contentWidth int) []string {
-	return renderCodexMessageBlockLinesForProject(label, body, accent, bodyColor, contentWidth, "")
-}
-
 func renderCodexMessageBlockLinesForProject(label, body string, accent, bodyColor lipgloss.Color, contentWidth int, projectPath string) []string {
 	label = strings.TrimSpace(label)
 	if label == "" {
@@ -186,10 +162,6 @@ func renderCodexMessageBlockLinesForProject(label, body string, accent, bodyColo
 		lines = append(lines, renderCodexBodyForProject(rest, bodyColor, contentWidth, projectPath))
 	}
 	return lines
-}
-
-func renderReasoningBlock(body string, width int) string {
-	return renderReasoningBlockForProject(body, width, "")
 }
 
 func renderReasoningBlockForProject(body string, width int, projectPath string) string {
@@ -786,10 +758,6 @@ func parseMarkdownNumberedListItem(line string) (num, content string) {
 	return line[:dotIdx], strings.TrimSpace(line[dotIdx+1:])
 }
 
-func renderCodexInlineMarkdown(text string, style lipgloss.Style) string {
-	return renderCodexInlineMarkdownForProject(text, style, "")
-}
-
 func renderCodexInlineMarkdownForProject(text string, style lipgloss.Style, projectPath string) string {
 	if text == "" {
 		return style.Render(text)
@@ -963,10 +931,6 @@ func boundedIndexByte(text string, c byte, limit int) int {
 	return strings.IndexByte(text, c)
 }
 
-func renderCodexHyperlink(label, target string, style lipgloss.Style) string {
-	return renderCodexHyperlinkForProject(label, target, style, "")
-}
-
 func renderCodexHyperlinkForProject(label, target string, style lipgloss.Style, projectPath string) string {
 	linkStyle := style.Copy().Foreground(lipgloss.Color("111")).Underline(true)
 	if localPath, ok := codexLocalLinkTextForProject(target, projectPath); ok {
@@ -1072,11 +1036,6 @@ func codexLocalLinkTextForProjectResolution(target, projectPath string) (string,
 	return codexRelativeLocalLinkTextWithResolution(target, projectPath)
 }
 
-func codexRelativeLocalLinkText(target, projectPath string) (string, bool) {
-	localPath, _, ok := codexRelativeLocalLinkTextWithResolution(target, projectPath)
-	return localPath, ok
-}
-
 func codexRelativeLocalLinkTextWithResolution(target, projectPath string) (string, codexLocalLinkResolution, bool) {
 	target = strings.TrimSpace(target)
 	projectPath = strings.TrimSpace(projectPath)
@@ -1170,10 +1129,6 @@ func isCodexLineFragment(text string) bool {
 		}
 	}
 	return true
-}
-
-func isCodexLocalImagePath(path string) bool {
-	return codexArtifactKindForPath(path) == "image"
 }
 
 func codexLocalArtifactOpenTarget(label, target string) (path, kind string, ok bool) {

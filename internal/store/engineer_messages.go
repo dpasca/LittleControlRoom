@@ -19,10 +19,10 @@ const engineerMessageSelect = `
 		reveal, todo_id, todo_label, todo_text, state, attempt_count,
 		last_error, created_at, updated_at, delivered_at, model_selection_json,
 		deliver_at, expires_at, unattended_json, completion_sender, completion_status,
-		CASE WHEN operation_id LIKE 'manager-check:%' THEN EXISTS (
-			SELECT 1 FROM manager_schedule_runs r JOIN manager_schedules s ON s.id=r.schedule_id
-			WHERE r.message_id=engineer_messages.id AND s.state='active' AND json_extract(s.spec,'$.auto_resume')=1
-		) ELSE 0 END
+		CASE WHEN operation_id LIKE 'manager-check:%' THEN (
+			SELECT s.spec FROM manager_schedule_runs r JOIN manager_schedules s ON s.id=r.schedule_id
+			WHERE r.message_id=engineer_messages.id AND s.state='active'
+		) END
 	FROM engineer_messages
 `
 
@@ -673,6 +673,7 @@ func scanEngineerMessage(scanner engineerMessageScanner) (control.EngineerMessag
 		deliveredAt                      sql.NullInt64
 		deliverAt, expiresAt             int64
 		unattendedJSON                   string
+		managerSpec                      sql.NullString
 	)
 	if err := scanner.Scan(
 		&message.ID,
@@ -703,9 +704,16 @@ func scanEngineerMessage(scanner engineerMessageScanner) (control.EngineerMessag
 		&unattendedJSON,
 		&message.CompletionSender,
 		&message.CompletionStatus,
-		&message.ManagerAutoResume,
+		&managerSpec,
 	); err != nil {
 		return control.EngineerMessage{}, err
+	}
+	if managerSpec.Valid {
+		var schedule control.ManagerScheduleInput
+		if err := json.Unmarshal([]byte(managerSpec.String), &schedule); err != nil {
+			return control.EngineerMessage{}, err
+		}
+		message.ManagerRole, message.ManagerAutoResume = schedule.Role, schedule.AutoResume
 	}
 	if err := json.Unmarshal([]byte(selectionJSON), &message.EngineerModelSelection); err != nil {
 		return control.EngineerMessage{}, err

@@ -488,3 +488,26 @@ func TestResponsibilityLookupRejectsInvalidArgumentsAndProjectScope(t *testing.T
 		t.Fatalf("portfolio discovery = %#v", summaries)
 	}
 }
+
+func TestIntegrationManagerReceivesSharedGuideOnlyWhileActive(t *testing.T) {
+	f := newResponsibilityFixture(t)
+	const role = control.IntegrationManagerRole
+	f.designate(role, f.manager, 10, everyone)
+	manager := f.executor(f.manager, DisclosureOriginProject)
+	guide, err := manager.Execute(t.Context(), QueryKnowledgeGet, json.RawMessage(`{"topic":"integration-review"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.role(manager, role)["review_guidance"]; got == nil || got != guide["markdown"] {
+		t.Fatal("manager did not receive the current knowledge topic")
+	}
+	for _, path := range []string{f.caller, f.managerWT} {
+		if f.role(f.executor(path, DisclosureOriginProject), role)["review_guidance"] != nil {
+			t.Fatalf("instructions sent outside manager checkout: %s", path)
+		}
+	}
+	f.revoke(role)
+	if f.role(manager, role)["review_guidance"] != nil {
+		t.Fatal("revoked manager received instructions")
+	}
+}

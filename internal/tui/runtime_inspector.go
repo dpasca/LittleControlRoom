@@ -501,23 +501,6 @@ func (m Model) applyRuntimeOutputCopyMsg(msg runtimeOutputCopyMsg) (tea.Model, t
 	return m, nil
 }
 
-func (m *Model) openRuntimeOutputTodo(project model.ProjectSummary, snapshot projectrun.Snapshot) tea.Cmd {
-	if m.todoPendingSave != nil {
-		m.status = "TODO save already in progress"
-		return nil
-	}
-	if runtimeCapturedOutput(snapshot) == "" {
-		m.status = "No captured runtime output to add to a TODO"
-		return nil
-	}
-	todoText := formatRuntimeOutputTodo(project, snapshot)
-	project = m.repositoryTodoProject(project)
-	loadCmd := m.openTodoDialog(project)
-	focusCmd := m.openTodoEditor(0, todoText, nil)
-	m.status = "Review the runtime output TODO, then press Ctrl+S to add it"
-	return batchCmds(loadCmd, focusCmd)
-}
-
 func runtimeOutputAvailable(snapshot projectrun.Snapshot) bool {
 	return len(snapshot.RecentOutput) > 0 || strings.TrimSpace(snapshot.LastError) != ""
 }
@@ -601,16 +584,6 @@ func runtimeTodoOutputWithinLimit(prefix, output string) string {
 	}
 	tailLength := remaining - len(markerRunes)
 	return marker + string(outputRunes[len(outputRunes)-tailLength:])
-}
-
-func runtimeRestartDisabledStatus(snapshot projectrun.Snapshot, command string) string {
-	if snapshot.External {
-		return "Stop the external listener before restarting as a managed runtime"
-	}
-	if strings.TrimSpace(command) == "" {
-		return "Runtime command is not set"
-	}
-	return "Runtime restart unavailable"
 }
 
 func renderWrappedRuntimeField(label string, width int, valueStyle lipgloss.Style, value string) []string {

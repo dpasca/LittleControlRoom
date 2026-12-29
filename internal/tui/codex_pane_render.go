@@ -453,26 +453,6 @@ func codexPermissionBadgeStyle(label string) lipgloss.Style {
 	}
 }
 
-func overlayCodexBannerRight(base, overlay string, width int) string {
-	if overlay == "" {
-		return base
-	}
-	if width <= 0 {
-		width = max(lipgloss.Width(base), lipgloss.Width(overlay))
-	}
-	if lipgloss.Width(base) < width {
-		base = lipgloss.PlaceHorizontal(width, lipgloss.Left, base)
-	}
-	overlayWidth := lipgloss.Width(overlay)
-	if overlayWidth >= width {
-		return ansi.Cut(overlay, max(0, overlayWidth-width), overlayWidth)
-	}
-	left := width - overlayWidth
-	prefix := ansi.Cut(base, 0, left)
-	suffix := ansi.Cut(base, left+overlayWidth, width)
-	return prefix + overlay + suffix
-}
-
 func (m Model) renderCodexBusyElsewhereNotice(snapshot codexapp.Snapshot, width int) string {
 	label := embeddedProvider(snapshot).Label()
 	message := strings.TrimSpace(snapshot.LastSystemNotice)
@@ -1146,25 +1126,9 @@ func renderCodexAnimatedFooterTimer(text string, spinnerFrame int, accent lipglo
 	return lipgloss.NewStyle().Bold(true).Foreground(palette[(spinnerFrame/4)%len(palette)]).Render(text)
 }
 
-func (m Model) renderCodexTranscriptContent(width int) string {
-	snapshot, ok := m.currentCodexSnapshot()
-	if !ok {
-		return "Embedded session unavailable"
-	}
-	return m.renderCodexTranscriptContentFromSnapshotForProject(m.codexVisibleProject, snapshot, width)
-}
-
-func (m Model) renderCodexTranscriptContentFromSnapshot(snapshot codexapp.Snapshot, width int) string {
-	return m.renderCodexTranscriptContentFromSnapshotForProject("", snapshot, width)
-}
-
 func (m Model) renderCodexTranscriptContentFromSnapshotForProject(projectPath string, snapshot codexapp.Snapshot, width int) string {
 	rendered, _ := m.renderCodexTranscriptContentFromSnapshotWithLinksForProject(projectPath, snapshot, width)
 	return rendered
-}
-
-func (m Model) renderCodexTranscriptContentFromSnapshotWithLinks(snapshot codexapp.Snapshot, width int) (string, []codexTranscriptLinkSpan) {
-	return m.renderCodexTranscriptContentFromSnapshotWithLinksForProject("", snapshot, width)
 }
 
 func (m Model) renderCodexTranscriptContentFromSnapshotWithLinksForProject(projectPath string, snapshot codexapp.Snapshot, width int) (string, []codexTranscriptLinkSpan) {

@@ -1346,10 +1346,6 @@ func (m Model) renderSettingsLCAgentModelPickerRow(index int, state *settingsLCA
 	return lipgloss.NewStyle().Width(width).Render(row)
 }
 
-func settingsLCAgentModelPickerAutoLabel(settings config.EditableSettings, fieldIndex int) string {
-	return settingsLCAgentModelPickerAutoLabelForProvider(settings, fieldIndex, settingsLCAgentModelPickerProvider(settings, fieldIndex))
-}
-
 func settingsLCAgentModelPickerAutoLabelForProvider(settings config.EditableSettings, fieldIndex int, provider string) string {
 	provider = strings.ToLower(strings.TrimSpace(provider))
 	if backend := settingsProjectCloudModelFieldBackend(fieldIndex); backend != config.AIBackendUnset {
@@ -2092,13 +2088,4 @@ func settingsLCAgentPickerMoveSelectable(rows []settingsLCAgentPickerRow, curren
 		pos = len(selectable) - 1
 	}
 	return selectable[pos]
-}
-
-func settingsLCAgentPickerLastSelectable(rows []settingsLCAgentPickerRow) int {
-	for i := len(rows) - 1; i >= 0; i-- {
-		if !rows[i].IsHeader {
-			return i + 1
-		}
-	}
-	return 0
 }

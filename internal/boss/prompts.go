@@ -872,32 +872,6 @@ func bossPromptRecentMessages(req AssistantRequest, limit int) []ChatMessage {
 	return trimChatHistory(messages, limit)
 }
 
-func bossFinalAnswerMessages(req AssistantRequest, toolResults []bossToolResult, plannerAnswer string) []llm.TextMessage {
-	messages := bossDirectMessages(req)
-	var b strings.Builder
-	if len(toolResults) > 0 {
-		b.WriteString("Read-only tool results gathered for this turn:\n")
-		for _, result := range toolResults {
-			b.WriteString("[")
-			b.WriteString(strings.TrimSpace(result.Name))
-			b.WriteString("]\n")
-			b.WriteString(strings.TrimSpace(result.Text))
-			b.WriteString("\n\n")
-		}
-	}
-	if draft := strings.TrimSpace(plannerAnswer); draft != "" {
-		b.WriteString("Structured planner draft:\n")
-		b.WriteString(draft)
-		b.WriteString("\n\n")
-	}
-	b.WriteString(bossPromptParagraph(bossFinalAnswerInstructions))
-	messages = append(messages, llm.TextMessage{
-		Role:    "user",
-		Content: strings.TrimSpace(b.String()),
-	})
-	return messages
-}
-
 var bossFinalAnswerInstructions = []string{
 	"Answer the user's latest Chat message now.",
 	"Use the gathered data, keep the coworker-update style, and do not mention tool calls unless the user asks about them.",

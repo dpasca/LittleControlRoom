@@ -16,23 +16,12 @@ func projectReference(project model.ProjectSummary) map[string]any {
 	}
 }
 
-func projectSummaryRecord(project model.ProjectSummary) map[string]any {
-	record := map[string]any{
-		"name":               project.Name,
-		"path":               project.Path,
-		"kind":               model.NormalizeProjectKind(project.Kind),
-		"category":           project.CategoryName,
-		"status":             project.Status,
-		"attention_score":    project.AttentionScore,
-		"last_activity":      formatTime(project.LastActivity),
-		"present_on_disk":    project.PresentOnDisk,
-		"in_scope":           project.InScope,
-		"archived":           project.Archived,
-		"pinned":             project.Pinned,
-		"open_todo_count":    project.OpenTODOCount,
-		"total_todo_count":   project.TotalTODOCount,
-		"preferred_provider": project.PreferredSessionSource,
-		"latest_summary":     clip(firstNonEmpty(project.LatestSessionSummary, project.LatestCompletedSessionSummary), 600),
+func projectGitRecord(project model.ProjectSummary) map[string]any {
+	return map[string]any{
+		"name":            project.Name,
+		"path":            project.Path,
+		"kind":            model.NormalizeProjectKind(project.Kind),
+		"present_on_disk": project.PresentOnDisk,
 		"worktree": map[string]any{
 			"kind":               project.WorktreeKind,
 			"root_path":          project.WorktreeRootPath,
@@ -53,6 +42,21 @@ func projectSummaryRecord(project model.ProjectSummary) map[string]any {
 			"submodule_unpushed_count": project.RepoSubmoduleUnpushedCount,
 		},
 	}
+}
+
+func projectSummaryRecord(project model.ProjectSummary) map[string]any {
+	record := projectGitRecord(project)
+	record["category"] = project.CategoryName
+	record["status"] = project.Status
+	record["attention_score"] = project.AttentionScore
+	record["last_activity"] = formatTime(project.LastActivity)
+	record["in_scope"] = project.InScope
+	record["archived"] = project.Archived
+	record["pinned"] = project.Pinned
+	record["open_todo_count"] = project.OpenTODOCount
+	record["total_todo_count"] = project.TotalTODOCount
+	record["preferred_provider"] = project.PreferredSessionSource
+	record["latest_summary"] = clip(firstNonEmpty(project.LatestSessionSummary, project.LatestCompletedSessionSummary), 600)
 	if project.SnoozedUntil != nil {
 		record["snoozed_until"] = formatTime(*project.SnoozedUntil)
 	}

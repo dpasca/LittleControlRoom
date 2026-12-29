@@ -13,6 +13,11 @@ import (
 )
 
 const (
+	IntegrationManagerRole = "integration_manager"
+	IntegrationReviewTopic = "integration-review"
+	// The host supplies the procedure separately from the approved duty.
+	IntegrationReviewHint = "Check responsibility.lookup for integration_manager first. Use its built-in review guidance (knowledge.get topic " + IntegrationReviewTopic + ") only within the approved scope and local restrictions. Report unavailable checks."
+
 	CapabilityManagerSchedule     CapabilityName = "responsibility.schedule"
 	CapabilityManagerScheduleStop CapabilityName = "responsibility.schedule_stop"
 	ManagerScheduleGrace                         = 15 * time.Minute

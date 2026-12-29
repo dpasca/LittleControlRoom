@@ -68,14 +68,6 @@ func (s *claudeCodeSession) StageOutputStyle(name string) error {
 	return nil
 }
 
-// effectiveOutputStyleLocked reports the style the next turn will request.
-func (s *claudeCodeSession) effectiveOutputStyleLocked() string {
-	if style := strings.TrimSpace(s.pendingOutputStyle); style != "" {
-		return style
-	}
-	return strings.TrimSpace(s.outputStyle)
-}
-
 // applyPendingOutputStyleLocked promotes a staged style and rebuilds the
 // settings payload the next `claude` process receives. A rebuild failure keeps
 // the previous payload so the destructive-command hook is never dropped, and

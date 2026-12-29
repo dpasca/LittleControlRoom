@@ -37,7 +37,7 @@ the query the agent intends to run.
 | `knowledge.get` | `project` | One versioned documentation topic by exact id, with Markdown content and source reference. |
 | `portfolio.overview` | `portfolio` | Portfolio counts and highest-attention visible projects. |
 | `portfolio.chat_search` | `portfolio` | Words in user and assistant messages across every indexed session, newest message first, with project path, provider, session id, time, role and a bounded snippet. Defaults to sessions active in the last 14 days (`days: 0` for all). This is the one explicit transcript-content capability; see [chat_search.md](chat_search.md). |
-| `project.list` | `project` | Visible project summaries, ordered by attention by default or newest activity with `order_by: "last_activity"`. Optional `since`/`until` bound last activity. Project scope returns only the originating project. |
+| `project.list` | `project` | Visible project summaries in attention order by default. Choose `view: "git"` for Git inventory in path order. Both views support `order_by` values `attention`, `path` and `last_activity`. Optional `since`/`until` bound last activity. Project scope returns only the originating project. |
 | `project.search` | `portfolio` | Project metadata and persisted-summary search, never transcript search. |
 | `project.detail` | `project` | One structured project snapshot with bounded TODO, session, and assessment state. |
 | `project.todo_list` | `project` | Bounded TODO state for one visible project, optionally filtered by `updated_at` with `since`/`until`. |
@@ -65,23 +65,21 @@ coordinate with other non-private projects when the user's task calls for it.
 Scope controls discovery and execution: a query outside the caller's scope is
 not listed and is rejected if invoked directly.
 
-The `knowledge` domain currently has `submodule-worktrees` and
-`director-coordination` (executor-owned owner approvals, click -> durable wake ->
-reread -> act -> receipt, restart/handoff reconciliation, stops and enforced
-provider permission checks; it is guidance only and adds no approval path).
-`submodule-worktrees` covers LCR's nested worktree
-layout, safe diagnostics, shared versus worktree-specific configuration, and the
-`extensions.worktreeConfig` migration trap. A short startup instruction points
-agents to this topic before diagnosing submodule dirtiness or changing Git
-configuration. The content is embedded from versioned Markdown in
-`internal/agentquery/knowledge/`; adding knowledge requires a reviewed repository
-change. It is shared across the MCP and native query adapters, including Help
-Chat, without opening arbitrary file access or relying on assistant memory.
-Existing provider sessions need to reload their LCR runtime/context after an
-application update to receive the new guidance. The `managers` topic tells an
-agent how to set up a manager when the user wants something managed: check
-`responsibility.lookup`, start the manager, and propose
-`responsibility.designate` for one operator confirmation.
+The Git view of `project.list` includes the path, name, project kind, presence
+on disk, worktree metadata and cached Git fields for **every** visible row,
+including missing paths and projects with no known Git state. It skips
+briefs, sessions and assessment text. Keep the same view and filters across
+pages. Path order avoids reshuffling when attention changes. Membership can
+still change during a scan. Check distinct paths against `total` and retry
+if the set shifts. The view runs no Git commands and never fetches.
+
+Use `knowledge.list` for the current catalog. Topics are embedded from
+reviewed Markdown in `internal/agentquery/knowledge/` and available through
+both MCP and native queries, including Help Chat. An unknown ID cannot
+select a filesystem path. The `managers` topic covers setup and scheduling.
+The [Integration Manager](responsibility_discovery.md#integration-manager-updates)
+also receives `integration-review` through its own active role lookup.
+Reload the runtime tools after an update to pick up new guidance.
 
 `demo_recording.latest` is intentionally available at `project` scope so a
 lower-authority caller can discover that a recording exists without learning

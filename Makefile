@@ -3,6 +3,8 @@ SHELL := /bin/bash
 APP := lcroom
 APP_NAME := Little Control Room
 GO ?= go
+# Keep generated and local release artifacts in dist/ out of package discovery.
+GO_PACKAGES := ./cmd/... ./internal/...
 GOTOOLCHAIN ?= local
 export GOTOOLCHAIN
 GORELEASER ?= goreleaser
@@ -122,14 +124,14 @@ tidy-check:
 	$(GO) mod tidy -diff
 
 fmt:
-	$(GO) fmt ./...
+	$(GO) fmt $(GO_PACKAGES)
 	gofmt -w ./cmd ./internal
 
 vet:
-	$(GO) vet ./...
+	$(GO) vet $(GO_PACKAGES)
 
 test: vet
-	$(GO) test ./...
+	$(GO) test $(GO_PACKAGES)
 
 model-eval:
 	$(GO) run ./cmd/$(APP) model-eval $(COMMON_FLAGS)

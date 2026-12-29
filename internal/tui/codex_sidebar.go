@@ -2411,10 +2411,6 @@ func embeddedSidebarPreviewRowsWithLimit(text string, style lipgloss.Style, widt
 	return embeddedSidebarWrappedRows(text, style, width)
 }
 
-func embeddedSidebarPreviewText(text string) string {
-	return embeddedSidebarPreviewTextWithLimit(text, embeddedSidebarPreviewTextLimit)
-}
-
 func embeddedSidebarPreviewTextWithLimit(text string, limit int) string {
 	text = strings.Join(strings.Fields(text), " ")
 	if text == "" {

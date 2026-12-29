@@ -879,13 +879,6 @@ func pluralSuffix(count int) string {
 	return "s"
 }
 
-func cleanupChildLabel(count int) string {
-	if count == 1 {
-		return "child"
-	}
-	return "children"
-}
-
 func (d *codexCleanupDialogState) command() string {
 	if d.Provider.Normalized() == codexapp.ProviderCodex {
 		if d.hasOverview() {

@@ -46,8 +46,10 @@ func TestKnowledgeDiscoveryAndReadWithoutProjectData(t *testing.T) {
 			"can be continued only in their exact uncommitted state",
 			"Never commit in a checkout a worker currently holds",
 		},
-		"storage-cleanup": {"df -h .", "storage-cleanup.toml", "worktree.remove", "lsof"},
+		"storage-cleanup":    {"df -h .", "storage-cleanup.toml", "worktree.remove", "lsof"},
+		"integration-review": {"project.list", "next_cursor", "distinct full paths", "partial", "ahead or diverged", "approved duty", "record_project_brief"},
 		"managers": {
+			"integration-review",
 			"we need to manage resources",
 			"responsibility.lookup",
 			"`responsibility.designate`",

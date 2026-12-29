@@ -1124,26 +1124,6 @@ func projectReasonTexts(project ProjectBrief, limit int) []string {
 	return reasons
 }
 
-func shortProjectState(project ProjectBrief) string {
-	parts := []string{string(project.Status)}
-	if project.RepoConflict {
-		parts = append(parts, "conflict")
-	}
-	if project.RepoDirty {
-		parts = append(parts, "dirty")
-	}
-	if sync := repoSyncLabel(project.RepoSyncStatus, project.RepoAheadCount, project.RepoBehindCount); sync != "" {
-		parts = append(parts, sync)
-	}
-	if branch := strings.TrimSpace(project.RepoBranch); branch != "" {
-		parts = append(parts, branch)
-	}
-	if project.SnoozedUntil != nil {
-		parts = append(parts, "snoozed")
-	}
-	return strings.Join(parts, ", ")
-}
-
 func repoSyncLabel(status model.RepoSyncStatus, ahead, behind int) string {
 	switch status {
 	case model.RepoSyncAhead:

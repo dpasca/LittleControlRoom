@@ -1587,10 +1587,6 @@ func (m Model) renderCodexReasoningPickerRow(option codexapp.ReasoningEffortOpti
 	return commandPaletteRowStyle.Width(width).Render("  " + truncateText(row, max(12, width-2)))
 }
 
-func codexModelOptionIndex(models []codexapp.ModelOption, desired string) int {
-	return codexModelOptionIndexForProvider(models, desired, "")
-}
-
 func codexModelOptionIndexForProvider(models []codexapp.ModelOption, desired, desiredProvider string) int {
 	desired = strings.TrimSpace(desired)
 	if desired == "" {

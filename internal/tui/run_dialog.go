@@ -551,10 +551,6 @@ func restartProjectRuntime(manager *projectrun.Manager, req projectrun.StartRequ
 	return snapshot, err
 }
 
-func stopProjectRuntimeAndWait(manager *projectrun.Manager, projectPath string, timeout time.Duration) (projectrun.Snapshot, error) {
-	return stopRuntimeProcessAndWait(manager, projectPath, "", timeout)
-}
-
 func stopProjectRuntimesAndWait(manager *projectrun.Manager, projectPath string, timeout time.Duration) (projectrun.Snapshot, error) {
 	if manager == nil {
 		return projectrun.Snapshot{}, fmt.Errorf("runtime manager unavailable")

@@ -675,12 +675,6 @@ func codexRateLimited429StatusLabel() string {
 	return "Codex rate limited (HTTP 429)"
 }
 
-func isCodexServiceUnavailable503(message string) bool {
-	normalized := normalizeCodexStatusMessage(message)
-	code, ok := extractCodexHTTPStatusCode(normalized)
-	return ok && code == 503 && isCodexResponsesTransportContext(normalized)
-}
-
 func codexServiceUnavailableStatusLabel(code int) string {
 	switch code {
 	case 500:

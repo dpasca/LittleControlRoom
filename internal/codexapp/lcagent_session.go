@@ -1735,10 +1735,6 @@ func (s *lcagentSession) WaitClosed(timeout time.Duration) bool {
 	}
 }
 
-func (s *lcagentSession) startRun(prompt, displayPrompt string) error {
-	return s.startRunWithOptions(prompt, displayPrompt, lcagentRunOptions{})
-}
-
 func (s *lcagentSession) startRunAsync(prompt, displayPrompt string) error {
 	return s.startRunWithOptionsAsync(prompt, displayPrompt, lcagentRunOptions{})
 }
@@ -1786,14 +1782,6 @@ type lcagentPreparedRun struct {
 	browserSessionKey   string
 	browserProfileKey   string
 	browserLaunchMode   browserctl.ManagedLaunchMode
-}
-
-func (s *lcagentSession) startRunWithOptions(prompt, displayPrompt string, opts lcagentRunOptions) error {
-	prepared, err := s.prepareRun(prompt, displayPrompt, opts)
-	if err != nil {
-		return err
-	}
-	return s.launchPreparedRun(prepared)
 }
 
 func (s *lcagentSession) startRunWithOptionsAsync(prompt, displayPrompt string, opts lcagentRunOptions) error {

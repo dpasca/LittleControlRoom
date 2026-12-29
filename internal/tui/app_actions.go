@@ -130,13 +130,6 @@ func spinnerTickCmd() tea.Cmd {
 	})
 }
 
-func onOffLabel(v bool) string {
-	if v {
-		return "ON"
-	}
-	return "OFF"
-}
-
 func (m Model) markProjectSessionSeenCmd(path string, seenAt time.Time, refresh projectInvalidationIntent) tea.Cmd {
 	if m.svc == nil {
 		return nil

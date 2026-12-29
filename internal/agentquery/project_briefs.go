@@ -9,7 +9,7 @@ import (
 
 func (e *Executor) addProjectBriefs(ctx context.Context, query Name, result map[string]any) {
 	reader, ok := e.reader.(projectbrief.Reader)
-	if !ok {
+	if !ok || (query == QueryProjectList && result["view"] == "git") {
 		return
 	}
 	var records []map[string]any

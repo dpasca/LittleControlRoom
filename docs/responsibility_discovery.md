@@ -47,6 +47,29 @@ changes and arrange a backup separately. Restoring the repository recovers
 committed documents. LCR keeps role assignments, permissions, schedules and
 project briefs in its own database.
 
+## Integration Manager updates
+
+LCR ships the [Git review procedure](../internal/agentquery/knowledge/integration-review.md)
+as the `integration-review` knowledge topic. New manager instructions point
+to it. On an updated host, a scheduled Integration Manager check includes
+a reminder to verify the role and use the guide. The manager's own
+`responsibility.lookup` returns the current text in `review_guidance` while
+the designation is active. The same lookup works for manual checks.
+
+This also applies to existing schedules, including checks queued before
+the upgrade. The reminder is added at delivery. LCR still verifies the
+saved duty and exact conversation before submission. It leaves local files,
+custom limits, schedule times, approvals and permissions alone. A narrower
+duty stays narrow. Keep both LCR and the session's runtime tools up to
+date. An older runtime may lack the topic or compact query view.
+
+For a portfolio review the manager pages through `project.list` using
+`view: "git"` and reconciles the distinct paths with the total. The
+attention shortlist can omit quiet projects with unpublished work. Look
+for coverage, unavailable checks and open findings in the brief. The guide
+helps the engineer review the full scope. A delivery receipt alone does
+not certify that the engineer followed the procedure.
+
 ## Set up through an agent
 
 1. The user says something like "we need to manage resources", in any embedded

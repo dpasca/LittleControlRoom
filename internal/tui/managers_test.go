@@ -160,6 +160,19 @@ func TestManagersDialogPrivacyAdoptionAndSchedule(t *testing.T) {
 	if w := got.(Model).wakeupsDialog; w == nil || w.project != dir {
 		t.Fatal("wrong wakeups project")
 	}
+	// A pre-upgrade schedule with a custom duty and no auto-resume gets
+	// today's guidance without changing its saved prompt or permissions.
+	slot := control.NextManagerSlot(args, now)
+	if err := st.ManagerScheduleTick(ctx, slot, nil); err != nil {
+		t.Fatal(err)
+	}
+	message, found, err := st.FindEngineerMessageByOperation(ctx, control.ManagerOccurrenceOperation("approved", slot))
+	if err != nil || !found || message.ManagerAutoResume || message.TargetSessionID != args.SessionID {
+		t.Fatalf("scheduled check: %+v, %v", message, err)
+	}
+	if !strings.HasSuffix(message.Prompt, args.Duty) || !strings.Contains(engineerMessageDeliveryPrompt(message), control.IntegrationReviewHint) {
+		t.Fatalf("expected unchanged custom duty and runtime guidance: %+v", message)
+	}
 }
 
 func TestIntegrationManagerSetupIncludesDailyReview(t *testing.T) {
@@ -202,6 +215,10 @@ func TestIntegrationManagerSetupIncludesDailyReview(t *testing.T) {
 		t.Fatalf("missing schedule step %+v", d)
 	}
 	path := d.rows[0].role.ProjectPath
+	instructions, err := os.ReadFile(filepath.Join(path, "AGENTS.md"))
+	if err != nil || !strings.Contains(string(instructions), control.IntegrationReviewHint) {
+		t.Fatalf("new manager instructions = %q, %v", instructions, err)
+	}
 	if press(tea.KeyCtrlS, "") != nil {
 		t.Fatal("enabled before host binding")
 	}
@@ -278,5 +295,26 @@ func TestManagerLocalZone(t *testing.T) {
 		if got := managerLocalZone(); got != tc.want {
 			t.Fatal(tc, got)
 		}
+	}
+}
+
+func TestIntegrationReviewGuidanceForExistingSchedules(t *testing.T) {
+	// Legacy, custom-scoped duties must remain exact and separately verifiable.
+	const duty = "Review only the release checkout. No messages."
+	message := control.EngineerMessage{
+		OperationID: control.ManagerOccurrenceOperation("approved", time.Now()),
+		ManagerRole: control.IntegrationManagerRole, Prompt: duty, DeliverAt: time.Now(),
+	}
+	prompt := engineerMessageDeliveryPrompt(message)
+	if !strings.Contains(prompt, duty+"\n\n"+control.IntegrationReviewHint) || strings.Contains(prompt, integrationDuty) {
+		t.Fatalf("old approval lost or replaced: %s", prompt)
+	}
+	message.ManagerRole = "resource_manager"
+	if strings.Contains(engineerMessageDeliveryPrompt(message), control.IntegrationReviewHint) {
+		t.Fatal("review guidance leaked into a different role")
+	}
+	message.ManagerRole, message.OperationID = control.IntegrationManagerRole, "ordinary"
+	if strings.Contains(engineerMessageDeliveryPrompt(message), control.IntegrationReviewHint) {
+		t.Fatal("one-off wake received manager instructions")
 	}
 }

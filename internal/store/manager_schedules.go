@@ -360,7 +360,7 @@ func (s *Store) ValidateManagerOccurrence(ctx context.Context, m control.Enginee
 		}
 	}
 	if item.State != "active" || !now.Before(item.Expires) || item.ProjectPath != m.ProjectPath || item.Provider != m.Provider ||
-		item.AutoResume != m.ManagerAutoResume || m.Prompt != prompt ||
+		item.Role != m.ManagerRole || item.AutoResume != m.ManagerAutoResume || m.Prompt != prompt ||
 		m.EngineerModelSelection != (control.EngineerModelSelection{}) || m.Unattended != nil ||
 		m.SessionMode != control.SessionModeResumeOrNew || m.FollowCurrentSession || m.Reveal ||
 		item.SessionID != m.TargetSessionID || m.OperationID != control.ManagerOccurrenceOperation(id, m.DeliverAt) {

@@ -217,19 +217,6 @@ func (m *Model) moveCodexSlashSelection(delta int) bool {
 	return true
 }
 
-func (m *Model) applySelectedCodexSlashSuggestion() bool {
-	suggestion, ok := m.selectedCodexSlashSuggestion()
-	if !ok {
-		return false
-	}
-	m.codexInput.SetValue(suggestion.Insert)
-	m.codexInput.CursorEnd()
-	m.persistVisibleCodexDraft()
-	m.syncCodexComposerSize()
-	m.syncCodexSlashSelection()
-	return true
-}
-
 // codexSlashCycleFallback is the list CycleSuggestion widens to when the
 // filtered list has collapsed. For a /style command that must be every
 // discovered style, not the command-name list, or cycling cannot reach a style
@@ -352,10 +339,6 @@ func (m Model) renderCodexSlashSuggestionRow(s codexslash.Suggestion, selected b
 		return commandPaletteSelectStyle.Render(row)
 	}
 	return commandPaletteRowStyle.Render(row)
-}
-
-func codexSlashSuggestionIndex(suggestions []codexslash.Suggestion, raw string) int {
-	return slashcmd.SuggestionIndex(suggestions, raw)
 }
 
 func (m Model) parseCodexSlash(input string) (codexslash.Invocation, error) {

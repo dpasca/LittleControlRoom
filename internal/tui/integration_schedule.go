@@ -16,9 +16,9 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const integrationRole = "integration_manager"
+const integrationRole = control.IntegrationManagerRole
 
-const integrationDuty = "Review visible Git work and worktrees read-only. Track dirty, unmerged and unpushed changes until integrated, backed up or explicitly held with owner, reason and retry trigger. Follow up with the responsible directors via exact LCR sessions. After a missed trigger or a day without a director response, raise one actionable owner_card on /boards. Reuse existing requests. Respect privacy, approvals and holds. Record coverage and gaps in your brief."
+const integrationDuty = "Use LCR’s integration-review guide to check all visible Git projects and worktrees read-only. Track dirty, unmerged and unpushed work. Report coverage and gaps. Follow up with exact director sessions. After a missed trigger or a day without a reply, raise one desk card. Reuse requests and respect privacy, approvals and holds."
 
 func (r managerRow) canSchedule(now time.Time) bool {
 	return r.eligible && r.role.Role == integrationRole && r.state(now) == "active"

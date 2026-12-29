@@ -1860,14 +1860,6 @@ func (m Model) currentPlaywrightPolicy() browserctl.Policy {
 	return m.currentSettingsBaseline().PlaywrightPolicy.Normalize()
 }
 
-func isCodexSessionFormat(format string) bool {
-	return providerForSessionFormat(format) == codexapp.ProviderCodex
-}
-
-func isOpenCodeSessionFormat(format string) bool {
-	return providerForSessionFormat(format) == codexapp.ProviderOpenCode
-}
-
 func providerForSessionFormat(format string) codexapp.Provider {
 	switch strings.TrimSpace(format) {
 	case "modern", "legacy":

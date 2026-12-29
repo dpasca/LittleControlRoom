@@ -724,17 +724,9 @@ func (m Model) applyMergeConflictResolveTargetMsg(msg mergeConflictResolveTarget
 	return m.launchMergeConflictResolverWithProvider(msg.project, msg.provider)
 }
 
-func (m Model) launchMergeConflictResolver(project model.ProjectSummary) (tea.Model, tea.Cmd) {
-	return m.launchMergeConflictResolverWithProvider(project, m.configuredConflictResolverProvider())
-}
-
 func (m Model) launchMergeConflictResolverWithProvider(project model.ProjectSummary, provider codexapp.Provider) (tea.Model, tea.Cmd) {
 	provider = normalizedConflictResolverProvider(provider)
 	return m.launchParallelMergeConflictResolver(project, provider, mergeConflictResolvePrompt(project))
-}
-
-func (m Model) launchGitlinkConflictResolver(parent model.ProjectSummary, target service.GitlinkConflictResolveTarget) (tea.Model, tea.Cmd) {
-	return m.launchGitlinkConflictResolverWithProvider(parent, target, m.configuredConflictResolverProvider())
 }
 
 func (m Model) launchGitlinkConflictResolverWithProvider(parent model.ProjectSummary, target service.GitlinkConflictResolveTarget, provider codexapp.Provider) (tea.Model, tea.Cmd) {

@@ -649,15 +649,6 @@ func (m *Model) closeCPURemediationEditor(status string) {
 	}
 }
 
-func (m Model) startCPURemediationTask() (tea.Model, tea.Cmd) {
-	processes := m.cpuRemediationProcesses()
-	if len(processes) == 0 {
-		m.status = "No CPU processes to hand to an engineer"
-		return m, nil
-	}
-	return m.startCPURemediationTaskWithPrompt(processes, m.cpuRemediationPrompt(processes, cpuRemediationScopeScoped))
-}
-
 func (m Model) startCPURemediationTaskWithPrompt(processes []procinspect.CPUProcess, prompt string) (tea.Model, tea.Cmd) {
 	if len(processes) == 0 {
 		m.status = "No CPU processes to hand to an engineer"
@@ -757,10 +748,6 @@ func cpuRemediationTaskLaunchPrompt(title, prompt string) string {
 		strings.TrimSpace(prompt),
 	}
 	return strings.Join(lines, "\n")
-}
-
-func (m Model) cpuRemediationProcesses() []procinspect.CPUProcess {
-	return m.cpuRemediationProcessesForScope(cpuRemediationScopeScoped)
 }
 
 func (m Model) cpuRemediationProcessesForScope(scope cpuRemediationScope) []procinspect.CPUProcess {

@@ -1014,10 +1014,6 @@ func (s *Service) NewBossUtilityJSONRunner() (llm.JSONSchemaRunner, string, conf
 	}
 }
 
-func configuredBossAssistantModel(cfg config.AppConfig) string {
-	return configuredBossHelmModelForBackend(cfg, cfg.EffectiveBossChatBackend())
-}
-
 // correctModelForBackend is the last line of defence against a provider/model
 // divergence reaching the provider as a doomed request.
 //

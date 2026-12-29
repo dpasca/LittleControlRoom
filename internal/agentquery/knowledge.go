@@ -1,29 +1,19 @@
 package agentquery
 
 import (
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"fmt"
+
+	"lcroom/internal/control"
 )
 
 // KnowledgeInstructions stays short enough for startup context. Detailed,
 // versioned guidance is loaded on demand through the shared query registry.
 const KnowledgeInstructions = "LCR provides built-in operating guidance through the knowledge query domain (knowledge.list and knowledge.get). Before heavy builds or disk cleanup, read storage-cleanup. Before diagnosing submodule dirtiness or changing Git worktree configuration, read the submodule-worktrees topic. LCR can prepare submodules as nested linked worktrees with shared Git configuration; a config write through a task gitdir can affect the canonical checkout and other tasks. Inspect extensions.worktreeConfig and config origins before proposing a repair. To bring a reused submodule worktree up to the parent's pinned gitlink after a merge or pull, propose the git.submodule_align control; do not run git checkout in the shared submodule yourself. When coordinating owner approvals, release gates or other directors, or after any restart, resume or /handoff of such a session, read the director-coordination topic: the executing director owns one approval location and rereads the whole saved owner answer, including conditional notes, before acting; saved answers and pending operation IDs are reconciled before resending; explicit stops and required confirmations hold, while end_turn with a requested continuation is not a stop; and a messaging or collaboration permission is not itself authorization for external writes that the provider's own approval checks gate. Before merging an accepted worker result you will continue, read task-merge-continue. When the user wants an ongoing concern managed or watched, such as resources, read managers."
 
-//go:embed knowledge/submodule-worktrees.md
-var submoduleWorktreesKnowledge string
-
-//go:embed knowledge/director-coordination.md
-var directorCoordinationKnowledge string
-
-//go:embed knowledge/task-merge-continue.md
-var taskMergeContinueKnowledge string
-
-//go:embed knowledge/storage-cleanup.md
-var storageCleanupKnowledge string
-
-//go:embed knowledge/managers.md
-var managersKnowledge string
+//go:embed knowledge/*.md
+var knowledgeFiles embed.FS
 
 type knowledgeTopic struct {
 	ID      string `json:"id"`
@@ -52,24 +42,11 @@ func knowledgeTopics() []knowledgeTopic {
 		ID:      "managers",
 		Title:   "Managers for ongoing responsibilities",
 		Summary: "When the user wants something managed or watched over time, find or set up a manager project: check responsibility.lookup, start the manager session, propose responsibility.designate for one operator approval. Worked example: a resource_manager observing disk, memory and CPU.",
+	}, {
+		ID:      control.IntegrationReviewTopic,
+		Title:   "Integration Manager review",
+		Summary: "Reconcile visible Git projects and worktrees, verify unpushed work, report incomplete coverage and follow up within the approved duty.",
 	}}
-}
-
-// knowledgeBody maps an exact topic id to its embedded Markdown and source.
-func knowledgeBody(id string) (markdown, source string, ok bool) {
-	switch id {
-	case "submodule-worktrees":
-		return submoduleWorktreesKnowledge, "internal/agentquery/knowledge/submodule-worktrees.md", true
-	case "director-coordination":
-		return directorCoordinationKnowledge, "internal/agentquery/knowledge/director-coordination.md", true
-	case "task-merge-continue":
-		return taskMergeContinueKnowledge, "internal/agentquery/knowledge/task-merge-continue.md", true
-	case "storage-cleanup":
-		return storageCleanupKnowledge, "internal/agentquery/knowledge/storage-cleanup.md", true
-	case "managers":
-		return managersKnowledge, "internal/agentquery/knowledge/managers.md", true
-	}
-	return "", "", false
 }
 
 func knowledgeCapability(name Name) Capability {
@@ -101,13 +78,15 @@ func readKnowledge(name Name, raw json.RawMessage) (map[string]any, error) {
 	if err := decodeStrict(raw, &args); err != nil {
 		return nil, err
 	}
-	markdown, source, ok := knowledgeBody(args.Topic)
-	if !ok {
-		return nil, fmt.Errorf("unknown knowledge topic %q; use knowledge.list", args.Topic)
-	}
 	for _, topic := range knowledgeTopics() {
 		if topic.ID == args.Topic {
-			return map[string]any{"topic": topic, "markdown": markdown, "source": source}, nil
+			// Only registered IDs can select an embedded file.
+			path := "knowledge/" + topic.ID + ".md"
+			body, err := knowledgeFiles.ReadFile(path)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"topic": topic, "markdown": string(body), "source": "internal/agentquery/" + path}, nil
 		}
 	}
 	return nil, fmt.Errorf("unknown knowledge topic %q; use knowledge.list", args.Topic)

@@ -18,15 +18,6 @@ func (m *Model) ensureBrowserController() *browserctl.Controller {
 	return m.browserController
 }
 
-func (m *Model) refreshBrowserLeaseSnapshot() {
-	controller := m.ensureBrowserController()
-	if controller == nil {
-		m.browserLeaseSnapshot = browserctl.ControllerSnapshot{}
-		return
-	}
-	m.browserLeaseSnapshot = controller.Snapshot()
-}
-
 func (m *Model) observeManagedBrowserLease(projectPath string, snapshot codexapp.Snapshot) {
 	controller := m.ensureBrowserController()
 	if controller == nil {
@@ -87,16 +78,6 @@ func (m *Model) takeOverManagedBrowserLease(ref browserctl.SessionRef) browserct
 	result := controller.TakeOverInteractive(ref)
 	m.browserLeaseSnapshot = result.Snapshot
 	return result
-}
-
-func (m *Model) releaseManagedBrowserLease(ref browserctl.SessionRef) browserctl.ControllerSnapshot {
-	controller := m.ensureBrowserController()
-	if controller == nil {
-		return browserctl.ControllerSnapshot{}
-	}
-	snapshot := controller.ReleaseInteractive(ref)
-	m.browserLeaseSnapshot = snapshot
-	return snapshot
 }
 
 func managedBrowserLeaseRef(provider codexapp.Provider, projectPath, threadID string) browserctl.SessionRef {

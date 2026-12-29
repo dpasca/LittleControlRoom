@@ -38,14 +38,3 @@ func bossBooleanSchema(description string) map[string]any {
 	}
 	return schema
 }
-
-func bossStringArraySchema(description string) map[string]any {
-	schema := map[string]any{
-		"type":  "array",
-		"items": map[string]any{"type": "string"},
-	}
-	if description != "" {
-		schema["description"] = description
-	}
-	return schema
-}
