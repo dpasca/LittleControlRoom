@@ -10,6 +10,14 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func managedProcessStart(pid int) time.Time {
+	info, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil || info == nil || int(info.Proc.P_pid) != pid {
+		return time.Time{}
+	}
+	return time.Unix(info.Proc.P_starttime.Unix())
+}
+
 // The launcher writes its reservation immediately before exec, preserving
 // the PID and kernel start time. A later birth means the PID was reused.
 func matchesGuardedProcess(owner managedBrowserLaunchOwner) bool {

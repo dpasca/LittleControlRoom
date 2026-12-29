@@ -161,9 +161,33 @@ func exclusiveRestartSession(dataDir string, expected ManagedPlaywrightState) bo
 			found = state.ProfileKey == expected.ProfileKey && state.Provider == expected.Provider &&
 				state.ProjectPath == expected.ProjectPath && state.MCPPID == expected.MCPPID && state.OwnerPID == expected.OwnerPID &&
 				state.BrowserPID == expected.BrowserPID
-		} else if state.ProfileKey == expected.ProfileKey && managedPlaywrightStateIsActive(state) {
+		} else if state.ProfileKey == expected.ProfileKey && competingRestartSession(dataDir, state) {
 			return false
 		}
 	}
 	return found
+}
+
+// Old Playwright session files outlive their launchers. Only discount a
+// launcher PID if the kernel proves it was assigned after both timestamps.
+// Never relax browser ownership, lock checks or cleanup protections.
+func competingRestartSession(dataDir string, state ManagedPlaywrightState) bool {
+	if processIsAlive(state.BrowserPID) {
+		return true
+	}
+	for _, pid := range []int{state.OwnerPID, state.MCPPID} {
+		if !processIsAlive(pid) {
+			continue
+		}
+		path := filepath.Join(managedPlaywrightRootDir(dataDir), "sessions", state.SessionKey, "state.json")
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() || state.UpdatedAt.IsZero() || info.ModTime().IsZero() {
+			return true
+		}
+		start := managedProcessStart(pid)
+		if !start.After(state.UpdatedAt.Add(time.Second)) || !start.After(info.ModTime().Add(time.Second)) {
+			return true
+		}
+	}
+	return false
 }

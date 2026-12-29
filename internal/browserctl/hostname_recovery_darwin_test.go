@@ -207,6 +207,9 @@ func TestRestartLiveBrowserAfterHostnameChange(t *testing.T) {
 				}
 			}
 			putState()
+			if tc == "same session" {
+				writeRecycledLauncher(t, data, state.ProfileKey)
+			}
 			owner.Host = "previous-name.local"
 			if tc == "PID reused" {
 				owner.LaunchedAt = owner.LaunchedAt.Add(-time.Hour)
@@ -311,5 +314,50 @@ func TestRestartLiveBrowserAfterHostnameChange(t *testing.T) {
 				t.Fatal("unexpected exit")
 			}
 		})
+	}
+}
+
+func writeRecycledLauncher(t *testing.T, data, profile string) ManagedPlaywrightState {
+	t.Helper()
+	old := time.Now().Add(-24 * time.Hour)
+	s := ManagedPlaywrightState{SessionKey: "prior", ProfileKey: profile, OwnerPID: os.Getpid(), UpdatedAt: old}
+	if err := writeManagedPlaywrightStateFor(data, s.SessionKey, s); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(managedPlaywrightRootDir(data), "sessions", s.SessionKey, "state.json")
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestCompetingRestartSessionPIDReuse(t *testing.T) {
+	data, _ := managedLifetimeDataDir(t, "fixture")
+	s := writeRecycledLauncher(t, data, "fixture")
+	if competingRestartSession(data, s) {
+		t.Fatal("unrelated reused owner PID blocked recovery")
+	}
+	s.MCPPID, s.OwnerPID = s.OwnerPID, 0
+	if competingRestartSession(data, s) {
+		t.Fatal("unrelated reused MCP PID blocked recovery")
+	}
+	s.BrowserPID = os.Getpid()
+	if !competingRestartSession(data, s) {
+		t.Fatal("ignored live browser")
+	}
+	s.BrowserPID = 0
+	old := s.UpdatedAt
+	for _, stamp := range []time.Time{{}, time.Now(), managedProcessStart(os.Getpid())} {
+		s.UpdatedAt = stamp
+		if !competingRestartSession(data, s) {
+			t.Fatal("ignored ambiguous or live launcher")
+		}
+	}
+	s.UpdatedAt = old
+	if err := writeManagedPlaywrightStateFor(data, s.SessionKey, s); err != nil {
+		t.Fatal(err)
+	}
+	if !competingRestartSession(data, s) {
+		t.Fatal("ignored fresh state file")
 	}
 }
