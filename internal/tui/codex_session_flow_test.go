@@ -221,7 +221,7 @@ func TestEnterRestoresHiddenLiveCodexSessionFromFocusedProjectList(t *testing.T)
 	if got.codexPendingOpen != nil {
 		t.Fatalf("codexPendingOpen = %#v, want nil when restoring a live session", got.codexPendingOpen)
 	}
-	if got.status != "Embedded Codex session reopened. Alt+Up hides it." {
+	if got.status != "Embedded Codex session reopened. alt+up hides it." {
 		t.Fatalf("status = %q, want live restore notice", got.status)
 	}
 	if len(requests) != 1 {

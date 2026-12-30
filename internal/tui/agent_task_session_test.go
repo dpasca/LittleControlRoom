@@ -175,7 +175,7 @@ func TestAgentTaskLCAgentCloseAndEnterResumesSameThread(t *testing.T) {
 	m.rebuildProjectList(task.WorkspacePath)
 	updated, closeCmd := m.updateCodexMode(tea.KeyMsg{Type: tea.KeyCtrlC})
 	if closeCmd == nil {
-		t.Fatal("Ctrl+C did not close the idle worker")
+		t.Fatal("ctrl+c did not close the idle worker")
 	}
 	m = updated.(Model)
 	closed, ok := closeCmd().(codexActionMsg)

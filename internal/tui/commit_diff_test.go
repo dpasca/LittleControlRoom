@@ -95,7 +95,7 @@ func TestViewWithCommitPreviewRespectsHeight(t *testing.T) {
 	if strings.Contains(rendered, "Branch: master") {
 		t.Fatalf("View() should fold branch metadata into the commit preview title: %q", rendered)
 	}
-	if !strings.Contains(rendered, "Enter") || !strings.Contains(rendered, "commit") || !strings.Contains(rendered, "Alt+Enter") || !strings.Contains(rendered, "commit & push") || !strings.Contains(rendered, "Esc") || !strings.Contains(rendered, "cancel") {
+	if !strings.Contains(rendered, "Enter") || !strings.Contains(rendered, "commit") || !strings.Contains(rendered, "alt+enter") || !strings.Contains(rendered, "commit & push") || !strings.Contains(rendered, "Esc") || !strings.Contains(rendered, "cancel") {
 		t.Fatalf("View() missing commit dialog actions: %q", rendered)
 	}
 	lines := strings.Split(rendered, "\n")
@@ -165,7 +165,7 @@ func TestViewWithCommitPreviewShowsRecommendedUntrackedFiles(t *testing.T) {
 	if !strings.Contains(rendered, "Will also stage 1 AI-recommended untracked file before commit.") {
 		t.Fatalf("renderCommitPreviewContent() should show the AI staging warning: %q", rendered)
 	}
-	if !strings.Contains(rendered, "Alt+Enter") || !strings.Contains(rendered, "push unavailable") {
+	if !strings.Contains(rendered, "alt+enter") || !strings.Contains(rendered, "push unavailable") {
 		t.Fatalf("renderCommitPreviewContent() should show disabled push action when push is unavailable: %q", rendered)
 	}
 }
@@ -1545,8 +1545,8 @@ func TestBacktickOpensAndHidesHelpChat(t *testing.T) {
 	if !strings.Contains(rendered, "/new clear") {
 		t.Fatalf("chat overlay should advertise /new clear: %q", rendered)
 	}
-	if strings.Contains(rendered, "Ctrl+L") {
-		t.Fatalf("chat overlay should not advertise the uncommon Ctrl+L shortcut: %q", rendered)
+	if strings.Contains(rendered, "ctrl+l") {
+		t.Fatalf("chat overlay should not advertise the uncommon ctrl+l shortcut: %q", rendered)
 	}
 
 	updated, cmd = got.updateHelpChatModeKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'`'}})
@@ -2199,7 +2199,7 @@ func TestViewWithDiffScreenUsesFullBody(t *testing.T) {
 	if !strings.Contains(rendered, "HEAD image") || !strings.Contains(rendered, "Working tree image") {
 		t.Fatalf("View() should render image diff labels: %q", rendered)
 	}
-	if !strings.Contains(rendered, "Alt+Up") || !strings.Contains(rendered, "stage") || !strings.Contains(rendered, "unified") {
+	if !strings.Contains(rendered, "alt+up") || !strings.Contains(rendered, "stage") || !strings.Contains(rendered, "unified") {
 		t.Fatalf("View() should render the highlighted diff footer legend: %q", rendered)
 	}
 	if strings.Contains(rendered, "ATTN  ASSESS") || strings.Contains(rendered, "Attention reasons") {
@@ -2239,7 +2239,7 @@ func TestDiffScreenKeepsActionHintsInFooterOnly(t *testing.T) {
 	}
 	top := lines[0]
 	footer := lines[len(lines)-1]
-	for _, unexpected := range []string{"Alt+F", "Enter open", "Esc close", "f filter", "b boss"} {
+	for _, unexpected := range []string{"alt+f", "Enter open", "Esc close", "f filter", "b boss"} {
 		if strings.Contains(top, unexpected) {
 			t.Fatalf("top status should not advertise action hint %q: %q", unexpected, top)
 		}
@@ -2247,7 +2247,7 @@ func TestDiffScreenKeepsActionHintsInFooterOnly(t *testing.T) {
 	if !strings.Contains(top, "Diff split") || !strings.Contains(top, "focus: diff") {
 		t.Fatalf("top status should keep compact diff state, got %q", top)
 	}
-	for _, want := range []string{"Enter open", "Alt+F folder", "Esc close"} {
+	for _, want := range []string{"Enter open", "alt+f folder", "Esc close"} {
 		if !strings.Contains(footer, want) {
 			t.Fatalf("diff footer should advertise %q, got %q", want, footer)
 		}
@@ -2762,7 +2762,7 @@ func TestDiffModeAltFRevealsSelectedFileInFolder(t *testing.T) {
 	updated, cmd := m.updateDiffMode(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}, Alt: true})
 	got := updated.(Model)
 	if cmd == nil {
-		t.Fatalf("Alt+F should queue a containing-folder open command")
+		t.Fatalf("alt+f should queue a containing-folder open command")
 	}
 	if got.diffView == nil {
 		t.Fatalf("opening a folder should leave the diff view visible")

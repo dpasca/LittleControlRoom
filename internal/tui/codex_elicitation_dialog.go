@@ -109,7 +109,7 @@ func (m Model) renderCodexElicitationDialogContent(snapshot codexapp.Snapshot, r
 		renderDialogAction("Enter", acceptLabel, commitActionKeyStyle, commitActionTextStyle),
 		renderDialogAction("d", "decline", cancelActionKeyStyle, cancelActionTextStyle),
 		renderDialogAction("c", "cancel", cancelActionKeyStyle, cancelActionTextStyle),
-		renderDialogAction("Alt+Up", "hide", navigateActionKeyStyle, navigateActionTextStyle),
+		renderDialogAction("alt+up", "hide", navigateActionKeyStyle, navigateActionTextStyle),
 	)
 	lines = append(lines, renderCodexElicitationActionLines(width, actions)...)
 	return strings.Join(lines, "\n")

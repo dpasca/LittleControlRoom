@@ -1745,8 +1745,8 @@ func TestRenderFooterHiddenCodexPrefersEnterOverAltUpRestore(t *testing.T) {
 	if !strings.Contains(rendered, "Enter Codex") {
 		t.Fatalf("renderFooter() should keep Enter as the main Codex action: %q", rendered)
 	}
-	if strings.Contains(rendered, "Alt+Up restore") {
-		t.Fatalf("renderFooter() should not advertise Alt+Up restore in the main view: %q", rendered)
+	if strings.Contains(rendered, "alt+up restore") {
+		t.Fatalf("renderFooter() should not advertise alt+up restore in the main view: %q", rendered)
 	}
 }
 

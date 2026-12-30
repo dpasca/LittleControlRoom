@@ -8,7 +8,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// Alt+L opens a small picker for the embedded transcript detail level instead
+// alt+l opens a small picker for the embedded transcript detail level instead
 // of cycling blindly through four states.
 
 type codexDetailPickerState struct {

@@ -219,7 +219,7 @@ func (m Model) applyExternalControlProposalLoaded(msg externalControlProposalLoa
 		serialFollowUpPreview:     msg.serialFollowUpPreview,
 		workerDelegationEligible:  msg.workerDelegationEligible,
 	}
-	m.status = "Agent request waiting; current input remains active until Ctrl+G opens review"
+	m.status = "Agent request waiting; current input remains active until ctrl+g opens review"
 	return m, nil
 }
 
@@ -293,16 +293,6 @@ func (m Model) openExternalControlConfirmationReview() (tea.Model, tea.Cmd) {
 		return m, m.refreshAcceptedFollowUpPreviewCmd(confirmation.operation.ID)
 	}
 	return m, nil
-}
-
-func (m Model) renderExternalControlPendingNotice() string {
-	if !m.externalControlReviewWaiting() {
-		return ""
-	}
-	return joinFooterSegments(
-		renderFooterAlert("Agent request waiting"),
-		renderFooterActionList(footerPrimaryAction("ctrl+g", "review")),
-	)
 }
 
 func (m Model) updateExternalControlConfirmationMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {

@@ -219,7 +219,7 @@ var specs = []Spec{
 	{Name: "browsers", Usage: "/browsers", Summary: "List running managed browsers and close stray ones"},
 	{Name: "stop", Usage: "/stop", Summary: "Stop the selected project's managed runtime"},
 	{Name: "diff", Usage: "/diff", Summary: "Open a full-screen diff for the selected project"},
-	{Name: "commit", Usage: "/commit [message]", Summary: "Preview a commit; Alt+Enter also pushes when available"},
+	{Name: "commit", Usage: "/commit [message]", Summary: "Preview a commit; alt+enter also pushes when available"},
 	{Name: "push", Usage: "/push", Summary: "Push the selected project when its branch is ahead"},
 	{Name: "pull", Usage: "/pull [cancel]", Summary: "Pull the selected project with progress, or cancel its active pull"},
 	{Name: "resolve", Usage: "/resolve", Summary: "Resolve merge conflicts in the background with project-row progress"},

@@ -194,7 +194,7 @@ func TestVisibleClaudeCtrlCDimsClosedSessionInCachedRenderPath(t *testing.T) {
 		codexInput:           newCodexTextarea(),
 		codexViewport:        viewport.New(0, 0),
 		// The real app delivers snapshots into this cache, and render paths read
-		// only from it. Ctrl+C must not leave a live-looking entry behind.
+		// only from it. ctrl+c must not leave a live-looking entry behind.
 		codexSnapshots: map[string]codexapp.Snapshot{projectPath: snapshot},
 		width:          100,
 		height:         24,
@@ -532,7 +532,7 @@ func TestVisibleCodexCtrlCDoesNotInterruptExternalBusySession(t *testing.T) {
 	if session.interrupted {
 		t.Fatalf("session should not be interrupted")
 	}
-	for _, want := range []string{"belongs to another process", "Ctrl+C here cannot stop it", "read-only view"} {
+	for _, want := range []string{"belongs to another process", "ctrl+c here cannot stop it", "read-only view"} {
 		if !strings.Contains(got.status, want) {
 			t.Fatalf("status = %q, want %q", got.status, want)
 		}
@@ -1989,7 +1989,7 @@ func TestNormalModeEnterPrefersLiveEmbeddedProviderOverStoredLatestProvider(t *t
 	if got.codexVisibleProject != "/tmp/demo" {
 		t.Fatalf("codexVisibleProject = %q, want /tmp/demo", got.codexVisibleProject)
 	}
-	if got.status != "Embedded Codex session reopened. Alt+Up hides it." {
+	if got.status != "Embedded Codex session reopened. alt+up hides it." {
 		t.Fatalf("status = %q, want live Codex reopen status", got.status)
 	}
 	if len(requests) != 1 {
@@ -2048,7 +2048,7 @@ func TestNormalModeEnterReusesLiveEmbeddedSessionWhenSnapshotIsContended(t *test
 	if got.codexVisibleProject != "/tmp/demo" {
 		t.Fatalf("codexVisibleProject = %q, want /tmp/demo", got.codexVisibleProject)
 	}
-	if got.status != "Embedded Codex session reopened. Alt+Up hides it." {
+	if got.status != "Embedded Codex session reopened. alt+up hides it." {
 		t.Fatalf("status = %q, want live Codex reopen status", got.status)
 	}
 	if len(requests) != 1 {

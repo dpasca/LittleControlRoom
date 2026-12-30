@@ -1891,7 +1891,7 @@ func embeddedSessionOpenStatus(req codexapp.LaunchRequest, threadIDsToAvoid map[
 
 func embeddedSessionOpenedStatus(action string, revealOnOpen bool) string {
 	if revealOnOpen {
-		return action + ". Alt+Up hides it."
+		return action + ". alt+up hides it."
 	}
 	return action + " in the background."
 }
@@ -1906,7 +1906,7 @@ func embeddedSessionOpenStatusAlongsideExternal(status string, provider codexapp
 
 func embeddedSessionReconnectStatus(req codexapp.LaunchRequest, snapshot codexapp.Snapshot) string {
 	if snapshot.IsClaudeSubagent() {
-		return "Reopened read-only Claude Code subagent transcript. Alt+Up hides it."
+		return "Reopened read-only Claude Code subagent transcript. alt+up hides it."
 	}
 	provider := req.Provider.Normalized()
 	if provider == "" {
@@ -1920,7 +1920,7 @@ func embeddedSessionReconnectStatus(req codexapp.LaunchRequest, snapshot codexap
 	if snapshot.BusyExternal {
 		return "Reconnected embedded " + label + " session" + sessionLabel + ". It is already active in another process, so the embedded view is read-only until it finishes."
 	}
-	return "Reconnected embedded " + label + " session" + sessionLabel + ". Alt+Up hides it."
+	return "Reconnected embedded " + label + " session" + sessionLabel + ". alt+up hides it."
 }
 
 func (m Model) submitVisibleCodexCmd(draft codexDraft) tea.Cmd {

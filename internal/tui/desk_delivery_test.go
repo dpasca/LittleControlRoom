@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"lcroom/internal/codexapp"
 	"lcroom/internal/control"
 	"lcroom/internal/events"
@@ -45,8 +47,8 @@ func TestDeskActionThroughMailbox(t *testing.T) {
 				}
 				next, _ := m.update(loaded)
 				m = next.(Model)
-				if strings.Contains(m.renderTopStatusLine(160), "alt+d · Decisions (1)") != (want == 1) {
-					t.Fatal(m.renderTopStatusLine(160))
+				if strings.Contains(m.attentionLine(160), "alt+d · Decisions (1)") != (want == 1) {
+					t.Fatal(m.attentionLine(160))
 				}
 			}
 			poll(1)
@@ -156,5 +158,40 @@ func TestDeskActionThroughMailbox(t *testing.T) {
 				t.Fatal("replayed", replay.err)
 			}
 		})
+	}
+}
+
+func TestDeskDividerPreservesHeaderAndGeometry(t *testing.T) {
+	m, _ := wakeupsTestModel(t)
+	m.width, m.height = 120, 36
+	header := m.renderTopStatusLine(m.width)
+	pane := m.renderFramedPane("Project row", m.width, 7, true)
+	if m.withAttentionBorder(pane, m.width) != pane {
+		t.Fatal("idle divider changed")
+	}
+	m.deskDecisions = 3
+	m.humanBlocks = []model.HumanBlock{{ID: 1, Project: "/fixture", Message: "Confirm device"}}
+	m.externalControlConfirmation = &externalControlConfirmationState{}
+	if got := m.renderTopStatusLine(m.width); got != header {
+		t.Fatalf("alerts displaced header: %q", got)
+	}
+	for _, width := range []int{32, 72, 120} {
+		for _, original := range []string{m.renderFramedPane("Project row", width, 7, true), m.renderHFramedPane("Transcript", width, 7, true)} {
+			shown := m.withAttentionBorder(original, width)
+			first, rest, _ := strings.Cut(shown, "\n")
+			_, want, _ := strings.Cut(original, "\n")
+			if lipgloss.Width(first) != width || rest != want {
+				t.Fatalf("pane resized or overwritten %d %q", width, shown)
+			}
+			for _, key := range []string{"alt+d", "ctrl+g", "alt+w"} {
+				if !strings.Contains(ansi.Strip(first), key) {
+					t.Fatalf("missing %s at width %d in %q", key, width, first)
+				}
+			}
+		}
+	}
+	m.humanBlocks[0].Request = "control:" + m.externalControlConfirmation.operation.ID
+	if line := m.attentionLine(120); strings.Contains(line, "alt+w") || !strings.Contains(line, "ctrl+g") {
+		t.Fatalf("double warning %q", line)
 	}
 }

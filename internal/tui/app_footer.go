@@ -131,9 +131,9 @@ func (m Model) renderFooter(width int) string {
 		return m.renderModalFooter(width, label, supplementSegments...)
 	}
 	if m.cloneProjectDialog != nil {
-		label := "Clone project: Enter clone, Tab next, Alt+1..3 recent, Esc cancel"
+		label := "Clone project: Enter clone, Tab next, alt+1..3 recent, Esc cancel"
 		if len(m.cloneProjectDialog.PathInput.MatchedSuggestions()) > 0 {
-			label = "Clone project: Enter clone, Right complete path, Alt+1..8 pick, Esc cancel"
+			label = "Clone project: Enter clone, Right complete path, alt+1..8 pick, Esc cancel"
 		}
 		if m.cloneProjectDialog.Submitting {
 			label = "Clone project: cloning in background, Esc cancel"
@@ -141,12 +141,12 @@ func (m Model) renderFooter(width int) string {
 		return m.renderModalFooter(width, label, supplementSegments...)
 	}
 	if m.newProjectDialog != nil {
-		label := "New project: Enter create/add, Space toggle git, Alt+1..3 recent, Esc cancel"
+		label := "New project: Enter create/add, Space toggle git, alt+1..3 recent, Esc cancel"
 		if m.newProjectDialog.Selected == newProjectFieldCloneRepository {
 			label = "New project: Enter open clone workflow, Tab next, Esc cancel"
 		}
 		if m.newProjectDialog.Selected != newProjectFieldCloneRepository && len(m.newProjectDialog.PathInput.MatchedSuggestions()) > 0 {
-			label = "New project: Enter create/add, Right complete path, Alt+1..8 pick, Space git, Esc cancel"
+			label = "New project: Enter create/add, Right complete path, alt+1..8 pick, Space git, Esc cancel"
 		}
 		if m.newProjectDialog.Submitting {
 			label = "New project: applying..."
@@ -665,9 +665,9 @@ func commitPreviewReadyStatus(preview service.CommitPreview) string {
 	}
 	canPush := preview.CanPush
 	if canPush {
-		return prefix + " Enter commit, Alt+Enter commit & push, d diff, Esc cancel"
+		return prefix + " Enter commit, alt+enter commit & push, d diff, Esc cancel"
 	}
-	return prefix + " Enter commit, Alt+Enter unavailable, d diff, Esc cancel"
+	return prefix + " Enter commit, alt+enter unavailable, d diff, Esc cancel"
 }
 
 func commitPreviewAIStatusText(preview service.CommitPreview) string {
@@ -925,9 +925,9 @@ func renderCommitTodoCompletions(items []commitTodoItem, selected, width, limit 
 func renderCommitPreviewActions(canPush bool) string {
 	actions := []string{renderDialogAction("Enter", "commit", commitActionKeyStyle, commitActionTextStyle)}
 	if canPush {
-		actions = append(actions, renderDialogAction("Alt+Enter", "commit & push", pushActionKeyStyle, pushActionTextStyle))
+		actions = append(actions, renderDialogAction("alt+enter", "commit & push", pushActionKeyStyle, pushActionTextStyle))
 	} else {
-		actions = append(actions, renderDialogAction("Alt+Enter", "push unavailable", disabledActionKeyStyle, disabledActionTextStyle))
+		actions = append(actions, renderDialogAction("alt+enter", "push unavailable", disabledActionKeyStyle, disabledActionTextStyle))
 	}
 	actions = append(actions, renderDialogAction("d", "diff", navigateActionKeyStyle, navigateActionTextStyle))
 	actions = append(actions, renderDialogAction("Esc", "cancel", cancelActionKeyStyle, cancelActionTextStyle))

@@ -136,11 +136,11 @@ func (m Model) updateCodexMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.openCodexArtifactPicker(snapshot)
 	case "ctrl+c":
 		if snapshot.IsClaudeSubagent() {
-			m.status = "Manage this Claude Code subagent from its parent conversation. Alt+Up hides this read-only view."
+			m.status = "Manage this Claude Code subagent from its parent conversation. alt+up hides this read-only view."
 			return m, nil
 		}
 		if snapshot.BusyExternal {
-			m.status = "This " + label + " session belongs to another process, so Ctrl+C here cannot stop it. Interrupt it there or hide the read-only view with Alt+Up."
+			m.status = "This " + label + " session belongs to another process, so ctrl+c here cannot stop it. Interrupt it there or hide the read-only view with alt+up."
 			return m, nil
 		}
 		if codexSnapshotBrowserWaitingForUser(snapshot) {
@@ -155,7 +155,7 @@ func (m Model) updateCodexMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, m.closeVisibleCodexCmd()
 		}
 		if snapshot.Phase == codexapp.SessionPhaseReconciling && codexSnapshotIsCompacting(snapshot) {
-			m.status = label + " is compacting conversation history. Wait for it to finish or hide it with Alt+Up."
+			m.status = label + " is compacting conversation history. Wait for it to finish or hide it with alt+up."
 			return m, nil
 		}
 		if codexSnapshotCanInterruptActiveTurn(snapshot) {
@@ -167,7 +167,7 @@ func (m Model) updateCodexMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, m.interruptVisibleCodexCmd()
 		}
 		if snapshot.Phase == codexapp.SessionPhaseFinishing {
-			m.status = label + " is finishing the current turn. Wait for the final output to settle or hide it with Alt+Up."
+			m.status = label + " is finishing the current turn. Wait for the final output to settle or hide it with alt+up."
 			return m, nil
 		}
 		if snapshot.Phase == codexapp.SessionPhaseReconciling {

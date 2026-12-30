@@ -24,7 +24,7 @@ func (m Model) openHelpChatSessions(args string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.sending || !m.sessionLoaded || m.sessionPickerLoading {
-		m.status = "Chat is busy; wait or stop the current reply with Ctrl+C before opening history"
+		m.status = "Chat is busy; wait or stop the current reply with ctrl+c before opening history"
 		return m, nil
 	}
 	m.input.Reset()

@@ -283,7 +283,7 @@ func (m Model) renderCodexSlashBlocks(width int) []string {
 	contentWidth := max(24, width-4)
 	lines := []string{
 		commandPaletteTitleStyle.Render("Embedded Slash Commands"),
-		commandPaletteHintStyle.Render("Enter runs locally. Tab completes or cycles. Shift+Tab moves back."),
+		commandPaletteHintStyle.Render("Enter runs locally. Tab completes or cycles. shift+tab moves back."),
 	}
 
 	suggestions := m.codexSlashSuggestions()

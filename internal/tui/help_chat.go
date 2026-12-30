@@ -197,8 +197,8 @@ func (m Model) renderHelpChatHeader(width int) string {
 func (m Model) renderHelpChatFooter(width int) string {
 	actions := []footerAction{
 		footerPrimaryAction("Enter", "send"),
-		footerLowAction("Alt+C", "copy menu"),
-		footerNavAction("Ctrl+V", "paste"),
+		footerLowAction("alt+c", "copy menu"),
+		footerNavAction("ctrl+v", "paste"),
 		footerLowAction("/sessions", "history"),
 		footerLowAction("/log", "events"),
 		footerLowAction("/new", "clear"),
@@ -208,10 +208,10 @@ func (m Model) renderHelpChatFooter(width int) string {
 	if m.helpChatModel.IsSending() {
 		actions = []footerAction{
 			footerPrimaryAction("Enter", "steer"),
-			footerExitAction("Ctrl+C", "stop"),
-			footerLowAction("Alt+C", "copy menu"),
-			footerNavAction("Ctrl+V", "paste"),
-			footerNavAction("Alt+Enter", "newline"),
+			footerExitAction("ctrl+c", "stop"),
+			footerLowAction("alt+c", "copy menu"),
+			footerNavAction("ctrl+v", "paste"),
+			footerNavAction("alt+enter", "newline"),
 			footerLowAction("/log", "events"),
 			footerHideAction("Esc", "hide"),
 			footerHideAction("`", "hide"),
@@ -253,7 +253,7 @@ func (m Model) renderHelpChatFooter(width int) string {
 	}
 	if m.helpChatModel.OpenTargetPickerActive() {
 		actions = []footerAction{
-			footerPrimaryAction("Enter/Alt+O", "open"),
+			footerPrimaryAction("Enter/alt+o", "open"),
 			footerNavAction("f", "folder"),
 			footerNavAction("Up/Down", "select"),
 			footerExitAction("Esc", "close"),

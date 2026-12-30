@@ -382,7 +382,7 @@ func TestScreenshotDiffViewFixtureRendersSelectedPatch(t *testing.T) {
 		"After",
 		"func diffModeLabel",
 		"side-by-side",
-		"Alt+Up",
+		"alt+up",
 		"stage",
 	} {
 		if !strings.Contains(rendered, want) {
@@ -412,7 +412,7 @@ func TestScreenshotImageDiffViewFixtureRendersImagePreview(t *testing.T) {
 		"HEAD image",
 		"Working tree image",
 		"FractalMech-style bunker sprite pass",
-		"Alt+Up",
+		"alt+up",
 	} {
 		if !strings.Contains(rendered, want) {
 			t.Fatalf("image diff screenshot render missing %q: %q", want, rendered)

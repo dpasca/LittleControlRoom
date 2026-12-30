@@ -353,7 +353,7 @@ func TestVisibleOpenCodeSlashNewStartsFreshSession(t *testing.T) {
 	if opened.err != nil {
 		t.Fatalf("/new returned error = %v", opened.err)
 	}
-	if opened.status != "Fresh embedded OpenCode session ses-new1 opened. Alt+Up hides it." {
+	if opened.status != "Fresh embedded OpenCode session ses-new1 opened. alt+up hides it." {
 		t.Fatalf("opened.status = %q, want fresh OpenCode session confirmation", opened.status)
 	}
 	if len(requests) != 2 {
@@ -1068,7 +1068,7 @@ func TestLaunchEmbeddedForSelectionKeepsLiveProviderWhenNestedArtifactIsLatest(t
 	if got.codexVisibleProject != "/tmp/demo" {
 		t.Fatalf("visible project = %q, want managed Claude Code project", got.codexVisibleProject)
 	}
-	if got.status != "Embedded Claude Code session reopened. Alt+Up hides it." {
+	if got.status != "Embedded Claude Code session reopened. alt+up hides it." {
 		t.Fatalf("status = %q, want Claude Code reopen notice", got.status)
 	}
 }
@@ -1511,7 +1511,7 @@ func TestLaunchCodexForSelectionForceNewRetriesWhenPreviousThreadReopensFirst(t 
 	if opened.err != nil {
 		t.Fatalf("/new-codex returned error = %v", opened.err)
 	}
-	if opened.status != "Fresh embedded Codex session 019dddd4 opened. Alt+Up hides it." {
+	if opened.status != "Fresh embedded Codex session 019dddd4 opened. alt+up hides it." {
 		t.Fatalf("opened.status = %q, want normal opened status after retry", opened.status)
 	}
 	if len(requests) != 2 {
@@ -1578,7 +1578,7 @@ func TestLaunchCodexForSelectionForceNewRetriesWhenCodexRejectsFreshThread(t *te
 	if opened.err != nil {
 		t.Fatalf("/new-codex returned error = %v", opened.err)
 	}
-	if opened.status != "Prompt sent to fresh embedded Codex session 019fresh. Alt+Up hides it." {
+	if opened.status != "Prompt sent to fresh embedded Codex session 019fresh. alt+up hides it." {
 		t.Fatalf("opened.status = %q, want prompt-sent status after retry", opened.status)
 	}
 	if len(requests) != 2 {
@@ -1655,7 +1655,7 @@ func TestLaunchOpenCodeForSelectionForceNewRetriesWhenOpenCodeRejectsFreshSessio
 	if opened.err != nil {
 		t.Fatalf("/new-opencode returned error = %v", opened.err)
 	}
-	if opened.status != "Prompt sent to fresh embedded OpenCode session ses_fres. Alt+Up hides it." {
+	if opened.status != "Prompt sent to fresh embedded OpenCode session ses_fres. alt+up hides it." {
 		t.Fatalf("opened.status = %q, want prompt-sent status after retry", opened.status)
 	}
 	if len(requests) != 2 {
@@ -1748,7 +1748,7 @@ func TestLaunchOpenCodeForSelectionForceNewRetriesWhenOpenCodeReturnsKnownReused
 	if opened.err != nil {
 		t.Fatalf("/new-opencode returned error = %v", opened.err)
 	}
-	if opened.status != "Prompt sent to fresh embedded OpenCode session ses_fres. Alt+Up hides it." {
+	if opened.status != "Prompt sent to fresh embedded OpenCode session ses_fres. alt+up hides it." {
 		t.Fatalf("opened.status = %q, want prompt-sent status after stale-session retry", opened.status)
 	}
 	if len(requests) != 3 {

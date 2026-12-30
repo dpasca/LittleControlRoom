@@ -1548,9 +1548,9 @@ func (m Model) openPinnedTodoWorkSession(item model.TodoItem) (tea.Model, tea.Cm
 	}
 	if snapshot, projectPath, ok := m.livePinnedTodoWorkSnapshot(item); ok {
 		m.closeTodoWorkLaunchDialogs()
-		status := fmt.Sprintf("Opened pinned TODO #%d %s session. Alt+Up hides it.", item.ID, provider.Label())
+		status := fmt.Sprintf("Opened pinned TODO #%d %s session. alt+up hides it.", item.ID, provider.Label())
 		if state := todoWorkStateFromEmbeddedSnapshot(snapshot, false); state != "" && state != model.TodoWorkStateIdle {
-			status = fmt.Sprintf("Opened pinned TODO #%d %s session (%s). Alt+Up hides it.", item.ID, provider.Label(), state)
+			status = fmt.Sprintf("Opened pinned TODO #%d %s session (%s). alt+up hides it.", item.ID, provider.Label(), state)
 		}
 		updated, cmd := m.showCodexProject(projectPath, status)
 		return updated, cmd, true

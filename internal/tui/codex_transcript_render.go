@@ -407,7 +407,7 @@ func codexErrorBlockText(entry codexapp.TranscriptEntry, text string, blockMode 
 	if summary == "" || summary == text {
 		return text
 	}
-	return summary + "\nAlt+L expands the raw provider error."
+	return summary + "\nalt+l expands the raw provider error."
 }
 
 func repeatedCodexDenseBlockLabel(label string, occurrenceCount int) string {
@@ -453,7 +453,7 @@ func renderGeneratedImageOpenHint(width int) string {
 	return lipgloss.NewStyle().
 		Foreground(lipgloss.Color("111")).
 		Width(max(10, width)).
-		Render("Alt+O artifact picker")
+		Render("alt+o artifact picker")
 }
 
 func renderGeneratedImageFileLine(path string, width int) string {
@@ -784,7 +784,7 @@ func collapseMassiveTranscriptEntries(entries []codexapp.TranscriptEntry, expand
 			if repIdx, repCount := detectRepetitiveContent(lines); repIdx >= 0 {
 				kept := lines[:repIdx]
 				omitted := len(lines) - repIdx
-				summary := fmt.Sprintf("\n[Repetitive %s detected: %d similar blocks omitted (%d lines). Alt+L expands.]",
+				summary := fmt.Sprintf("\n[Repetitive %s detected: %d similar blocks omitted (%d lines). alt+l expands.]",
 					"output", repCount, omitted)
 				out = append(out, codexapp.TranscriptEntry{
 					Kind: entry.Kind,
@@ -801,7 +801,7 @@ func collapseMassiveTranscriptEntries(entries []codexapp.TranscriptEntry, expand
 			if repIdx, repCount := detectRepetitiveContent(lines); repIdx >= 0 {
 				kept := lines[:repIdx]
 				omitted := len(lines) - repIdx
-				summary := fmt.Sprintf("\n[Repetitive %s detected: %d similar blocks omitted (%d lines). Alt+L expands.]",
+				summary := fmt.Sprintf("\n[Repetitive %s detected: %d similar blocks omitted (%d lines). alt+l expands.]",
 					"reasoning", repCount, omitted)
 				out = append(out, codexapp.TranscriptEntry{
 					Kind: entry.Kind,
@@ -812,7 +812,7 @@ func collapseMassiveTranscriptEntries(entries []codexapp.TranscriptEntry, expand
 
 			if len(lines) > openCodeMaxReasoningLines {
 				preview := strings.Join(lines[:openCodeMaxReasoningPreview], "\n")
-				summary := fmt.Sprintf("%s\n\n[Long reasoning truncated: %d lines total, %d shown. Alt+L expands the full output.]",
+				summary := fmt.Sprintf("%s\n\n[Long reasoning truncated: %d lines total, %d shown. alt+l expands the full output.]",
 					preview, len(lines), openCodeMaxReasoningPreview)
 				out = append(out, codexapp.TranscriptEntry{
 					Kind: entry.Kind,
@@ -910,9 +910,9 @@ func collapsibleDuplicateTranscriptKind(kind codexapp.TranscriptKind) bool {
 
 func repeatedTranscriptEntrySummary(kind codexapp.TranscriptKind, repeats int) string {
 	if repeats <= 1 {
-		return fmt.Sprintf("%s message repeated once. Alt+L expands.", transcriptRepeatLabel(kind))
+		return fmt.Sprintf("%s message repeated once. alt+l expands.", transcriptRepeatLabel(kind))
 	}
-	return fmt.Sprintf("%s message repeated %d more times. Alt+L expands.", transcriptRepeatLabel(kind), repeats)
+	return fmt.Sprintf("%s message repeated %d more times. alt+l expands.", transcriptRepeatLabel(kind), repeats)
 }
 
 func transcriptRepeatLabel(kind codexapp.TranscriptKind) string {

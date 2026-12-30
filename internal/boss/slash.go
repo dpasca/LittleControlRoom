@@ -174,7 +174,7 @@ func (m Model) renderBossSlashBlock(width, height int) string {
 	width = maxInt(24, width)
 	lines := []string{
 		bossSlashTitleStyle.Render(fitLine("Boss Slash Commands", width)),
-		bossMutedStyle.Render(fitLine("Enter runs locally. Tab completes or cycles. Shift+Tab moves back.", width)),
+		bossMutedStyle.Render(fitLine("Enter runs locally. Tab completes or cycles. shift+tab moves back.", width)),
 	}
 	suggestions := m.bossSlashSuggestions()
 	if len(suggestions) == 0 {

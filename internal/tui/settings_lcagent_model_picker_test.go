@@ -50,7 +50,7 @@ func TestSettingsLCAgentModelPickerRefreshesProviderList(t *testing.T) {
 	if m.settingsLCAgentModelPicker.Loading || m.settingsLCAgentModelPicker.Err != "" || len(m.settingsLCAgentModelPicker.Models) != 2 {
 		t.Fatalf("refresh did not replace fallback state: %#v", m.settingsLCAgentModelPicker)
 	}
-	if view := ansi.Strip(m.renderSettingsLCAgentModelPickerContent(100, 30)); !strings.Contains(view, "Live provider model list") || !strings.Contains(view, "Ctrl+R") {
+	if view := ansi.Strip(m.renderSettingsLCAgentModelPickerContent(100, 30)); !strings.Contains(view, "Live provider model list") || !strings.Contains(view, "ctrl+r") {
 		t.Fatalf("missing discovery status or refresh hint: %s", view)
 	}
 	for _, option := range m.settingsLCAgentModelPicker.Models {

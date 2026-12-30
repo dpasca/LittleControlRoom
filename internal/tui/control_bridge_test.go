@@ -613,7 +613,7 @@ func TestExecuteBossControlInvocationBatchesOpenAndBossResult(t *testing.T) {
 	if opened.projectPath == "" {
 		t.Fatalf("wrapped command messages = %#v, want codexSessionOpenedMsg", msgs)
 	}
-	if !strings.Contains(opened.status, "Alt+Up hides it") {
+	if !strings.Contains(opened.status, "alt+up hides it") {
 		t.Fatalf("opened.status = %q, want embedded-pane status to remain visible-pane specific", opened.status)
 	}
 	if result.Invocation.Capability != control.CapabilityEngineerSendPrompt {
@@ -631,7 +631,7 @@ func TestExecuteBossControlInvocationBatchesOpenAndBossResult(t *testing.T) {
 	if result.Activity != nil {
 		t.Fatalf("result activity = %#v, queued receipt should not claim the engineer has started", result.Activity)
 	}
-	if strings.Contains(result.Status, "Alt+Up hides it") || strings.Contains(result.Status, "Prompt sent to embedded") || strings.Contains(result.Status, "Chat stayed open") {
+	if strings.Contains(result.Status, "alt+up hides it") || strings.Contains(result.Status, "Prompt sent to embedded") || strings.Contains(result.Status, "Chat stayed open") {
 		t.Fatalf("result status leaked embedded-pane copy: %q", result.Status)
 	}
 }
@@ -2425,7 +2425,7 @@ func TestExecuteBossControlInvocationCreatesAgentTaskAndTracksSession(t *testing
 	if !strings.Contains(result.Status, "Work on Clean suspicious local processes is underway") ||
 		strings.Contains(result.Status, "Created agent task") ||
 		strings.Contains(result.Status, "prompt sent") ||
-		strings.Contains(result.Status, "Alt+Up hides it") {
+		strings.Contains(result.Status, "alt+up hides it") {
 		t.Fatalf("result status = %q, want high-level task launch status", result.Status)
 	}
 	if result.Activity == nil || result.Activity.Kind != "agent_task" || result.Activity.Title != "Clean suspicious local processes" || !result.Activity.Active {

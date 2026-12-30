@@ -1257,7 +1257,7 @@ func (m Model) launchEmbeddedForProjectWithOptions(p model.ProjectSummary, provi
 				return m, nil
 			}
 			rememberCmd := m.rememberUserOpenedEmbeddedProvider(options, p.Path, provider)
-			updated, cmd := m.showCodexProject(p.Path, "Embedded "+provider.Label()+" session reopened. Alt+Up hides it.")
+			updated, cmd := m.showCodexProject(p.Path, "Embedded "+provider.Label()+" session reopened. alt+up hides it.")
 			return updated, batchCmds(cmd, rememberCmd)
 		}
 		if !recoverEmpty && m.hasRestorableEmbeddedSession(p.Path, provider) {
@@ -1267,7 +1267,7 @@ func (m Model) launchEmbeddedForProjectWithOptions(p model.ProjectSummary, provi
 				return m, nil
 			}
 			rememberCmd := m.rememberUserOpenedEmbeddedProvider(options, p.Path, provider)
-			updated, cmd := m.showCodexProject(p.Path, "Embedded "+provider.Label()+" session reopened. Alt+Up hides it.")
+			updated, cmd := m.showCodexProject(p.Path, "Embedded "+provider.Label()+" session reopened. alt+up hides it.")
 			return updated, batchCmds(cmd, rememberCmd)
 		}
 	}

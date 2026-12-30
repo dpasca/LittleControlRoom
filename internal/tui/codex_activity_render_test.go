@@ -123,6 +123,6 @@ func TestNarrativeModeKeepsEditedFileLinks(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("Alt+O links should still include files the engineer wrote: %#v", links)
+		t.Fatalf("alt+o links should still include files the engineer wrote: %#v", links)
 	}
 }

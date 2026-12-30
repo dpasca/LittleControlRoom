@@ -152,7 +152,7 @@ func TestHelpChatFooterOffersStopAndSteerWhileResponding(t *testing.T) {
 
 	m := Model{helpChatModel: help}
 	footer := ansi.Strip(m.renderHelpChatFooter(100))
-	for _, want := range []string{"Enter steer", "Ctrl+C stop", "Esc hide", "Ctrl+V paste", "Alt+C copy menu"} {
+	for _, want := range []string{"Enter steer", "ctrl+c stop", "Esc hide", "ctrl+v paste", "alt+c copy menu"} {
 		if !strings.Contains(footer, want) {
 			t.Fatalf("responding Chat footer missing %q: %q", want, footer)
 		}
@@ -179,13 +179,13 @@ func TestHelpChatFooterOffersCopyPasteAndSelectionControls(t *testing.T) {
 	help := bossui.NewEmbeddedHelp(context.Background(), nil)
 	m := Model{helpChatModel: help}
 	footer := ansi.Strip(m.renderHelpChatFooter(120))
-	for _, want := range []string{"Ctrl+V paste", "Alt+C copy menu", "/log events", "/sessions history"} {
+	for _, want := range []string{"ctrl+v paste", "alt+c copy menu", "/log events", "/sessions history"} {
 		if !strings.Contains(footer, want) {
 			t.Fatalf("Chat footer missing %q: %q", want, footer)
 		}
 	}
 	narrowFooter := ansi.Strip(m.renderHelpChatFooter(68))
-	for _, want := range []string{"Ctrl+V paste", "Alt+C copy menu"} {
+	for _, want := range []string{"ctrl+v paste", "alt+c copy menu"} {
 		if !strings.Contains(narrowFooter, want) {
 			t.Fatalf("narrow Chat footer missing %q: %q", want, narrowFooter)
 		}

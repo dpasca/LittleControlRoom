@@ -1399,7 +1399,7 @@ func TestBossPromptsPreferCoworkerBriefAndSearchBeforeUnknown(t *testing.T) {
 		"host follows the TODO's recorded work_project_path",
 		"git.prepare_commit",
 		"Use git.prepare_commit for a simple commit or commit-and-push request",
-		"operator still confirms Enter for commit or Alt+Enter for commit and push",
+		"operator still confirms Enter for commit or alt+enter for commit and push",
 		"A git.prepare_commit control proposal opens exactly one loaded project preview",
 		"do not silently pick one and drop the rest",
 		"Do not use engineer.send_prompt merely to create a git commit",
@@ -2257,7 +2257,7 @@ func TestAssistantReplyCanProposeGitPrepareCommitControl(t *testing.T) {
 	if !strings.Contains(resp.Content, "Open the commit & push preview for talk_gamedev_lessons?") ||
 		!strings.Contains(resp.Content, "Message seed: Publish talk cleanup") ||
 		!strings.Contains(resp.Content, "normal commit dialog") ||
-		!strings.Contains(resp.Content, "Alt+Enter") ||
+		!strings.Contains(resp.Content, "alt+enter") ||
 		!strings.Contains(resp.Content, "Enter opens") {
 		t.Fatalf("proposal content = %q, want commit-preview confirmation", resp.Content)
 	}

@@ -957,7 +957,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.helpChat {
 				return m, nil
 			}
-			m.status = "Use Alt+C to copy input or output"
+			m.status = "Use alt+c to copy input or output"
 			return m, nil
 		case "ctrl+r":
 			m.status = "Refreshing project state..."
@@ -1242,7 +1242,7 @@ func (m Model) submit() (tea.Model, tea.Cmd) {
 	text := strings.TrimSpace(m.input.Value())
 	if text == "" {
 		if m.sending {
-			m.status = m.chatSurfaceLabel() + " is still thinking; type a correction and press Enter, or press Ctrl+C to stop"
+			m.status = m.chatSurfaceLabel() + " is still thinking; type a correction and press Enter, or press ctrl+c to stop"
 		}
 		return m, nil
 	}
@@ -1705,9 +1705,9 @@ func (m Model) renderChat(layout bossLayout) string {
 		parts = append(parts, slashBlock)
 	}
 	if !m.embedded {
-		hint := "Enter sends | Tab chat/flow | Alt+Enter newline | Alt+O files | Alt+C copy menu | Ctrl+R refresh | Alt+Up hides"
+		hint := "Enter sends | Tab chat/flow | alt+enter newline | alt+o files | alt+c copy menu | ctrl+r refresh | alt+up hides"
 		if m.bossSlashActive() {
-			hint = "Enter runs command | Tab complete | Shift+Tab previous | Alt+Enter newline"
+			hint = "Enter runs command | Tab complete | shift+tab previous | alt+enter newline"
 		}
 		if m.pendingControl != nil {
 			hint = controlProposalFooterHint(m.pendingControl.Invocation)
@@ -1768,7 +1768,7 @@ func renderBossTranscriptTab(label string, selected bool) string {
 }
 
 func (m Model) renderHeader(width int) string {
-	escAction := "Alt+Up hides"
+	escAction := "alt+up hides"
 	if m.pendingControl != nil || m.pendingGoal != nil || m.inputSelection != nil {
 		escAction = "Esc cancels"
 	} else if m.sessionPickerVisible || m.openTargetPicker != nil || m.inputCopyDialog != nil {
@@ -1779,7 +1779,7 @@ func (m Model) renderHeader(width int) string {
 	if usageText != "" {
 		usageSegment = "  |  " + usageText
 	}
-	text := " Boss Mode  " + m.StatusText() + usageSegment + "  |  " + escAction + "  Ctrl+R refresh"
+	text := " Boss Mode  " + m.StatusText() + usageSegment + "  |  " + escAction + "  ctrl+r refresh"
 	return bossHeaderStyle.Width(width).Render(fitLine(text, width))
 }
 
@@ -1788,7 +1788,7 @@ func (m Model) renderAttentionRows(width, limit int) string {
 	limit = clampInt(limit, 1, hotProjectLimit)
 	totalRows := len(m.snapshot.OpenAgentTasks) + len(m.snapshot.HotProjects)
 	if totalRows == 0 {
-		return bossMutedStyle.Render(fitLine("Alt+1  waiting for projects or tasks", width))
+		return bossMutedStyle.Render(fitLine("alt+1  waiting for projects or tasks", width))
 	}
 
 	keyW := 5

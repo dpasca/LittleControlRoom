@@ -142,7 +142,7 @@ func CuratedTopics() []Topic {
 			ManualSteps: []string{
 				"Open Chat with the backtick key or /chat, then type /sessions and press Enter.",
 				"Choose a conversation with Up/Down and press Enter to open it. Esc closes the picker.",
-				"Wait for an active reply to finish, or stop it with Ctrl+C, before switching history.",
+				"Wait for an active reply to finish, or stop it with ctrl+c, before switching history.",
 				"Use /log inside Chat to read saved work receipts. /new starts a fresh conversation and preserves earlier sessions.",
 			},
 			SourceRefs: []string{"boss.openHelpChatSessions", "boss.session_store", "boss.session_picker"},
@@ -173,7 +173,7 @@ func CuratedTopics() []Topic {
 				"Select a project in the main list.",
 				"Press t, or open the slash-command palette and run /todo.",
 				"In the TODO dialog, use a to add, e to edit, space to mark done, c to start work, and Esc to close.",
-				"In the TODO editor, Ctrl+S saves, Ctrl+Z undoes, and Ctrl+Y (or Alt+Z) redoes. Esc keeps a draft for this app session; a/e resumes it. Drafts do not survive an app restart.",
+				"In the TODO editor, ctrl+s saves, ctrl+z undoes, and ctrl+y (or alt+z) redoes. Esc keeps a draft for this app session; a/e resumes it. Drafts do not survive an app restart.",
 			},
 			CanDoVia: []control.CapabilityName{control.CapabilityTodoAdd, control.CapabilityTodoComplete},
 			Related: []string{

@@ -1159,7 +1159,7 @@ func TestCodexSidebarAltSTogglesSidebarAndSession(t *testing.T) {
 	updated, _ = got.updateCodexMode(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}, Alt: true})
 	got = normalizeUpdateModel(updated)
 	if got.codexPanelFocus != embeddedCodexFocusMain {
-		t.Fatalf("second Alt+S focus = %q, want main session", got.codexPanelFocus)
+		t.Fatalf("second alt+s focus = %q, want main session", got.codexPanelFocus)
 	}
 }
 
@@ -1190,7 +1190,7 @@ func TestEmbeddedSidebarDetailAltUpHidesEmbeddedSession(t *testing.T) {
 	updated, _ := m.updateCodexMode(tea.KeyMsg{Type: tea.KeyUp, Alt: true})
 	got := normalizeUpdateModel(updated)
 	if got.codexVisibleProject != "" {
-		t.Fatalf("Alt+Up from sidebar detail should hide embedded session, codexVisibleProject=%q", got.codexVisibleProject)
+		t.Fatalf("alt+up from sidebar detail should hide embedded session, codexVisibleProject=%q", got.codexVisibleProject)
 	}
 	if got.codexHiddenProject != projectPath {
 		t.Fatalf("codexHiddenProject = %q, want %q", got.codexHiddenProject, projectPath)
@@ -1202,13 +1202,13 @@ func TestCodexBannerAdvertisesSidebarShortcut(t *testing.T) {
 	m := testEmbeddedSidebarModel(projectPath)
 
 	rendered := ansi.Strip(m.renderCodexBanner(testEmbeddedSidebarSnapshot(projectPath), 118))
-	if !strings.Contains(rendered, "Alt+S sidebar") {
+	if !strings.Contains(rendered, "alt+s sidebar") {
 		t.Fatalf("banner should advertise sidebar shortcut: %q", rendered)
 	}
 
 	m.codexPanelFocus = embeddedCodexFocusSidebar
 	rendered = ansi.Strip(m.renderCodexBanner(testEmbeddedSidebarSnapshot(projectPath), 118))
-	if !strings.Contains(rendered, "Alt+S session") {
+	if !strings.Contains(rendered, "alt+s session") {
 		t.Fatalf("focused sidebar banner should advertise return shortcut: %q", rendered)
 	}
 }

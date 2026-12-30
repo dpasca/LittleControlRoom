@@ -189,7 +189,7 @@ func renderReasoningIndicator(lineCount int, width int) string {
 		plural = "line"
 	}
 	detail := lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Render(
-		fmt.Sprintf(" (%d %s, Alt+L expands)", lineCount, plural))
+		fmt.Sprintf(" (%d %s, alt+l expands)", lineCount, plural))
 	return lipgloss.NewStyle().
 		BorderLeft(true).
 		BorderForeground(accent).
@@ -257,9 +257,9 @@ func renderCodexDenseBlock(label, body string, accent lipgloss.Color, width int,
 		title = codexDenseBlockHiddenTitle(label, hidden, blockMode)
 	} else if shortened {
 		if blockMode == codexDenseBlockPreview {
-			title += " (Alt+L expands)"
+			title += " (alt+l expands)"
 		} else {
-			title += " (Alt+L previews)"
+			title += " (alt+l previews)"
 		}
 	}
 	if (hidden > 0 || shortened) && len(lines) > 0 && isCodexDenseSummaryLine(lines[0]) {
@@ -408,9 +408,9 @@ func codexDenseBlockHiddenTitle(label string, hidden int, blockMode codexDenseBl
 	if hidden == 1 {
 		plural = "line"
 	}
-	action := "Alt+L previews"
+	action := "alt+l previews"
 	if blockMode.normalized() == codexDenseBlockPreview {
-		action = "Alt+L expands"
+		action = "alt+l expands"
 	}
 	return fmt.Sprintf("%s (%d %s hidden; %s)", label, hidden, plural, action)
 }
@@ -970,7 +970,7 @@ func renderCodexLocalArtifactLink(label, target string, linkStyle lipgloss.Style
 func renderCodexInlineArtifactOpenHint() string {
 	return lipgloss.NewStyle().
 		Foreground(lipgloss.Color("111")).
-		Render(" Alt+O")
+		Render(" alt+o")
 }
 
 func codexLocalLinkLabel(label, target string) string {

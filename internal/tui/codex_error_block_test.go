@@ -24,7 +24,7 @@ func TestCodexErrorBlockPrefersSummaryUntilBlocksAreExpanded(t *testing.T) {
 	if strings.Contains(summary, "codexErrorInfo") || strings.Contains(summary, "responseStreamDisconnected") {
 		t.Fatalf("summary block leaked raw provider diagnostics:\n%s", summary)
 	}
-	if !strings.Contains(summary, "Alt+L") {
+	if !strings.Contains(summary, "alt+l") {
 		t.Fatalf("summary block should point at the expanded view:\n%s", summary)
 	}
 
@@ -40,7 +40,7 @@ func TestCodexErrorBlockKeepsPlainErrorsUnchanged(t *testing.T) {
 	if !strings.Contains(block, "Codex exited before the turn completed") {
 		t.Fatalf("plain error text changed:\n%s", block)
 	}
-	if strings.Contains(block, "Alt+L") {
+	if strings.Contains(block, "alt+l") {
 		t.Fatalf("no detail is hidden, so no expand hint belongs here:\n%s", block)
 	}
 }

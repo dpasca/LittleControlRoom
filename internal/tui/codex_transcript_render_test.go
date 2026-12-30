@@ -113,13 +113,13 @@ func TestVisibleCodexViewShowsBannerAndYoloWarning(t *testing.T) {
 	if strings.Count(ansi.Strip(rendered), "YOLO MODE") != 1 {
 		t.Fatalf("YOLO warning should appear exactly once: %q", ansi.Strip(rendered))
 	}
-	if strings.Contains(lines[0], "Alt+Down picker") || strings.Contains(lines[0], "Alt+[ prev") || strings.Contains(lines[0], "Alt+] next") {
+	if strings.Contains(lines[0], "alt+down picker") || strings.Contains(lines[0], "alt+[ prev") || strings.Contains(lines[0], "alt+] next") {
 		t.Fatalf("embedded Codex view should omit obsolete picker/session shortcuts from the banner line: %q", rendered)
 	}
-	if !strings.Contains(lines[0], "Alt+L detail") {
+	if !strings.Contains(lines[0], "alt+l detail") {
 		t.Fatalf("embedded Codex view should keep block controls on the banner line: %q", rendered)
 	}
-	if len(lines) > 1 && strings.Contains(lines[1], "Alt+Down picker") {
+	if len(lines) > 1 && strings.Contains(lines[1], "alt+down picker") {
 		t.Fatalf("embedded Codex view should not spend a separate row on banner shortcuts: %q", rendered)
 	}
 	for _, line := range lines {
@@ -380,7 +380,7 @@ func TestBusyElsewhereNoticeExplainsFreshSessionsDoNotStopExternalOwner(t *testi
 	}, 96))
 	rendered = strings.Join(strings.Fields(rendered), " ")
 	for _, want := range []string{
-		"Ctrl+C cannot stop it here",
+		"ctrl+c cannot stop it here",
 		"leaves that external process running",
 		"both sessions may edit this checkout",
 	} {
@@ -938,10 +938,10 @@ func TestRenderCodexDenseBlockHidesOutputByDefault(t *testing.T) {
 			t.Fatalf("summary command block should hide %q: %q", hidden, rendered)
 		}
 	}
-	if !strings.Contains(rendered, "2 lines hidden") || !strings.Contains(rendered, "Alt+L previews") {
+	if !strings.Contains(rendered, "2 lines hidden") || !strings.Contains(rendered, "alt+l previews") {
 		t.Fatalf("summary command block should mention hidden previewable lines: %q", rendered)
 	}
-	if !strings.Contains(rendered, "Command (2 lines hidden; Alt+L previews) -> $ git status") {
+	if !strings.Contains(rendered, "Command (2 lines hidden; alt+l previews) -> $ git status") {
 		t.Fatalf("summary command block should keep the title and command on one line: %q", rendered)
 	}
 }
@@ -991,10 +991,10 @@ func TestRenderCodexDenseBlockPreviewShowsFiveOutputLines(t *testing.T) {
 	if strings.Contains(rendered, "output line 6") {
 		t.Fatalf("preview command block should hide output past five lines: %q", rendered)
 	}
-	if !strings.Contains(rendered, "2 lines hidden") || !strings.Contains(rendered, "Alt+L expands") {
+	if !strings.Contains(rendered, "2 lines hidden") || !strings.Contains(rendered, "alt+l expands") {
 		t.Fatalf("preview command block should mention remaining hidden lines: %q", rendered)
 	}
-	if !strings.Contains(rendered, "Command (2 lines hidden; Alt+L expands) -> $ demo") {
+	if !strings.Contains(rendered, "Command (2 lines hidden; alt+l expands) -> $ demo") {
 		t.Fatalf("preview command block should keep the title and command on one line: %q", rendered)
 	}
 }
@@ -1009,7 +1009,7 @@ func TestRenderCodexDenseBlockContainsOversizedLines(t *testing.T) {
 					if lines := strings.Count(rendered, "\n") + 1; lines > 3 {
 						t.Fatalf("oversized command occupied %d rows, want at most 3", lines)
 					}
-					if !strings.Contains(rendered, "...") || !strings.Contains(rendered, "Alt+L") || strings.Contains(rendered, "TAIL_SENTINEL") {
+					if !strings.Contains(rendered, "...") || !strings.Contains(rendered, "alt+l") || strings.Contains(rendered, "TAIL_SENTINEL") {
 						t.Fatalf("expected a shortened command with expansion hint: %.500s", rendered)
 					}
 					if strings.Contains(suffix, "exit 1") && !strings.Contains(rendered, "exit 1") {
@@ -1033,7 +1033,7 @@ func TestRenderCodexDenseBlockBoundsPreviewOutputWidth(t *testing.T) {
 				t.Fatalf("preview row width = %d, want <= 80", width)
 			}
 		}
-		if !strings.Contains(rendered, "...") || !strings.Contains(rendered, "Alt+L") || !strings.Contains(rendered, "exit 1") {
+		if !strings.Contains(rendered, "...") || !strings.Contains(rendered, "alt+l") || !strings.Contains(rendered, "exit 1") {
 			t.Fatalf("expected shortened output, expansion hint, and failed exit: %.500s", rendered)
 		}
 	}
@@ -1175,13 +1175,13 @@ func TestReasoningExpandedWithAltL(t *testing.T) {
 		},
 	}
 
-	// hideReasoningSections=true but full block mode (Alt+L twice) should show full reasoning
+	// hideReasoningSections=true but full block mode (alt+l twice) should show full reasoning
 	rendered := ansi.Strip((Model{hideReasoningSections: true, codexDenseBlockMode: codexDenseBlockFull}).renderCodexTranscriptEntries(snapshot, 90))
 	if strings.Contains(rendered, "Thinking") {
-		t.Fatalf("Alt+L should bypass reasoning hiding and show full content: %q", rendered)
+		t.Fatalf("alt+l should bypass reasoning hiding and show full content: %q", rendered)
 	}
 	if !strings.Contains(rendered, "Detailed reasoning step here") {
-		t.Fatalf("Alt+L should reveal full reasoning content: %q", rendered)
+		t.Fatalf("alt+l should reveal full reasoning content: %q", rendered)
 	}
 }
 
@@ -1575,7 +1575,7 @@ func TestRenderCodexTranscriptEntriesRendersLocalMarkdownLinksAsArtifacts(t *tes
 	if strings.Contains(stripped, "[README](/tmp/demo/README.md)") {
 		t.Fatalf("rendered transcript should hide markdown link syntax once rendered: %q", stripped)
 	}
-	if !strings.Contains(stripped, "See README (README.md) Alt+O.") {
+	if !strings.Contains(stripped, "See README (README.md) alt+o.") {
 		t.Fatalf("rendered transcript should preserve the local markdown artifact in the visible text: %q", stripped)
 	}
 }
@@ -1615,7 +1615,7 @@ func TestRenderCodexTranscriptEntriesResolvesRelativeMarkdownArtifactLinksAgains
 	if strings.Contains(stripped, "[integration map](") {
 		t.Fatalf("rendered transcript should hide markdown link syntax once rendered: %q", stripped)
 	}
-	want := "Open integration map (tmp_export_ui_integration_map_2026-06-02.html) Alt+O."
+	want := "Open integration map (tmp_export_ui_integration_map_2026-06-02.html) alt+o."
 	if !strings.Contains(stripped, want) {
 		t.Fatalf("rendered transcript missing resolved artifact hint %q: %q", want, stripped)
 	}
@@ -2010,7 +2010,7 @@ func TestRenderCodexTranscriptEntriesUnwrapsAngleBracketLocalMarkdownLinks(t *te
 	if strings.Contains(stripped, "[notes](</tmp/lcroom mockups/notes.md>)") {
 		t.Fatalf("rendered transcript should hide markdown link syntax once rendered: %q", stripped)
 	}
-	if !strings.Contains(stripped, "Open notes (notes.md) Alt+O.") {
+	if !strings.Contains(stripped, "Open notes (notes.md) alt+o.") {
 		t.Fatalf("rendered transcript should preserve the compact local artifact label in the visible text: %q", stripped)
 	}
 }
@@ -2599,7 +2599,7 @@ func TestRenderCodexTranscriptEntriesDoesNotUseTerminalHyperlinksForLocalImageMa
 	if strings.Contains(stripped, path) {
 		t.Fatalf("rendered transcript should not expose long raw image paths that terminals split: %q", stripped)
 	}
-	if !strings.Contains(stripped, "Open image (image.png) Alt+O.") {
+	if !strings.Contains(stripped, "Open image (image.png) alt+o.") {
 		t.Fatalf("rendered transcript should show the image label and filename: %q", stripped)
 	}
 }
@@ -2617,14 +2617,14 @@ func TestRenderCodexTranscriptEntriesAdvertisesOpenShortcutBesideEachLocalArtifa
 	rendered := (Model{}).renderCodexTranscriptEntries(snapshot, 80)
 	stripped := ansi.Strip(rendered)
 	for _, want := range []string{
-		"New preview: boss-cabin-game.png Alt+O",
-		"All previews: index.html Alt+O",
+		"New preview: boss-cabin-game.png alt+o",
+		"All previews: index.html alt+o",
 	} {
 		if !strings.Contains(stripped, want) {
 			t.Fatalf("rendered transcript missing %q: %q", want, stripped)
 		}
 	}
-	if count := strings.Count(stripped, "Alt+O"); count != 2 {
+	if count := strings.Count(stripped, "alt+o"); count != 2 {
 		t.Fatalf("local artifact shortcut hint count = %d, want 2 in transcript: %q", count, stripped)
 	}
 }
@@ -2657,7 +2657,7 @@ func TestCodexArtifactPickerOpensFolderNamedReadmeLinksAsDirectory(t *testing.T)
 	if strings.Contains(stripped, "README.md") {
 		t.Fatalf("folder README link should render as the workspace directory, not the README target: %q", stripped)
 	}
-	if !strings.Contains(stripped, "LittleControlRoom-art-lab Alt+O") {
+	if !strings.Contains(stripped, "LittleControlRoom-art-lab alt+o") {
 		t.Fatalf("folder README link should advertise the artifact picker: %q", stripped)
 	}
 
@@ -2729,7 +2729,7 @@ func TestCodexArtifactPickerOpensDirectExtensionlessDirectoryLinks(t *testing.T)
 	}
 	stripped := ansi.Strip(rendered)
 	if !strings.Contains(stripped, "Open the Khor Ash Sham terrain reference package") ||
-		!strings.Contains(stripped, "Alt+O") {
+		!strings.Contains(stripped, "alt+o") {
 		t.Fatalf("direct directory link should advertise the picker: %q", stripped)
 	}
 
@@ -2805,7 +2805,7 @@ func TestRenderCodexTranscriptEntriesRendersGeneratedImagePreview(t *testing.T) 
 	if strings.Contains(stripped, path) {
 		t.Fatalf("generated image block should not expose long raw paths that terminals split: %q", stripped)
 	}
-	for _, want := range []string{"Generated image", "4x4", "File: ig_demo.png", "Alt+O artifact picker"} {
+	for _, want := range []string{"Generated image", "4x4", "File: ig_demo.png", "alt+o artifact picker"} {
 		if !strings.Contains(stripped, want) {
 			t.Fatalf("generated image block missing %q: %q", want, stripped)
 		}
@@ -2835,12 +2835,12 @@ func TestRenderCodexTranscriptEntriesAdvertisesOpenShortcutOnlyOnLatestGenerated
 	}
 
 	stripped := ansi.Strip((Model{}).renderCodexTranscriptEntries(snapshot, 80))
-	if strings.Count(stripped, "Alt+O artifact picker") != 1 {
-		t.Fatalf("latest artifact shortcut hint count = %d, transcript: %q", strings.Count(stripped, "Alt+O artifact picker"), stripped)
+	if strings.Count(stripped, "alt+o artifact picker") != 1 {
+		t.Fatalf("latest artifact shortcut hint count = %d, transcript: %q", strings.Count(stripped, "alt+o artifact picker"), stripped)
 	}
 	firstHint := strings.Index(stripped, "File: first.png")
 	secondHint := strings.Index(stripped, "File: second.png")
-	openHint := strings.Index(stripped, "Alt+O artifact picker")
+	openHint := strings.Index(stripped, "alt+o artifact picker")
 	if firstHint < 0 || secondHint < 0 || openHint < 0 || openHint < secondHint || openHint < firstHint {
 		t.Fatalf("shortcut hint should be attached to the latest generated image: %q", stripped)
 	}
@@ -2891,7 +2891,7 @@ func TestGeneratedImageOpenActionsUseSystemOpen(t *testing.T) {
 	updated, cmd := m.updateCodexMode(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'o'}, Alt: true})
 	got := drainCmdMsgs(normalizeUpdateModel(updated), cmd)
 	if got.codexArtifactPicker == nil {
-		t.Fatalf("Alt+O should show the artifact picker")
+		t.Fatalf("alt+o should show the artifact picker")
 	}
 	if got.status != "Link picker open" {
 		t.Fatalf("status = %q, want picker status", got.status)
@@ -2963,7 +2963,7 @@ func TestCodexArtifactPickerOpensSelectedImageTargets(t *testing.T) {
 	updated, cmd = got.updateCodexArtifactPickerMode(tea.KeyMsg{Type: tea.KeyEnd})
 	got = drainCmdMsgs(normalizeUpdateModel(updated), cmd)
 	if got.codexArtifactPicker == nil {
-		t.Fatalf("Alt+O should show the artifact picker")
+		t.Fatalf("alt+o should show the artifact picker")
 	}
 	if got.codexArtifactPicker.Selected != 1 {
 		t.Fatalf("picker selected = %d, want latest image index 1", got.codexArtifactPicker.Selected)
@@ -3046,11 +3046,11 @@ func TestCodexArtifactPickerListsViewedImageToolTargets(t *testing.T) {
 
 	updated, cmd := m.updateCodexMode(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'o'}, Alt: true})
 	if cmd == nil {
-		t.Fatalf("Alt+O should queue a preview load for the latest viewed image")
+		t.Fatalf("alt+o should queue a preview load for the latest viewed image")
 	}
 	got := normalizeUpdateModel(updated)
 	if got.codexArtifactPicker == nil {
-		t.Fatalf("Alt+O should open the artifact picker")
+		t.Fatalf("alt+o should open the artifact picker")
 	}
 	if len(got.codexArtifactPicker.Targets) != len(paths) {
 		t.Fatalf("viewed image targets = %#v, want %d images", got.codexArtifactPicker.Targets, len(paths))
@@ -3358,7 +3358,7 @@ func TestCodexArtifactPickerRevealsSelectedFileInContainingFolder(t *testing.T) 
 	updated, cmd := m.updateCodexMode(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'o'}, Alt: true})
 	got := drainCmdMsgs(normalizeUpdateModel(updated), cmd)
 	if got.codexArtifactPicker == nil {
-		t.Fatalf("Alt+O should show the artifact picker")
+		t.Fatalf("alt+o should show the artifact picker")
 	}
 	overlay := ansi.Strip(got.renderCodexArtifactPicker(80, 24))
 	for _, want := range []string{"alt+f", "folder"} {
@@ -3369,7 +3369,7 @@ func TestCodexArtifactPickerRevealsSelectedFileInContainingFolder(t *testing.T) 
 
 	updated, cmd = got.updateCodexArtifactPickerMode(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}, Alt: true})
 	if cmd == nil {
-		t.Fatalf("Alt+F on selected artifact should queue a containing-folder open command")
+		t.Fatalf("alt+f on selected artifact should queue a containing-folder open command")
 	}
 	rawMsg := cmd()
 	openMsg, ok := rawMsg.(browserOpenMsg)
@@ -3415,11 +3415,11 @@ func TestCodexArtifactPickerLoadsPreviewForPathOnlyImage(t *testing.T) {
 
 	updated, cmd := m.updateCodexMode(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'o'}, Alt: true})
 	if cmd == nil {
-		t.Fatalf("Alt+O should queue a preview load for a path-only image")
+		t.Fatalf("alt+o should queue a preview load for a path-only image")
 	}
 	got := normalizeUpdateModel(updated)
 	if got.codexArtifactPicker == nil {
-		t.Fatalf("Alt+O should open artifact picker")
+		t.Fatalf("alt+o should open artifact picker")
 	}
 	if preview := ansi.Strip(got.renderCodexArtifactPicker(80, 24)); !strings.Contains(preview, "Loading preview") {
 		t.Fatalf("picker should show loading preview while path image loads: %q", preview)
@@ -3553,7 +3553,7 @@ func TestRenderCodexTranscriptEntriesRendersMarkdownInsideTableCells(t *testing.
 			t.Fatalf("rendered table should hide markdown syntax %q:\n%s", unwanted, stripped)
 		}
 	}
-	for _, want := range []string{"docs", "README (README.md) Alt+O", "ready", "polished", "code"} {
+	for _, want := range []string{"docs", "README (README.md) alt+o", "ready", "polished", "code"} {
 		if !strings.Contains(stripped, want) {
 			t.Fatalf("rendered table missing %q:\n%s", want, stripped)
 		}
@@ -3743,7 +3743,7 @@ func TestVisibleCodexViewHidesSessionApprovalShortcutForFileChanges(t *testing.T
 	if strings.Contains(rendered, "A session") {
 		t.Fatalf("file change approval should not advertise session-wide approval: %q", rendered)
 	}
-	if !strings.Contains(rendered, "a accept  d decline  c cancel  Alt+Up hide") {
+	if !strings.Contains(rendered, "a accept  d decline  c cancel  alt+up hide") {
 		t.Fatalf("file change approval footer missing expected keys: %q", rendered)
 	}
 }
@@ -4593,17 +4593,17 @@ func TestRenderCodexFooterPrioritizesSendCloseHideAndDefersDenseBlocks(t *testin
 
 	enterIndex := strings.Index(rendered, "Enter send")
 	closeIndex := strings.Index(rendered, "ctrl+c close")
-	hideIndex := strings.Index(rendered, "Alt+Up hide")
+	hideIndex := strings.Index(rendered, "alt+up hide")
 	if enterIndex < 0 || closeIndex < 0 || hideIndex < 0 {
 		t.Fatalf("renderCodexFooter() missing expected footer actions: %q", rendered)
 	}
 	if !(enterIndex < closeIndex && closeIndex < hideIndex) {
-		t.Fatalf("renderCodexFooter() order = %q, want Enter send before ctrl+c close before Alt+Up hide", rendered)
+		t.Fatalf("renderCodexFooter() order = %q, want Enter send before ctrl+c close before alt+up hide", rendered)
 	}
 	if strings.Contains(rendered, "Esc hide") {
 		t.Fatalf("renderCodexFooter() should keep Esc as a silent fallback, not advertise it: %q", rendered)
 	}
-	for _, hidden := range []string{"Alt+Down picker", "Alt+[ prev", "Alt+] next", "Alt+L detail", "Alt+S sidebar"} {
+	for _, hidden := range []string{"alt+down picker", "alt+[ prev", "alt+] next", "alt+l detail", "alt+s sidebar"} {
 		if strings.Contains(rendered, hidden) {
 			t.Fatalf("renderCodexFooter() should promote %q out of the footer: %q", hidden, rendered)
 		}
@@ -4847,12 +4847,12 @@ func TestRenderCodexBannerPromotesLinksAndBlocks(t *testing.T) {
 	m.renderAndCacheCodexTranscript("/tmp/demo", snapshot, 140)
 	rendered := ansi.Strip(m.renderCodexBanner(snapshot, 140))
 
-	for _, expected := range []string{"Codex | demo", "Alt+O links", "Alt+L detail", "Alt+S sidebar"} {
+	for _, expected := range []string{"Codex | demo", "alt+o links", "alt+l detail", "alt+s sidebar"} {
 		if !strings.Contains(rendered, expected) {
 			t.Fatalf("renderCodexBanner() missing %q: %q", expected, rendered)
 		}
 	}
-	for _, obsolete := range []string{"Alt+Down picker", "Alt+[ prev", "Alt+] next"} {
+	for _, obsolete := range []string{"alt+down picker", "alt+[ prev", "alt+] next"} {
 		if strings.Contains(rendered, obsolete) {
 			t.Fatalf("renderCodexBanner() should omit obsolete shortcut %q: %q", obsolete, rendered)
 		}

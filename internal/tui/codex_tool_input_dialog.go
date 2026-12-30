@@ -427,7 +427,7 @@ func codexToolInputDialogActions(
 		actions = append(actions, renderDialogAction("type", "own answer", navigateActionKeyStyle, navigateActionTextStyle))
 	}
 	if questionIndex > 0 {
-		actions = append(actions, renderDialogAction("shift+Tab", "previous question", navigateActionKeyStyle, navigateActionTextStyle))
+		actions = append(actions, renderDialogAction("shift+tab", "previous question", navigateActionKeyStyle, navigateActionTextStyle))
 	}
 	if questionIndex < len(request.Questions)-1 {
 		actions = append(actions, renderDialogAction("Tab", "next question", navigateActionKeyStyle, navigateActionTextStyle))

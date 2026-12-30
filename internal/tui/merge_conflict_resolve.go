@@ -570,7 +570,7 @@ func (m Model) inspectMergeConflictResolverForProject(project model.ProjectSumma
 			currentProvider := embeddedProvider(snapshot)
 			currentSessionID := strings.TrimSpace(snapshot.ThreadID)
 			if currentProvider == provider && currentSessionID == sessionID {
-				status := "Resolver session " + shortID(sessionID) + " reopened. Alt+Up hides it."
+				status := "Resolver session " + shortID(sessionID) + " reopened. alt+up hides it."
 				updated, cmd := m.showCodexProject(sessionProjectPath, status)
 				return updated, cmd, true
 			}

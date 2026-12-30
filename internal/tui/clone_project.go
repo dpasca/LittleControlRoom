@@ -471,9 +471,9 @@ func (m Model) renderCloneProjectContent(width int) string {
 	lines = append(lines, m.renderCloneProjectStatus(width)...)
 	if dialog.Selected == cloneProjectFieldPath && len(dialog.PathInput.MatchedSuggestions()) == 0 && dialog.PathSuggestionHidden == 0 {
 		if recentParents := m.visibleNewProjectRecentParents(); len(recentParents) > 0 {
-			lines = append(lines, "", commandPaletteTitleStyle.Render("Recent Paths"), commandPaletteHintStyle.Render("Alt+1..3 applies a remembered destination."))
+			lines = append(lines, "", commandPaletteTitleStyle.Render("Recent Paths"), commandPaletteHintStyle.Render("alt+1..3 applies a remembered destination."))
 			for i, path := range recentParents {
-				label := fmt.Sprintf("Alt+%d ", i+1)
+				label := fmt.Sprintf("alt+%d ", i+1)
 				rowStyle := commandPaletteRowStyle
 				if normalizeNewProjectPathInput(m.homeDirFn, dialog.PathInput.Value()) == filepath.Clean(path) {
 					rowStyle = commandPaletteSelectStyle
@@ -557,14 +557,14 @@ func (m Model) renderCloneProjectPathSuggestions(width int) []string {
 	limit := min(newProjectPathSuggestionLimit, len(suggestions))
 	lines := []string{
 		commandPaletteTitleStyle.Render("Path Suggestions"),
-		commandPaletteHintStyle.Render("Right completes the highlighted path; Alt+1..8 picks; Alt+Up/Down cycles."),
+		commandPaletteHintStyle.Render("Right completes the highlighted path; alt+1..8 picks; alt+up/Down cycles."),
 	}
 	if dialog.PathSuggestionHidden > 0 {
 		lines = append(lines, commandPaletteHintStyle.Render(newProjectHiddenSuggestionText(dialog.PathSuggestionHidden)))
 	}
 	selected := dialog.PathInput.CurrentSuggestionIndex()
 	for i := 0; i < limit; i++ {
-		label := fmt.Sprintf("Alt+%d ", i+1)
+		label := fmt.Sprintf("alt+%d ", i+1)
 		source := "folder"
 		if suggestion, ok := newProjectPathSuggestionForPath(dialog.PathSuggestionItems, suggestions[i]); ok {
 			source = suggestion.Source.Label()

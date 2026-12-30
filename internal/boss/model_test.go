@@ -79,7 +79,7 @@ func TestModelViewRendersBossPanels(t *testing.T) {
 		}
 	}
 	stripped := ansi.Strip(view)
-	for _, want := range []string{"Alt+Enter newline", "Alt+Up hides"} {
+	for _, want := range []string{"alt+enter newline", "alt+up hides"} {
 		if !strings.Contains(stripped, want) {
 			t.Fatalf("view missing boss shortcut %q:\n%s", want, stripped)
 		}
@@ -87,8 +87,8 @@ func TestModelViewRendersBossPanels(t *testing.T) {
 	if strings.Contains(stripped, "Esc hides") {
 		t.Fatalf("view should keep Esc as a silent hide alias:\n%s", stripped)
 	}
-	if strings.Contains(stripped, "Ctrl+J newline") {
-		t.Fatalf("view should advertise Alt+Enter instead of Ctrl+J:\n%s", stripped)
+	if strings.Contains(stripped, "ctrl+j newline") {
+		t.Fatalf("view should advertise alt+enter instead of ctrl+j:\n%s", stripped)
 	}
 }
 
@@ -284,7 +284,7 @@ func TestModelAttentionRowsUseCompactProjectColumns(t *testing.T) {
 
 	rendered := m.renderAttentionRows(84, 1)
 	stripped := ansi.Strip(rendered)
-	for _, want := range []string{"Alt+1", "!", "waiting", "Alpha", "Needs review before the handoff."} {
+	for _, want := range []string{"alt+1", "!", "waiting", "Alpha", "Needs review before the handoff."} {
 		if !strings.Contains(stripped, want) {
 			t.Fatalf("attention row missing %q:\n%s", want, stripped)
 		}
@@ -327,7 +327,7 @@ func TestModelAttentionRowsIncludeOpenAgentTasks(t *testing.T) {
 
 	rendered := m.renderAttentionRows(90, 2)
 	stripped := ansi.Strip(rendered)
-	for _, want := range []string{"Alt+1", "T", "working", "Revoke Cursor GitHub", "Alt+2", "Alpha"} {
+	for _, want := range []string{"alt+1", "T", "working", "Revoke Cursor GitHub", "alt+2", "Alpha"} {
 		if !strings.Contains(stripped, want) {
 			t.Fatalf("attention rows missing %q:\n%s", want, stripped)
 		}
@@ -364,7 +364,7 @@ func TestBossDeskRowsShowStableAltHotkeys(t *testing.T) {
 
 	renderedDesk := m.deskContent(80, 12)
 	desk := ansi.Strip(renderedDesk)
-	for _, want := range []string{"Alt+1", "Review Cursor OAuth cleanup", "Alt+2", "Alpha"} {
+	for _, want := range []string{"alt+1", "Review Cursor OAuth cleanup", "alt+2", "Alpha"} {
 		if !strings.Contains(desk, want) {
 			t.Fatalf("boss desk missing hotkey marker %q:\n%s", want, desk)
 		}
@@ -431,11 +431,11 @@ func TestBossAttentionHotkeysStayWithIdentityAcrossRefresh(t *testing.T) {
 	}
 	m.syncAttentionHotkeys()
 
-	if got := m.attentionHotkeyLabel(AttentionItem{Kind: AttentionItemAgentTask, TaskID: "agt_two"}); got != "Alt+2" {
-		t.Fatalf("existing task hotkey = %q, want Alt+2", got)
+	if got := m.attentionHotkeyLabel(AttentionItem{Kind: AttentionItemAgentTask, TaskID: "agt_two"}); got != "alt+2" {
+		t.Fatalf("existing task hotkey = %q, want alt+2", got)
 	}
-	if got := m.attentionHotkeyLabel(AttentionItem{Kind: AttentionItemAgentTask, TaskID: "agt_three"}); got != "Alt+1" {
-		t.Fatalf("new task hotkey = %q, want the freed Alt+1 slot", got)
+	if got := m.attentionHotkeyLabel(AttentionItem{Kind: AttentionItemAgentTask, TaskID: "agt_three"}); got != "alt+1" {
+		t.Fatalf("new task hotkey = %q, want the freed alt+1 slot", got)
 	}
 }
 
@@ -470,7 +470,7 @@ func TestModelAttentionRowsShowActiveAgentTaskTimer(t *testing.T) {
 
 	rendered := m.renderAttentionRows(90, 1)
 	stripped := ansi.Strip(rendered)
-	for _, want := range []string{"Alt+1", "00:37", "working 00:37", "Revoke Cursor GitHub"} {
+	for _, want := range []string{"alt+1", "00:37", "working 00:37", "Revoke Cursor GitHub"} {
 		if !strings.Contains(stripped, want) {
 			t.Fatalf("active agent attention row missing %q:\n%s", want, stripped)
 		}
@@ -1193,16 +1193,16 @@ func TestEmbeddedHelpCtrlLClearsCurrentChat(t *testing.T) {
 	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
 	got := updated.(Model)
 	if cmd != nil {
-		t.Fatalf("Ctrl+L without a session store should not need a command")
+		t.Fatalf("ctrl+l without a session store should not need a command")
 	}
 	if len(got.messages) != 0 || got.input.Value() != "" {
-		t.Fatalf("Ctrl+L should clear messages and input, messages=%#v input=%q", got.messages, got.input.Value())
+		t.Fatalf("ctrl+l should clear messages and input, messages=%#v input=%q", got.messages, got.input.Value())
 	}
 	if !canceled || got.sending || got.assistantCancel != nil || !got.assistantStartedAt.IsZero() || got.haveLastAssistantUsage {
-		t.Fatalf("Ctrl+L should clear active/profile state")
+		t.Fatalf("ctrl+l should clear active/profile state")
 	}
 	if got.assistantStreamID <= streamID {
-		t.Fatalf("Ctrl+L should invalidate active stream id")
+		t.Fatalf("ctrl+l should invalidate active stream id")
 	}
 }
 
@@ -1220,7 +1220,7 @@ func TestEmbeddedHelpCtrlCStopsActiveResponseAndKeepsDraft(t *testing.T) {
 	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
 	got := updated.(Model)
 	if cmd != nil {
-		t.Fatalf("Ctrl+C while Chat is responding should stop the response without closing Chat")
+		t.Fatalf("ctrl+c while Chat is responding should stop the response without closing Chat")
 	}
 	if !canceled || got.sending || got.assistantCancel != nil {
 		t.Fatalf("active response was not canceled cleanly: canceled=%v sending=%v cancel=%v", canceled, got.sending, got.assistantCancel)
@@ -1451,7 +1451,7 @@ func TestModelAttentionRowsShowActiveProjectEngineerTimer(t *testing.T) {
 
 	rendered := m.renderAttentionRows(90, 1)
 	stripped := ansi.Strip(rendered)
-	for _, want := range []string{"Alt+1", "02:00", "working 02:00", "Alpha"} {
+	for _, want := range []string{"alt+1", "02:00", "working 02:00", "Alpha"} {
 		if !strings.Contains(stripped, want) {
 			t.Fatalf("active project attention row missing %q:\n%s", want, stripped)
 		}
@@ -2098,7 +2098,7 @@ func TestEmbeddedHelpSupportsClipboardCopyAndPaste(t *testing.T) {
 	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}, Alt: true})
 	got := updated.(Model)
 	if cmd != nil || got.inputCopyDialog == nil {
-		t.Fatalf("Chat Alt+C should open the copy menu, cmd=%v dialog=%#v", cmd, got.inputCopyDialog)
+		t.Fatalf("Chat alt+c should open the copy menu, cmd=%v dialog=%#v", cmd, got.inputCopyDialog)
 	}
 	if rendered := ansi.Strip(got.renderInputCopyDialogContent(72)); !strings.Contains(rendered, "drag across transcript text") {
 		t.Fatalf("Chat copy menu should explain precise transcript dragging, got %q", rendered)
@@ -2113,7 +2113,7 @@ func TestEmbeddedHelpSupportsClipboardCopyAndPaste(t *testing.T) {
 	updated, cmd = got.Update(tea.KeyMsg{Type: tea.KeyCtrlV})
 	got = updated.(Model)
 	if cmd != nil {
-		t.Fatalf("Chat Ctrl+V should paste synchronously")
+		t.Fatalf("Chat ctrl+v should paste synchronously")
 	}
 	if want := "pasted line 1\npasted line 2"; got.input.Value() != want {
 		t.Fatalf("Chat pasted input = %q, want %q", got.input.Value(), want)
@@ -2635,7 +2635,7 @@ func TestEmbeddedModelRendersBodyForHostShell(t *testing.T) {
 	if strings.Contains(m.View(), "\x1b[48;5;0m") {
 		t.Fatalf("boss panels should not use ANSI palette black because themed palettes can render it gray")
 	}
-	if strings.Contains(rendered, "Alt+Enter newline") || strings.Contains(rendered, "Ctrl+R refresh") {
+	if strings.Contains(rendered, "alt+enter newline") || strings.Contains(rendered, "ctrl+r refresh") {
 		t.Fatalf("embedded boss body should not repeat footer hotkeys above the input:\n%s", rendered)
 	}
 }

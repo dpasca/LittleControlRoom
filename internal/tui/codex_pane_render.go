@@ -25,7 +25,7 @@ func (m Model) renderCodexView() string {
 	}
 	snapshot, ok := m.currentCodexSnapshot()
 	if !ok {
-		return lipgloss.NewStyle().Bold(true).Render(brand.FullTitle + " | Embedded session unavailable")
+		return lipgloss.NewStyle().Bold(true).Render(brand.FullTitle+" | Embedded session unavailable") + "\n" + m.attentionLine(max(1, m.width))
 	}
 
 	width := m.width
@@ -93,7 +93,7 @@ func (m Model) renderCodexMainView(snapshot codexapp.Snapshot, width, height int
 	}
 	body := m.renderHFramedPane(viewOutput, width, transcriptHeight, m.codexMainFocused())
 
-	lines := []string{m.renderCodexBanner(snapshot, width), body}
+	lines := []string{m.renderCodexBanner(snapshot, width), m.withAttentionBorder(body, width)}
 	lines = append(lines, lowerBlocks...)
 	return strings.Join(lines, "\n")
 }
@@ -140,8 +140,8 @@ func (m Model) renderCodexOpeningView(projectPath string) string {
 		fitFooterWidth(detail, max(24, width-4)),
 		fitFooterWidth("Type your draft now; press Enter after the session is ready to send it.", max(24, width-4)),
 	}, "\n"), width, bodyHeight, true)
-	footer := renderFooterLine(width, m.renderBrowserAttentionPendingNotice(), m.renderExternalControlPendingNotice(), renderFooterStatus(spinner+" "+footerStatus))
-	return strings.Join([]string{renderFooterLine(width, title), body, composer, footer}, "\n")
+	footer := renderFooterLine(width, m.renderBrowserAttentionPendingNotice(), renderFooterStatus(spinner+" "+footerStatus))
+	return strings.Join([]string{renderFooterLine(width, title), m.withAttentionBorder(body, width), composer, footer}, "\n")
 }
 
 func (m Model) codexLowerBlocks(snapshot codexapp.Snapshot, width int) []string {
@@ -164,7 +164,7 @@ func (m Model) codexLowerBlocks(snapshot codexapp.Snapshot, width int) []string 
 			footerPrimaryAction("a", "accept"),
 			footerExitAction("d", "decline"),
 			footerLowAction("c", "cancel"),
-			footerHideAction("Alt+Up", "hide"),
+			footerHideAction("alt+up", "hide"),
 		}
 		if snapshot.PendingApproval.AllowsDecision(codexapp.DecisionAcceptForSession) {
 			sessionAction := "session"
@@ -176,7 +176,7 @@ func (m Model) codexLowerBlocks(snapshot codexapp.Snapshot, width int) []string 
 				footerNavAction("A", sessionAction),
 				footerExitAction("d", "decline"),
 				footerLowAction("c", "cancel"),
-				footerHideAction("Alt+Up", "hide"),
+				footerHideAction("alt+up", "hide"),
 			}
 		}
 		return []string{
@@ -205,7 +205,7 @@ func (m Model) codexLowerBlocks(snapshot codexapp.Snapshot, width int) []string 
 		return lines
 	case snapshot.Closed:
 		return []string{
-			fitFooterWidth(label+" session closed. Alt+Up hides it; Enter on the project opens a new one.", width),
+			fitFooterWidth(label+" session closed. alt+up hides it; Enter on the project opens a new one.", width),
 			"",
 		}
 	default:
@@ -370,18 +370,18 @@ func (m Model) renderCodexBanner(snapshot codexapp.Snapshot, width int) string {
 	title := strings.Join(parts, codexBannerSeparatorStyle.Render(" | "))
 	actions := []footerAction{}
 	if codexArtifactPickerAllowed(snapshot) && m.hasCachedCodexOpenTargets(snapshot) {
-		actions = append(actions, footerNavAction("Alt+O", "links"))
+		actions = append(actions, footerNavAction("alt+o", "links"))
 	}
 	if m.hasRelatedChats() {
 		actions = append(actions, footerNavAction(relatedChatsKey, "chats"))
 	}
-	actions = append(actions, footerLowAction("Alt+L", "detail"))
+	actions = append(actions, footerLowAction("alt+l", "detail"))
 	if m.embeddedCodexSidebarAvailable() {
 		label := "sidebar"
 		if m.codexPanelFocus == embeddedCodexFocusSidebar {
 			label = "session"
 		}
-		actions = append(actions, footerNavAction("Alt+S", label))
+		actions = append(actions, footerNavAction("alt+s", label))
 	}
 	overlay := codexBannerRightStatus(snapshot)
 	contentWidth := width
@@ -461,7 +461,7 @@ func (m Model) renderCodexBusyElsewhereNotice(snapshot codexapp.Snapshot, width 
 		if sessionID == "" {
 			sessionID = "this session"
 		}
-		message = fmt.Sprintf("Embedded %s session %s belongs to another process, so LCR is read-only and Ctrl+C cannot stop it here. Starting a fresh session in LCR leaves that external process running, so both sessions may edit this checkout.", label, sessionID)
+		message = fmt.Sprintf("Embedded %s session %s belongs to another process, so LCR is read-only and ctrl+c cannot stop it here. Starting a fresh session in LCR leaves that external process running, so both sessions may edit this checkout.", label, sessionID)
 	}
 	return renderCodexMessageBlock("Read-only", message, lipgloss.Color("221"), lipgloss.Color("252"), max(24, width-4))
 }
@@ -617,7 +617,7 @@ func (m Model) renderCodexFooter(snapshot codexapp.Snapshot, width int) string {
 			footerPrimaryAction("alt+m", "answer"),
 			footerNavAction("pgup/pgdn", "scroll"),
 			footerExitAction("ctrl+c", exitAction),
-			footerHideAction("Alt+Up", "hide"),
+			footerHideAction("alt+up", "hide"),
 		)
 	case snapshot.PendingToolInput != nil:
 		answerAction := "answer"
@@ -628,8 +628,8 @@ func (m Model) renderCodexFooter(snapshot codexapp.Snapshot, width int) string {
 		actions = append(actions,
 			footerPrimaryAction("Enter", answerAction),
 			footerExitAction("ctrl+c", exitAction),
-			footerHideAction("Alt+Up", "hide"),
-			footerLowAction("Alt+C", "copy menu"),
+			footerHideAction("alt+up", "hide"),
+			footerLowAction("alt+c", "copy menu"),
 		)
 		state := m.toolAnswerStateFor(m.codexVisibleProject, snapshot.PendingToolInput)
 		if state.QuestionIndex >= 0 && state.QuestionIndex < len(snapshot.PendingToolInput.Questions) {
@@ -656,7 +656,7 @@ func (m Model) renderCodexFooter(snapshot codexapp.Snapshot, width int) string {
 			actions = append(actions, footerNavAction("Tab", "next question"))
 		}
 		if state.QuestionIndex > 0 {
-			actions = append(actions, footerNavAction("shift+Tab", "previous question"))
+			actions = append(actions, footerNavAction("shift+tab", "previous question"))
 		}
 		if m.managedBrowserCanReveal(snapshot) {
 			actions = append(actions, footerNavAction("ctrl+o", m.managedBrowserCurrentPageFooterLabel(snapshot)))
@@ -665,11 +665,11 @@ func (m Model) renderCodexFooter(snapshot codexapp.Snapshot, width int) string {
 		actions = []footerAction{
 			footerPrimaryAction("Enter", "accept"),
 			footerExitAction("ctrl+c", "close"),
-			footerHideAction("Alt+Up", "hide"),
+			footerHideAction("alt+up", "hide"),
 			footerExitAction("d", "decline"),
 			footerLowAction("c", "cancel"),
-			footerNavAction("Alt+Enter", "newline"),
-			footerLowAction("Alt+C", "copy menu"),
+			footerNavAction("alt+enter", "newline"),
+			footerLowAction("alt+c", "copy menu"),
 		}
 	case snapshot.PendingElicitation != nil &&
 		strings.TrimSpace(snapshot.ManagedBrowserSessionKey) != "" &&
@@ -678,7 +678,7 @@ func (m Model) renderCodexFooter(snapshot codexapp.Snapshot, width int) string {
 			footerPrimaryAction("O", "show browser"),
 			footerPrimaryAction("Enter", "done/accept"),
 			footerExitAction("ctrl+c", "close"),
-			footerHideAction("Alt+Up", "hide"),
+			footerHideAction("alt+up", "hide"),
 			footerExitAction("d", "decline"),
 			footerLowAction("c", "cancel"),
 		}
@@ -686,7 +686,7 @@ func (m Model) renderCodexFooter(snapshot codexapp.Snapshot, width int) string {
 		actions = []footerAction{
 			footerPrimaryAction("Enter", "accept"),
 			footerExitAction("ctrl+c", "close"),
-			footerHideAction("Alt+Up", "hide"),
+			footerHideAction("alt+up", "hide"),
 			footerExitAction("d", "decline"),
 			footerLowAction("c", "cancel"),
 		}
@@ -694,22 +694,22 @@ func (m Model) renderCodexFooter(snapshot codexapp.Snapshot, width int) string {
 		actions = []footerAction{
 			footerPrimaryAction("Enter", "run"),
 			footerExitAction("ctrl+c", "close"),
-			footerHideAction("Alt+Up", "hide"),
+			footerHideAction("alt+up", "hide"),
 			footerNavAction("Tab", "complete"),
-			footerNavAction("Shift+Tab", "previous"),
-			footerNavAction("Alt+Enter", "newline"),
-			footerLowAction("Alt+C", "copy menu"),
+			footerNavAction("shift+tab", "previous"),
+			footerNavAction("alt+enter", "newline"),
+			footerLowAction("alt+c", "copy menu"),
 		}
 	case snapshot.BusyExternal:
 		actions = []footerAction{
-			footerHideAction("Alt+Up", "hide"),
+			footerHideAction("alt+up", "hide"),
 		}
 		if cmd := embeddedNewCommand(embeddedProvider(snapshot)); cmd != "" {
 			actions = append(actions, footerNavAction(cmd, "session"))
 		}
 	case snapshot.Phase == codexapp.SessionPhaseReconciling:
 		actions = []footerAction{
-			footerHideAction("Alt+Up", "hide"),
+			footerHideAction("alt+up", "hide"),
 			footerNavAction("/reconnect", "recover"),
 			footerNavAction("/handoff", "fresh"),
 			footerNavAction("/lcagent-handoff", "LCAgent"),
@@ -717,14 +717,14 @@ func (m Model) renderCodexFooter(snapshot codexapp.Snapshot, width int) string {
 		}
 	case snapshot.Phase == codexapp.SessionPhaseStalled:
 		actions = []footerAction{
-			footerHideAction("Alt+Up", "hide"),
+			footerHideAction("alt+up", "hide"),
 			footerNavAction("/reconnect", "recover"),
 			footerNavAction("/handoff", "fresh"),
 			footerNavAction("/lcagent-handoff", "LCAgent"),
 		}
 	case snapshot.Phase == codexapp.SessionPhaseFinishing:
 		actions = []footerAction{
-			footerHideAction("Alt+Up", "hide"),
+			footerHideAction("alt+up", "hide"),
 		}
 	case m.codexInputSelectionActive():
 		actions = []footerAction{
@@ -745,10 +745,10 @@ func (m Model) renderCodexFooter(snapshot codexapp.Snapshot, width int) string {
 		}
 		actions = append(actions,
 			ctrlCAction,
-			footerHideAction("Alt+Up", "hide"),
+			footerHideAction("alt+up", "hide"),
 			footerHideAction("Esc", "hide"),
-			footerNavAction("Alt+Enter", "newline"),
-			footerLowAction("Alt+C", "copy menu"),
+			footerNavAction("alt+enter", "newline"),
+			footerLowAction("alt+c", "copy menu"),
 		)
 	case snapshot.Busy:
 		enterAction := footerPrimaryAction("Enter", "steer")
@@ -768,24 +768,24 @@ func (m Model) renderCodexFooter(snapshot codexapp.Snapshot, width int) string {
 		actions = []footerAction{
 			enterAction,
 			ctrlCAction,
-			footerHideAction("Alt+Up", "hide"),
-			footerNavAction("Alt+Enter", "newline"),
+			footerHideAction("alt+up", "hide"),
+			footerNavAction("alt+enter", "newline"),
 			footerNavAction("ctrl+v", "image"),
-			footerLowAction("Alt+C", "copy menu"),
+			footerLowAction("alt+c", "copy menu"),
 		}
 	case snapshot.Closed:
 		actions = []footerAction{
-			footerHideAction("Alt+Up", "hide"),
+			footerHideAction("alt+up", "hide"),
 			footerLowAction("PgUp/PgDn", "scroll"),
 		}
 	default:
 		actions = []footerAction{
 			footerPrimaryAction("Enter", "send"),
 			footerExitAction("ctrl+c", "close"),
-			footerHideAction("Alt+Up", "hide"),
-			footerNavAction("Alt+Enter", "newline"),
+			footerHideAction("alt+up", "hide"),
+			footerNavAction("alt+enter", "newline"),
 			footerNavAction("ctrl+v", "image"),
-			footerLowAction("Alt+C", "copy menu"),
+			footerLowAction("alt+c", "copy menu"),
 		}
 		if m.managedBrowserCanReveal(snapshot) {
 			actions = append(actions, footerNavAction("ctrl+o", m.managedBrowserCurrentPageFooterLabel(snapshot)))
@@ -802,9 +802,6 @@ func (m Model) renderCodexFooter(snapshot codexapp.Snapshot, width int) string {
 	}
 	segments := []string{}
 	if notice := m.renderBrowserAttentionPendingNotice(); notice != "" {
-		segments = append(segments, notice)
-	}
-	if notice := m.renderExternalControlPendingNotice(); notice != "" {
 		segments = append(segments, notice)
 	}
 	if notice := m.renderDemoRecordingFooterNotice(); notice != "" {

@@ -402,7 +402,7 @@ func TestNewProjectPathSuggestionsApplyExistingFolder(t *testing.T) {
 	}
 
 	rendered := m.renderNewProjectContent(90)
-	if !strings.Contains(rendered, "Path Suggestions") || !strings.Contains(rendered, "Alt+1") {
+	if !strings.Contains(rendered, "Path Suggestions") || !strings.Contains(rendered, "alt+1") {
 		t.Fatalf("rendered dialog missing path suggestions: %q", rendered)
 	}
 	nameIndex := strings.Index(rendered, "Name")

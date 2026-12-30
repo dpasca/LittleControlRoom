@@ -663,7 +663,7 @@ func controlConfirmationContent(inv control.Invocation) (string, error) {
 		confirm := "The normal commit dialog will still require Enter before committing."
 		if input.PushAfterCommit {
 			action = "commit & push preview"
-			confirm = "The normal commit dialog will still require Alt+Enter before committing and pushing."
+			confirm = "The normal commit dialog will still require alt+enter before committing and pushing."
 		}
 		lines := []string{
 			fmt.Sprintf("Open the %s for %s?", action, target),

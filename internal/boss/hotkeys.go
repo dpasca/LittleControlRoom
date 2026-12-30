@@ -124,7 +124,7 @@ func (m Model) attentionHotkeyLabel(item AttentionItem) string {
 	if !ok {
 		return ""
 	}
-	return fmt.Sprintf("Alt+%d", index+1)
+	return fmt.Sprintf("alt+%d", index+1)
 }
 
 func (m Model) attentionHotkeyIndex(item AttentionItem) (int, bool) {

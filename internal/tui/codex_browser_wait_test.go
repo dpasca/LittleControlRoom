@@ -152,7 +152,7 @@ func TestVisibleLCAgentBrowserWaitAlwaysHasEscapeAndInterrupt(t *testing.T) {
 	}
 
 	footer := ansi.Strip(base.renderCodexFooter(snapshot, 160))
-	for _, want := range []string{"Enter continue", "ctrl+c stop", "Alt+Up hide", "Esc hide"} {
+	for _, want := range []string{"Enter continue", "ctrl+c stop", "alt+up hide", "Esc hide"} {
 		if !strings.Contains(footer, want) {
 			t.Fatalf("renderCodexFooter() missing %q during LCAgent browser wait: %q", want, footer)
 		}
@@ -350,7 +350,7 @@ func TestVisibleLCAgentBrowserWaitExplainsContinueAndExitChoices(t *testing.T) {
 	for _, unwanted := range []string{
 		"Type a note below",
 		"Press ctrl+c to stop the turn",
-		"Esc or Alt+Up",
+		"Esc or alt+up",
 		"Press ctrl+o",
 	} {
 		if strings.Contains(renderedPanel, unwanted) {
@@ -359,7 +359,7 @@ func TestVisibleLCAgentBrowserWaitExplainsContinueAndExitChoices(t *testing.T) {
 	}
 
 	renderedFooter := ansi.Strip(m.renderCodexFooter(snapshot, 160))
-	for _, want := range []string{"Enter continue", "ctrl+c stop", "Alt+Up hide", "Esc hide"} {
+	for _, want := range []string{"Enter continue", "ctrl+c stop", "alt+up hide", "Esc hide"} {
 		if !strings.Contains(renderedFooter, want) {
 			t.Fatalf("renderCodexFooter() missing %q during LCAgent browser wait: %q", want, renderedFooter)
 		}

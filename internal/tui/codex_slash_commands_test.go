@@ -62,7 +62,7 @@ func TestVisibleCodexSlashSuggestionsRender(t *testing.T) {
 	if !strings.Contains(rendered, "/new [prompt]") || !strings.Contains(rendered, "/resume [session-id]") || !strings.Contains(rendered, "/sessions [session-id]") || !strings.Contains(rendered, "/model") {
 		t.Fatalf("rendered view should list embedded slash suggestions: %q", rendered)
 	}
-	if !strings.Contains(rendered, "Enter run  ctrl+c close  Alt+Up hide") {
+	if !strings.Contains(rendered, "Enter run  ctrl+c close  alt+up hide") {
 		t.Fatalf("rendered view should advertise slash command handling in the footer: %q", rendered)
 	}
 }
@@ -881,7 +881,7 @@ func TestVisibleOpenCodeSlashReconnectReopensSameSession(t *testing.T) {
 	if opened.err != nil {
 		t.Fatalf("/reconnect returned error = %v", opened.err)
 	}
-	if opened.status != "Reconnected embedded OpenCode session ses-old1. Alt+Up hides it." {
+	if opened.status != "Reconnected embedded OpenCode session ses-old1. alt+up hides it." {
 		t.Fatalf("opened.status = %q, want reconnect confirmation", opened.status)
 	}
 	if len(requests) != 2 {

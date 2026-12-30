@@ -321,7 +321,7 @@ func TestToolInputDialogQuestionNavigationDoesNotWrapOrDropAnswers(t *testing.T)
 		t.Fatalf("question index = %d, want the next unanswered question", got)
 	}
 	rendered := ansi.Strip(m.View())
-	for _, want := range []string{"Question 2 of 2 · 1 answered", "shift+Tab  previous question"} {
+	for _, want := range []string{"Question 2 of 2 · 1 answered", "shift+tab  previous question"} {
 		if !strings.Contains(rendered, want) {
 			t.Fatalf("dialog missing %q:\n%s", want, rendered)
 		}

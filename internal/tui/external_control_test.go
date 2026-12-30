@@ -56,7 +56,7 @@ func TestExternalControlProposalEnterCannotConfirmBeforeExplicitReview(t *testin
 	updated, cmd = got.Update(tea.KeyMsg{Type: tea.KeyCtrlG})
 	got = normalizeUpdateModel(updated)
 	if cmd != nil || !got.externalControlReviewActive() {
-		t.Fatalf("Ctrl+G review transition = active %t, cmd %v", got.externalControlReviewActive(), cmd)
+		t.Fatalf("ctrl+g review transition = active %t, cmd %v", got.externalControlReviewActive(), cmd)
 	}
 
 	updated, cmd = got.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -154,7 +154,7 @@ func TestExternalControlProposalWaitsForExplicitReviewAndRecordsCancellation(t *
 		t.Fatal("opening external proposal review should not run a command")
 	}
 	if !got.externalControlReviewActive() {
-		t.Fatal("Ctrl+G did not deliberately open external proposal review")
+		t.Fatal("ctrl+g did not deliberately open external proposal review")
 	}
 	rendered = got.View()
 	if !strings.Contains(rendered, "Confirm Control Action") ||

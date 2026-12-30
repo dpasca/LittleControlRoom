@@ -14,7 +14,7 @@ import (
 
 // Narrative transcript mode: every run of tool traffic between two pieces of
 // engineer prose collapses into intent-level activity lines ("edited 3 files",
-// "vitest idleLayers ✓ 3 passed"). Raw commands stay one Alt+L away.
+// "vitest idleLayers ✓ 3 passed"). Raw commands stay one alt+l away.
 
 const (
 	codexActivityMaxNamedFiles  = 4

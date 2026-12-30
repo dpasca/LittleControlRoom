@@ -104,7 +104,7 @@ func (m Model) view() string {
 	if m.diffView != nil {
 		layout := m.bodyLayout()
 		header := m.renderTopStatusLine(layout.width)
-		body := m.renderDiffView(layout.width, layout.height)
+		body := m.withAttentionBorder(m.renderDiffView(layout.width, layout.height), layout.width)
 		if m.codexModelPickerVisible() {
 			body = m.renderCodexModelPickerOverlay(body, layout.width, layout.height)
 		}
@@ -241,6 +241,7 @@ func (m Model) view() string {
 	runtime := m.renderRuntimePanel(layout.runtimeContentWidth, bottomHeight)
 
 	listPane := m.renderFramedPane(list, layout.width, listHeight, m.focusedPane == focusProjects)
+	listPane = m.withAttentionBorder(listPane, layout.width)
 	detailPane := m.renderFramedPane(detail, layout.detailPaneWidth, bottomHeight, m.focusedPane == focusDetail)
 	runtimePane := m.renderFramedPane(runtime, layout.runtimePaneWidth, bottomHeight, m.focusedPane == focusRuntime)
 	bottomRow := lipgloss.JoinHorizontal(lipgloss.Top, detailPane, " ", runtimePane)
@@ -568,16 +569,8 @@ func (m Model) renderTopStatusLine(width int) string {
 	prioritizeMobileStatus := mobileNotice != "" || strings.HasPrefix(rawStatus, "Mobile client ")
 	restartWarmupNotice := m.renderRestartWarmupNotice()
 	subtaskNotice := m.startupAgentTasksNotice()
-	externalControlNotice := m.renderExternalControlPendingNotice()
-	prioritizeTopStatus := prioritizeMobileStatus || restartWarmupNotice != "" || subtaskNotice != "" || externalControlNotice != ""
+	prioritizeTopStatus := prioritizeMobileStatus || restartWarmupNotice != "" || subtaskNotice != ""
 	statusParts := make([]string, 0, 5)
-	if externalControlNotice != "" {
-		statusParts = append(statusParts, externalControlNotice)
-	}
-	if m.deskDecisions > 0 {
-		prioritizeTopStatus = true
-		statusParts = append(statusParts, fmt.Sprintf("alt+d · Decisions (%d)", m.deskDecisions))
-	}
 	if restartWarmupNotice != "" {
 		statusParts = append(statusParts, restartWarmupNotice)
 	}

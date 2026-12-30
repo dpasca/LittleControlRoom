@@ -1073,7 +1073,7 @@ func (m Model) renderSettingsLCAgentModelPickerContent(width, bodyH int) string 
 	actions := []string{
 		renderDialogAction("Type", "filter", navigateActionKeyStyle, navigateActionTextStyle),
 		renderDialogAction("PgUp/PgDn", "page", navigateActionKeyStyle, navigateActionTextStyle),
-		renderDialogAction("Ctrl+R", "refresh", navigateActionKeyStyle, navigateActionTextStyle),
+		renderDialogAction("ctrl+r", "refresh", navigateActionKeyStyle, navigateActionTextStyle),
 	}
 	if state == nil || !state.ProviderLocked {
 		actions = append(actions, renderDialogAction("Left", "connection", navigateActionKeyStyle, navigateActionTextStyle))
@@ -1232,7 +1232,7 @@ func (m Model) renderSettingsLCAgentModelPickerAPIKeyContent(width, bodyH int, t
 		commandPaletteTitleStyle.Render(title),
 		action + "   " +
 			renderDialogAction("Enter", "load models", commitActionKeyStyle, commitActionTextStyle) + "   " +
-			renderDialogAction("Shift+Tab", "provider", navigateActionKeyStyle, navigateActionTextStyle) + "   " +
+			renderDialogAction("shift+tab", "provider", navigateActionKeyStyle, navigateActionTextStyle) + "   " +
 			renderDialogAction("Esc", "close", cancelActionKeyStyle, cancelActionTextStyle),
 	}
 	if state == nil {

@@ -6,6 +6,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"lcroom/internal/browserctl"
 	"lcroom/internal/codexapp"
 	"lcroom/internal/model"
@@ -190,6 +191,53 @@ func (m Model) visibleHumanBlocks() []model.HumanBlock {
 	return visible
 }
 
+// Inlay attention in the existing horizontal rule. Pane sizes, mouse
+// coordinates and transcript selection stay fixed as notices come and go.
+func (m Model) withAttentionBorder(pane string, width int) string {
+	border, content, ok := strings.Cut(pane, "\n")
+	if !ok || width < 8 {
+		return pane
+	}
+	notice := m.attentionLine(width - 4)
+	if notice == "" {
+		return pane
+	}
+	end := 4 + lipgloss.Width(notice)
+	return ansi.Cut(border, 0, 2) + " " + notice + " " + ansi.Cut(border, end, width) + "\n" + content
+}
+
+func (m Model) attentionLine(width int) string {
+	var full, compact []string
+	if m.deskDecisions > 0 {
+		full = append(full, fmt.Sprintf("alt+d · Decisions (%d)", m.deskDecisions))
+		compact = append(compact, fmt.Sprintf("alt+d %d", m.deskDecisions))
+	}
+	pending := m.externalControlReviewWaiting()
+	if pending {
+		full = append(full, "ctrl+g · Agent request waiting")
+		compact = append(compact, "ctrl+g")
+	}
+	blocks := m.visibleHumanBlocks()
+	if len(blocks) > 0 {
+		// A pending confirmation can also have its own persisted block.
+		if len(blocks) != 1 || !pending || blocks[0].Request != "control:"+m.externalControlConfirmation.operation.ID {
+			full = append(full, fmt.Sprintf("alt+w · Needs action (%d)", len(blocks)))
+			compact = append(compact, fmt.Sprintf("alt+w %d", len(blocks)))
+		}
+	}
+	if len(full) == 0 {
+		return ""
+	}
+	line := strings.Join(full, "   ")
+	if lipgloss.Width(line) > width {
+		line = strings.Join(compact, "  ")
+	}
+	if len(blocks) > 0 && !strings.HasPrefix(blocks[0].Request, "control:") && lipgloss.Width(line)+12 <= width {
+		line += "  ·  " + filepath.Base(blocks[0].Project) + " · " + singleLineStatusText(blocks[0].Message)
+	}
+	return renderFooterAlert(ansi.Truncate(line, width, "…"))
+}
+
 // This review is driven by the persisted queue. Provider prompts can disappear
 // while the operator is reading another project's transcript.
 func (m Model) renderHumanBlockAttention(body string) string {
@@ -197,8 +245,6 @@ func (m Model) renderHumanBlockAttention(body string) string {
 	if len(blocks) == 0 || m.width <= 0 || m.height <= 0 {
 		return body
 	}
-	banner := renderFooterAlert(truncateText(fmt.Sprintf("alt+w · Needs action (%d) · %s · %s", len(blocks), filepath.Base(blocks[0].Project), singleLineStatusText(blocks[0].Message)), m.width))
-	body = overlayBlock(body, lipgloss.NewStyle().Width(m.width).Render(banner), m.width, m.height, 0, 0)
 	for i, b := range blocks {
 		if b.ID != m.reviewHumanBlock {
 			continue

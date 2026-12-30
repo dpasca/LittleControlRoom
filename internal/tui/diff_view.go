@@ -1714,7 +1714,7 @@ func renderDiffFooter(width int, state diffViewState, usageSegment string) strin
 	}
 	if state.loading {
 		actions := []footerAction{
-			footerHideAction("Alt+Up", hideLabel),
+			footerHideAction("alt+up", hideLabel),
 			footerExitAction("Esc", closeLabel),
 		}
 		if action, ok := diffAskFooterAction(state); ok {
@@ -1729,7 +1729,7 @@ func renderDiffFooter(width int, state diffViewState, usageSegment string) strin
 	}
 	if !state.hasFiles() {
 		actions := []footerAction{
-			footerHideAction("Alt+Up", hideLabel),
+			footerHideAction("alt+up", hideLabel),
 			footerExitAction("Esc", closeLabel),
 		}
 		if action, ok := diffAskFooterAction(state); ok {
@@ -1752,9 +1752,9 @@ func renderDiffFooter(width int, state diffViewState, usageSegment string) strin
 
 	actions := []footerAction{
 		footerPrimaryAction("Enter", "open"),
-		footerNavAction("Alt+F", "folder"),
+		footerNavAction("alt+f", "folder"),
 		footerPrimaryAction("-", stageLabel),
-		footerHideAction("Alt+Up", hideLabel),
+		footerHideAction("alt+up", hideLabel),
 		footerLowAction("m", diffRenderModeToggleLabel(state.mode)),
 	}
 	if action, ok := diffAskFooterAction(state); ok {

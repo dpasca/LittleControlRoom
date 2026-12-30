@@ -250,7 +250,7 @@ func (m Model) renderBossOpenTargetPickerContent(width, bodyH int) string {
 	}
 	lines := []string{
 		bossMutedStyle.Render(fitLine("Files and links found in this Chat. Enter opens with the system app or browser.", width)),
-		renderBossOpenTargetPickerAction("Enter/Alt+O", "open", uistyle.DialogActionPrimary) + "   " +
+		renderBossOpenTargetPickerAction("Enter/alt+o", "open", uistyle.DialogActionPrimary) + "   " +
 			renderBossOpenTargetPickerAction("f", "folder", uistyle.DialogActionNavigate) + "   " +
 			renderBossOpenTargetPickerAction("Up/Down", "select", uistyle.DialogActionNavigate) + "   " +
 			renderBossOpenTargetPickerAction("Esc", "close", uistyle.DialogActionCancel),
