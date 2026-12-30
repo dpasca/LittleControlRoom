@@ -639,3 +639,44 @@ func TestDeskConcurrentAnswers(t *testing.T) {
 		t.Fatal(q, err)
 	}
 }
+
+func TestDeskIncludesConfirmationsWithoutBlock(t *testing.T) {
+	st, h, path := reviewFixture(t)
+	ctx := t.Context()
+	read := func() string {
+		t.Helper()
+		r := httptest.NewRequest("GET", "http://localhost:7777/api/owner-cards?inbox=1", nil)
+		r.RemoteAddr = "127.0.0.1:1234"
+		r.Header.Set("X-LCR-Board", "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 200 {
+			t.Fatal(w.Body.String())
+		}
+		return w.Body.String()
+	}
+	for i, capability := range []control.CapabilityName{control.CapabilityEngineerSendPrompt, control.CapabilityAgentTaskCreate} {
+		args := fmt.Sprintf(`{"project_path":%q,"provider":"codex","prompt":"Confidential text","target_session_id":"task-session","reveal":false}`, path)
+		if i == 1 {
+			args = `{"title":"Confidential title","prompt":"Confidential text","provider":"codex"}`
+		}
+		_, err := st.CreateControlOperation(ctx, control.Operation{ID: fmt.Sprintf("lcrop_secret%d", i), ProjectPath: path, SessionKey: "worker", Provider: "codex", Source: "test", Invocation: control.Invocation{Capability: capability, Args: json.RawMessage(args)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	op, ok, err := st.ClaimNextControlOperation(ctx)
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	body := read()
+	if strings.Contains(body, "Confidential") || strings.Contains(body, "lcrop_secret") || !strings.Contains(body, "Send a message to an engineer") || !strings.Contains(body, "Start a worker") || !strings.Contains(body, "ctrl+g") || !strings.Contains(body, "since") {
+		t.Fatal(body)
+	}
+	if _, err := st.UpdateControlOperationStatus(ctx, op.ID, control.OperationCanceled, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if body = read(); strings.Contains(body, string(op.Capability)) {
+		t.Fatal(body)
+	}
+}

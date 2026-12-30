@@ -116,7 +116,7 @@
       $("header").append(opt);
     }
   }
-  const controlID=c=>"control_"+c.id;
+  const controlID=c=>"control_"+(c.key || c.id);
   const deskTarget=id=>id?.startsWith("card_")||id?.startsWith("control_");
   async function notify(batch) {
     if(!alerts?.active) return;
@@ -140,7 +140,12 @@
   function controlRow(control) {
     const row=node("article"), summary=node("div",null,"summary");
     row.id=controlID(control);
-    summary.append(node("strong","Action required · "+control.title),node("small",control.id ? source(control) : control.route));
+    const meta=[control.project && source(control), control.route];
+    if(control.since && Date.parse(control.since)>0) {
+      const minutes=Math.max(0,Math.floor((Date.now()-Date.parse(control.since))/60000));
+      meta.push("Since "+local(control.since)+" · "+(minutes>=60 ? Math.floor(minutes/60)+"h "+minutes%60+"m" : minutes+"m"));
+    }
+    summary.append(node("strong","Action required · "+control.title),node("small",meta.filter(Boolean).join(" · ")));
     if(!control.id){row.append(summary);return row;}
     const open=button("Review in LCR",async()=>{
       if(open.disabled) return;
@@ -150,7 +155,7 @@
           method:"POST",headers:{"X-LCR-Board":"1","Content-Type":"application/json"},body:"{}"
         });
         if(!res.ok) throw Error(await res.text());
-        summary.lastChild.textContent="Review requested in LCR. Check pending requests with alt+w.";
+        summary.lastChild.textContent="Review requested · "+meta.filter(Boolean).join(" · ");
       } catch(err) {summary.lastChild.textContent=err.message;}
       finally {open.disabled=false;}
     });

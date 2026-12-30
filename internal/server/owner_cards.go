@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"lcroom/internal/control"
 	"lcroom/internal/events"
 	"lcroom/internal/model"
 	"lcroom/internal/ownerboard"
@@ -264,6 +266,7 @@ func (s *Server) handleOwnerAnswer(w http.ResponseWriter, r *http.Request) {
 }
 
 type deskControl struct {
+	Key       string    `json:"key,omitempty"`
 	ID        int64     `json:"id"`
 	Project   string    `json:"project"`
 	Title     string    `json:"title"`
@@ -272,9 +275,49 @@ type deskControl struct {
 	Operation string    `json:"-"`
 }
 
+func deskKey(kind, id string) string {
+	sum := sha256.Sum256([]byte(id))
+	return fmt.Sprintf("%s_%x", kind, sum[:12])
+}
+
+func deskOperationTitle(name control.CapabilityName) string {
+	verb := map[control.CapabilityName]string{
+		control.CapabilityEngineerSendPrompt:                 "Send a message to an engineer",
+		control.CapabilityAgentTaskCreate:                    "Start a worker",
+		control.CapabilityAgentTaskContinue:                  "Continue a worker task",
+		control.CapabilityAgentTaskClose:                     "Close a worker task",
+		control.CapabilityWorktreeRemove:                     "Remove a worktree",
+		control.CapabilityGitSubmoduleAlign:                  "Align a submodule with its recorded commit",
+		control.CapabilityGitPrepareCommit:                   "Prepare a Git commit",
+		control.CapabilitySettingsUpdate:                     "Change LCR settings",
+		control.CapabilityManagerSchedule:                    "Schedule a manager check",
+		control.CapabilityManagerScheduleStop:                "Stop a manager check",
+		control.CapabilityTodoCreateWorktreeAndStartEngineer: "Start a TODO in a new worktree",
+		control.CapabilityProjectCreateAndStartEngineer:      "Create a project and start an engineer",
+		control.CapabilityIntegrationsManage:                 "Change an integration",
+		control.CapabilityEngineerCancelWakeup:               "Cancel a scheduled wake",
+		control.CapabilityEngineerBoardWatchRegister:         "Watch a board for answers",
+		control.CapabilityEngineerBoardWatchUnregister:       "Stop a board watch",
+		control.CapabilityProjectSetCategory:                 "Change a project category",
+		control.CapabilityProjectArchive:                     "Change project archive status",
+		control.CapabilityScratchTaskArchive:                 "Archive a scratch task",
+		control.CapabilityTodoAdd:                            "Add a TODO",
+		control.CapabilityTodoRepairOwner:                    "Repair TODO ownership",
+		control.CapabilityTodoComplete:                       "Complete a TODO",
+	}[name]
+	if verb == "" {
+		verb = "Review " + strings.NewReplacer(".", " ", "_", " ").Replace(string(name))
+	}
+	return verb + " (" + string(name) + ")"
+}
+
 func (s *Server) deskControls(r *http.Request, projects []model.ProjectSummary) ([]deskControl, error) {
 	blocks, err := s.svc.Store().HumanBlocks(r.Context())
-	if err != nil || len(blocks) == 0 {
+	if err != nil {
+		return nil, err
+	}
+	pending, err := s.svc.Store().DeskConfirmations(r.Context())
+	if err != nil {
 		return nil, err
 	}
 	paths, _, err := s.attentionScope(r.Context(), s.svc.Config(), projects)
@@ -282,20 +325,27 @@ func (s *Server) deskControls(r *http.Request, projects []model.ProjectSummary) 
 		return nil, err
 	}
 	var controls []deskControl
-	hidden := 0
+	byOperation := map[string]model.HumanBlock{}
 	for _, b := range blocks {
-		if !paths[b.Project] {
-			if strings.HasPrefix(b.Request, "control:") {
-				hidden++
-			}
+		if op, ok := strings.CutPrefix(b.Request, "control:"); ok {
+			byOperation[op] = b
+		} else if paths[b.Project] {
+			controls = append(controls, deskControl{ID: b.ID, Project: b.Project, Title: b.Message, Since: b.Since, Route: "alt+w in LCR"})
+		}
+	}
+	hidden := 0
+	for _, op := range pending {
+		if !paths[op.Project] {
+			hidden++
 			continue
 		}
-		var op string
-		route := "alt+w in LCR"
-		if id, ok := strings.CutPrefix(b.Request, "control:"); ok {
-			op, route = id, "ctrl+g in LCR"
+		item := deskControl{Key: deskKey("approval", op.ID), Project: op.Project, Title: deskOperationTitle(op.Capability), Since: op.Since, Operation: op.ID, Route: "ctrl+g in LCR"}
+		if op.Status == control.OperationProposed {
+			item.Route = "Queued for LCR review · check ctrl+g"
+		} else if b, ok := byOperation[op.ID]; ok && b.Project == op.Project {
+			item.ID = b.ID
 		}
-		controls = append(controls, deskControl{ID: b.ID, Project: b.Project, Title: b.Message, Operation: op, Since: b.Since, Route: route})
+		controls = append(controls, item)
 	}
 	if hidden > 0 {
 		controls = append(controls, deskControl{Title: fmt.Sprintf("Hidden or retired projects · %d pending", hidden), Route: "ctrl+g in LCR"})

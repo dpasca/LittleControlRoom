@@ -504,3 +504,32 @@ func (s *Store) WorkerCleanupHasPendingActivity(ctx context.Context, task model.
 		)`, task.WorkspacePath, task.ID, task.SessionID, task.Provider).Scan(&pending)
 	return pending, err
 }
+
+// DeskConfirmations includes proposals waiting behind the current dialog.
+// Never read prompts, arguments or approval tokens into the desk feed.
+type DeskConfirmation struct {
+	ID, Project string
+	Capability  control.CapabilityName
+	Status      control.OperationStatus
+	Since       time.Time
+}
+
+func (s *Store) DeskConfirmations(ctx context.Context) ([]DeskConfirmation, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id,project_path,capability,status,created_at FROM control_operations
+	 WHERE status IN (?,?) AND confirmed=0 ORDER BY created_at,id`, control.OperationProposed, control.OperationWaitingForConfirmation)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []DeskConfirmation
+	for rows.Next() {
+		var c DeskConfirmation
+		var since int64
+		if err := rows.Scan(&c.ID, &c.Project, &c.Capability, &c.Status, &since); err != nil {
+			return nil, err
+		}
+		c.Since = unixTime(since)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
