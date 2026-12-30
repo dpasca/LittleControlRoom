@@ -162,8 +162,7 @@ func (s GitRepoStatus) SubmoduleUnpushedCount() int {
 }
 
 func ReadGitFingerprint(ctx context.Context, path string) (GitFingerprint, error) {
-	cmd := gitReadOnlyCommand(ctx, "-C", path, "rev-list", "--max-count=3", "HEAD")
-	out, err := gitReadOnlyOutput(cmd)
+	out, err := gitReadOnlyOutput(ctx, "-C", path, "rev-list", "--max-count=3", "HEAD")
 	if err != nil {
 		return GitFingerprint{}, fmt.Errorf("read git fingerprint for %s: %w", path, err)
 	}
@@ -190,8 +189,7 @@ func ReadGitRepoStatus(ctx context.Context, path string) (GitRepoStatus, error) 
 
 // ReadGitCheckoutStatus reads the checkout status without probing its submodules.
 func ReadGitCheckoutStatus(ctx context.Context, path string) (GitRepoStatus, error) {
-	cmd := gitReadOnlyCommand(ctx, "-C", path, "status", "--porcelain=v2", "--branch", "--untracked-files=normal")
-	out, err := gitReadOnlyOutput(cmd)
+	out, err := gitReadOnlyOutput(ctx, "-C", path, "status", "--porcelain=v2", "--branch", "--untracked-files=normal")
 	if err != nil {
 		return GitRepoStatus{}, fmt.Errorf("read git repo status for %s: %w", path, err)
 	}
@@ -200,8 +198,7 @@ func ReadGitCheckoutStatus(ctx context.Context, path string) (GitRepoStatus, err
 		return status, nil
 	}
 
-	remoteCmd := gitReadOnlyCommand(ctx, "-C", path, "remote")
-	remoteOut, err := gitReadOnlyOutput(remoteCmd)
+	remoteOut, err := gitReadOnlyOutput(ctx, "-C", path, "remote")
 	if err != nil {
 		return GitRepoStatus{}, fmt.Errorf("read git remotes for %s: %w", path, err)
 	}
@@ -250,8 +247,7 @@ func readGitSubmoduleStatuses(ctx context.Context, path string) []GitSubmoduleSt
 // GitHeadPublished reports whether a cached remote-tracking ref contains HEAD.
 // Local branches and tags do not establish that a commit has been published.
 func GitHeadPublished(ctx context.Context, path string) (bool, error) {
-	cmd := gitReadOnlyCommand(ctx, "-C", path, "for-each-ref", "--contains", "HEAD", "--count=1", "--format=%(refname)", "refs/remotes")
-	out, err := gitReadOnlyOutput(cmd)
+	out, err := gitReadOnlyOutput(ctx, "-C", path, "for-each-ref", "--contains", "HEAD", "--count=1", "--format=%(refname)", "refs/remotes")
 	if err != nil {
 		return false, fmt.Errorf("check published HEAD for %s: %w", path, err)
 	}
@@ -263,8 +259,7 @@ func readConfiguredSubmodulePaths(ctx context.Context, path string) []string {
 	if info, err := os.Stat(gitmodulesPath); err != nil || info.IsDir() {
 		return nil
 	}
-	cmd := gitReadOnlyCommand(ctx, "-C", path, "config", "--file", ".gitmodules", "--get-regexp", `^submodule\..*\.path$`)
-	out, err := gitReadOnlyOutput(cmd)
+	out, err := gitReadOnlyOutput(ctx, "-C", path, "config", "--file", ".gitmodules", "--get-regexp", `^submodule\..*\.path$`)
 	if err != nil {
 		return nil
 	}
@@ -434,8 +429,7 @@ func readGitWorktreeInfoFromGitFile(path string) (GitWorktreeInfo, error) {
 }
 
 func ListGitWorktrees(ctx context.Context, path string) ([]GitWorktree, error) {
-	cmd := gitReadOnlyCommand(ctx, "-C", path, "worktree", "list", "--porcelain")
-	out, err := gitReadOnlyOutput(cmd)
+	out, err := gitReadOnlyOutput(ctx, "-C", path, "worktree", "list", "--porcelain")
 	if err != nil {
 		return nil, fmt.Errorf("list git worktrees for %s: %w", path, err)
 	}
@@ -473,8 +467,7 @@ func readGitSingleLine(ctx context.Context, path string, args ...string) (string
 
 func readGitLines(ctx context.Context, path string, args ...string) ([]string, error) {
 	fullArgs := append([]string{"-C", path}, args...)
-	cmd := gitReadOnlyCommand(ctx, fullArgs...)
-	out, err := gitReadOnlyOutput(cmd)
+	out, err := gitReadOnlyOutput(ctx, fullArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -489,14 +482,21 @@ func readGitLines(ctx context.Context, path string, args ...string) ([]string, e
 	return lines, nil
 }
 
-func gitReadOnlyCommand(ctx context.Context, args ...string) *exec.Cmd {
+// Direct callers (including worktree checks) may have no deadline. Keep
+// tighter budgets from the scanner or a project brief.
+const gitReadTimeout = 15 * time.Second
+
+func gitReadOnlyOutput(parent context.Context, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(parent, gitReadTimeout)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Env = gitReadOnlyEnv(os.Environ())
-	return cmd
-}
-
-func gitReadOnlyOutput(cmd *exec.Cmd) ([]byte, error) {
-	out, err := cmd.Output()
+	// A helper can outlive Git while holding its output pipes open.
+	cmd.WaitDelay = time.Second
+	out, err := runGitRead(cmd)
+	if err != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if err == nil {
 		return out, nil
 	}
