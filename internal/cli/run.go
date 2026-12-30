@@ -33,6 +33,7 @@ import (
 	"lcroom/internal/detectors/opencode"
 	"lcroom/internal/events"
 	"lcroom/internal/helpmeta"
+	"lcroom/internal/hostwatch"
 	"lcroom/internal/model"
 	"lcroom/internal/modeleval"
 	"lcroom/internal/projectrun"
@@ -1139,16 +1140,26 @@ func runTUI(ctx context.Context, svc *service.Service, mobileListenAddress strin
 	svc.StartBackgroundDiscovery(runCtx)
 
 	m := tui.NewWithManagers(runCtx, svc, codexManager, runtimeManager)
-	var storageMaintenance sync.WaitGroup
-	storageMaintenance.Go(func() { svc.RunStorageCleanup(runCtx) })
-	storageMaintenance.Go(func() {
+	var maintenance sync.WaitGroup
+	if runtime.GOOS == "darwin" {
+		guard := &hostwatch.SleepGuard{}
+		m.SetSleepGuard(guard)
+		maintenance.Go(func() {
+			guard.Run(runCtx, func() hostwatch.RunningWork {
+				turns, jobs := codexManager.RunningWork()
+				return hostwatch.RunningWork{Turns: turns, BackgroundJobs: jobs, Processes: runtimeManager.RunningCount()}
+			})
+		})
+	}
+	maintenance.Go(func() { svc.RunStorageCleanup(runCtx) })
+	maintenance.Go(func() {
 		svc.StartCodexCleanupAuditor(runCtx, func() []string {
 			return codexapp.LoadedThreadIDs(codexManager)
 		})
 	})
 	defer func() {
 		cancel()
-		storageMaintenance.Wait()
+		maintenance.Wait()
 	}()
 	m.SetMobileServerStatus(mobileStatus)
 	m.SetDemoRecordingController(recordingController)

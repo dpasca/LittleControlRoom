@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"lcroom/internal/codexapp"
+	"lcroom/internal/hostwatch"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -483,9 +484,27 @@ func (m Model) renderPerfOverlay(body string, bodyW, bodyH int) string {
 	return overlayBlock(body, panel, bodyW, bodyH, left, top)
 }
 
+func (m *Model) SetSleepGuard(guard *hostwatch.SleepGuard) {
+	m.sleepGuard = guard
+}
+
+func sleepGuardLabel(s hostwatch.SleepStatus) string {
+	if s.Error != "" {
+		return "AC sleep guard unavailable · " + s.Error
+	}
+	if s.PID == 0 {
+		return "AC sleep guard off · idle"
+	}
+	return fmt.Sprintf("Prevent sleep on AC · turns %d · background jobs %d · processes %d · PID %d",
+		s.Turns, s.BackgroundJobs, s.Processes, s.PID)
+}
+
 func (m Model) renderPerfContent(width int) string {
 	lines := []string{
 		renderDialogHeader("Performance", "Latency", "", width),
+	}
+	if m.sleepGuard != nil {
+		lines = append(lines, detailValueStyle.Render(ansi.Truncate(sleepGuardLabel(m.sleepGuard.Status()), width, "…")))
 	}
 	lines = append(lines, m.aiStatsLatencySection(width)...)
 	lines = append(lines, m.composerInputSection(width)...)

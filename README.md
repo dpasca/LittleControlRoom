@@ -34,6 +34,12 @@ many repos. It is used internally, but it is not a commercial product.
 - **Keeps ports and stray processes under control.** Managed run commands, reuse
   instead of duplicate servers, port-conflict detection, and orphaned-process
   hunting.
+- **Keeps a plugged-in Mac awake during work.** The TUI checks every five
+  seconds for running turns (including workers), provider-reported background
+  jobs and LCR-managed processes. A long-running server counts until it exits.
+  Idle chats and scheduled future work do not count. Use `/perf` for the
+  counts and helper PID. macOS enforces AC-only sleep prevention through
+  `caffeinate -s -w`. Display sleep, battery and lid settings stay unchanged.
 - **Ships without leaving.** Diff, commit, push, pull, and background merge
   conflict resolution.
 - **Lets agents see and talk back to LCR.** Progressive query and control

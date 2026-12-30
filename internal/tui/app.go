@@ -284,6 +284,7 @@ type Model struct {
 	runtimeProcessSnapshots       []projectrun.Snapshot
 	runtimeProcessSelected        map[string]string
 	hostWatch                     hostwatch.Snapshot
+	sleepGuard                    *hostwatch.SleepGuard
 	hostWatchBusy                 bool
 	cpuSnapshot                   procinspect.CPUSnapshot
 	cpuMonitorInFlight            bool

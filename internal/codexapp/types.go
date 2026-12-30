@@ -1825,17 +1825,7 @@ func (m *Manager) reconcileBusySessions(now time.Time) {
 		return
 	}
 
-	m.mu.Lock()
-	sessions := make([]Session, 0, len(m.sessions)+len(m.parallelSessions))
-	for _, session := range m.sessions {
-		sessions = append(sessions, session)
-	}
-	for _, session := range m.parallelSessions {
-		sessions = append(sessions, session)
-	}
-	m.mu.Unlock()
-
-	for _, session := range sessions {
+	for _, session := range m.managedSessions() {
 		snapshot := sessionStateSnapshot(session)
 		if snapshot.Closed {
 			continue

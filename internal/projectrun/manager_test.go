@@ -30,6 +30,9 @@ func TestStopNormalizesUserRequestedTermination(t *testing.T) {
 	if err := WaitUntilRunning(ctx, manager, dir); err != nil {
 		t.Fatalf("WaitUntilRunning() error = %v", err)
 	}
+	if got := manager.RunningCount(); got != 1 {
+		t.Fatalf("running processes = %d, want 1", got)
+	}
 
 	if err := manager.Stop(dir); err != nil {
 		t.Fatalf("Stop() error = %v", err)
@@ -44,6 +47,9 @@ func TestStopNormalizesUserRequestedTermination(t *testing.T) {
 		if snapshot.Running {
 			time.Sleep(25 * time.Millisecond)
 			continue
+		}
+		if got := manager.RunningCount(); got != 0 {
+			t.Fatalf("running processes after exit = %d, want 0", got)
 		}
 		if snapshot.ExitCodeKnown {
 			t.Fatalf("ExitCodeKnown = true, want false after user stop: %+v", snapshot)

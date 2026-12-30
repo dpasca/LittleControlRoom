@@ -5,8 +5,28 @@ import (
 	"testing"
 	"time"
 
+	"lcroom/internal/hostwatch"
+
 	tea "github.com/charmbracelet/bubbletea"
 )
+
+func TestSleepGuardPerfStatus(t *testing.T) {
+	m := Model{}
+	if strings.Contains(m.formatPerfCopyText(), "sleep guard") {
+		t.Fatal("no monitor on this host")
+	}
+	m.SetSleepGuard(&hostwatch.SleepGuard{})
+	if !strings.Contains(m.formatPerfCopyText(), "AC sleep guard off · idle") {
+		t.Fatal("missing idle status")
+	}
+	active := hostwatch.SleepStatus{PID: 123, RunningWork: hostwatch.RunningWork{Turns: 1, BackgroundJobs: 2, Processes: 3}}
+	if got := sleepGuardLabel(active); got != "Prevent sleep on AC · turns 1 · background jobs 2 · processes 3 · PID 123" {
+		t.Fatal(got)
+	}
+	if got := sleepGuardLabel(hostwatch.SleepStatus{Error: "failed"}); !strings.Contains(got, "unavailable") {
+		t.Fatal(got)
+	}
+}
 
 func TestUpdatePerfModeCopiesDetailsToClipboard(t *testing.T) {
 	prevWriter := clipboardTextWriter

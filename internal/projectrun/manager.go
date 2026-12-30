@@ -203,17 +203,24 @@ func (m *Manager) waitForAllStopped(ctx context.Context) error {
 }
 
 func (m *Manager) anyRunningRuntime() bool {
+	return m.RunningCount() != 0
+}
+
+// RunningCount counts only processes launched by this manager, without
+// copying output or looking up ports and externally discovered listeners.
+func (m *Manager) RunningCount() int {
 	if m == nil {
-		return false
+		return 0
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	count := 0
 	for _, runtime := range m.runtimes {
 		if runtime != nil && runtime.running {
-			return true
+			count++
 		}
 	}
-	return false
+	return count
 }
 
 func (m *Manager) Start(req StartRequest) (Snapshot, error) {
