@@ -8,11 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
 type Store struct {
-	db *sql.DB
+	lastDeskPoll atomic.Int64
+	db           *sql.DB
 }
 
 const (

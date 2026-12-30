@@ -28,6 +28,8 @@ func ToolSchema() map[string]any {
 		"required": []string{"goal", "now", "needs", "next"},
 		"properties": map[string]any{
 			"goal": shortText, "now": shortText, "next": shortText,
+			"next_state": map[string]any{"type": "string", "enum": []string{"owner", "continue", "scheduled", "paused", "finished"}, "description": "Identify the actual next step. Use owner for human input or authorization, with needs.owner_card_id. Use paused only for a deliberate stop and scheduled only with retry_at."},
+			"retry_at":   map[string]any{"type": "string", "description": "RFC3339 time of a real scheduled trigger. This does not schedule a wake."},
 			"needs": map[string]any{
 				"type": []string{"object", "null"}, "additionalProperties": false,
 				"description": "Use null or link your open owner_card. A machine-resolved Git check may instead supply check, question, options, recommendation, default and deadline.",
@@ -63,6 +65,23 @@ func (w Writer) Record(ctx context.Context, input model.ProjectBriefText) (map[s
 	reportedAt := time.Now().UTC()
 	if w.Store == nil || w.SessionKey == "" || w.Provider == model.SessionSourceUnknown {
 		return nil, errors.New("project briefs require a managed project session")
+	}
+	switch input.NextState {
+	case "owner":
+		if input.Needs == nil || input.Needs.OwnerCardID == "" {
+			return nil, errors.New("the next step waits for a person but has no desk question. Link the existing owner_card in needs.owner_card_id or post one first. For a pending host confirmation reference that operation instead")
+		}
+	case "scheduled":
+		at, err := time.Parse(time.RFC3339, input.RetryAt)
+		if err != nil || !at.After(reportedAt) {
+			return nil, errors.New("scheduled next steps require a real future retry_at with time zone")
+		}
+	case "", "paused", "finished", "continue":
+	default:
+		return nil, errors.New("unknown next_state")
+	}
+	if input.RetryAt != "" && input.NextState != "scheduled" {
+		return nil, errors.New("retry_at requires next_state scheduled")
 	}
 	// Keep reading legacy briefs, but never create another answer surface.
 	var cardID string
@@ -139,6 +158,8 @@ func (w Writer) Record(ctx context.Context, input model.ProjectBriefText) (map[s
 		result["desk_check_error"] = err.Error()
 	} else if len(checks) > 0 {
 		result["desk_checks"] = checks
+	} else if input.NextState == "" && cardID == "" && input.Needs == nil {
+		result["next_check"] = "No owner card linked. If the next step waits for a person, post or link the question on the desk now. Reuse an existing confirmation. For a scheduled trigger record next_state and retry_at."
 	}
 	return result, nil
 }

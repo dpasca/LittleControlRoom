@@ -6,6 +6,28 @@ LCR serves just the desk on an ephemeral loopback port. Personal instruction
 files are optional. Settings → Advanced → User name applies to new sessions.
 The default is empty and displays as “user”. No account details are consulted.
 
+## Confirmations and stalled work
+
+The desk lists pending host confirmations with the requester, action and original
+wait time. Open the corresponding review in LCR with **ctrl+g**. A desk vote
+does not authorize an operation. Hidden projects keep their details private.
+
+The existing session classifier can flag an unfinished turn that needs a person
+or has no next trigger. After three minutes the host can send one reminder to
+the same open, idle engineer. It checks the session and work again just before
+delivery. An open card, pending approval, worker, scheduled wake, deliberate
+pause or newer turn prevents that reminder. It never opens a session or adds
+permissions. Failed delivery or an unresolved follow-up appears on the desk.
+The host won't replay a reminder interrupted by a restart.
+
+This depends on a current, confident assessment and a known completed turn.
+Unclassified chats can be missed. Recent older assessments can appear on the
+desk without sending a reminder. Use `record_project_brief` with
+`next_state: owner` and `needs.owner_card_id` for human input. Use `scheduled`
+with a future RFC3339 `retry_at` for an existing trigger, `continue` for work
+still owned, or `paused` or `finished` as appropriate. Writing a brief does
+not create a wakeup.
+
 ## Ask for a review
 
 After updating LCR, start the updated TUI and refresh the managed session's

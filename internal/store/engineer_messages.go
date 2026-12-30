@@ -347,9 +347,9 @@ func (s *Store) RequeueDeliveringEngineerMessages(ctx context.Context) error {
 	}
 	_, err := s.db.ExecContext(ctx, `
 		UPDATE engineer_messages
-		SET state = CASE WHEN operation_id LIKE 'manager-check:%' THEN 'failed' ELSE ? END,
-		    last_error = CASE WHEN operation_id LIKE 'manager-check:%'
-		      THEN 'Recurring check may have been submitted before restart; refusing replay.' ELSE ? END,
+		SET state = CASE WHEN operation_id LIKE 'manager-check:%' OR operation_id='desk-check:'||id THEN 'failed' ELSE ? END,
+		    last_error = CASE WHEN operation_id LIKE 'manager-check:%' OR operation_id='desk-check:'||id
+		      THEN 'Check may have been submitted before restart; refusing replay.' ELSE ? END,
 		    updated_at = ?, submission_uncertain = 1
 		WHERE state = ?
 	`, string(control.EngineerMessageQueued), "Delivery was interrupted by an LCR restart; retrying.", time.Now().Unix(), string(control.EngineerMessageDelivering))

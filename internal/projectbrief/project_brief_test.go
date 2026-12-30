@@ -221,3 +221,24 @@ func TestMigrateOpenGitQuestionOnce(t *testing.T) {
 	f.git(f.root, "update-ref", "refs/remotes/origin/feature", f.git(f.linked, "rev-parse", "HEAD"))
 	f.expectAnswered("refs/remotes/origin/feature contains " + f.git(f.linked, "rev-parse", "HEAD"))
 }
+
+func TestBriefRequiresOwnerLinkAndRealDate(t *testing.T) {
+	f := newFixture(t)
+	w := Writer{Store: f.db, CheckoutPath: f.root, Provider: model.SessionSourceCodex, SessionKey: "key"}
+	in := model.ProjectBriefText{Goal: "Check device", Now: "Ready", Next: "Wait for authorization", NextState: "owner"}
+	if _, err := w.Record(t.Context(), in); err == nil || !strings.Contains(err.Error(), "owner_card") {
+		t.Fatal(err)
+	}
+	in.NextState = ""
+	if r, err := w.Record(t.Context(), in); err != nil || r["next_check"] == nil {
+		t.Fatal(r, err)
+	}
+	in.NextState = "scheduled"
+	if _, err := w.Record(t.Context(), in); err == nil {
+		t.Fatal("missing trigger date")
+	}
+	in.RetryAt = time.Now().Add(time.Hour).Format(time.RFC3339)
+	if r, err := w.Record(t.Context(), in); err != nil || r["saved"] != true {
+		t.Fatal(r, err)
+	}
+}

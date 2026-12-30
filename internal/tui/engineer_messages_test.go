@@ -301,6 +301,34 @@ func TestStructuredReviewResumesDormantCallerAndWaitsForBusyOne(t *testing.T) {
 	}
 }
 
+func TestDeskFollowUpOnlyExactOpenIdleTurn(t *testing.T) {
+	path := t.TempDir()
+	live := &fakeCodexSession{projectPath: path, snapshot: codexapp.Snapshot{
+		Provider: codexapp.ProviderClaudeCode, ThreadID: "director", Started: true, Phase: codexapp.SessionPhaseIdle, LatestTurnStateKnown: true, LatestTurnCompleted: true,
+	}}
+	manager := codexapp.NewManagerWithFactory(func(codexapp.LaunchRequest, func()) (codexapp.Session, error) { return live, nil })
+	m := Model{codexManager: manager, allProjects: []model.ProjectSummary{{Path: path, PresentOnDisk: true}}}
+	msg := control.EngineerMessage{ID: "one", OperationID: "desk-check:one", CreatedAt: time.Now(), ProjectPath: path, Provider: control.ProviderClaudeCode, TargetSessionID: "director", SessionMode: control.SessionModeResumeOrNew}
+	if got := m.engineerMessageDisposition(msg); got.deliver || got.failure == nil {
+		t.Fatal("closed session", got)
+	}
+	if _, _, err := manager.Open(codexapp.LaunchRequest{ProjectPath: path, Provider: codexapp.ProviderClaudeCode}); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.engineerMessageDisposition(msg); !got.deliver || got.bindSessionID != "director" {
+		t.Fatal(got)
+	}
+	live.snapshot.Busy = true
+	if got := m.engineerMessageDisposition(msg); got.deliver || !got.wait {
+		t.Fatal("busy", got)
+	}
+	live.snapshot.Busy = false
+	live.snapshot.ThreadID = "other"
+	if got := m.engineerMessageDisposition(msg); got.deliver || got.failure == nil {
+		t.Fatal("replacement", got)
+	}
+}
+
 func TestManagerScheduleWaitsForExactIdleSession(t *testing.T) {
 	path := t.TempDir()
 	live := &fakeCodexSession{projectPath: path, snapshot: codexapp.Snapshot{

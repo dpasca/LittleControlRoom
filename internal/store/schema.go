@@ -266,6 +266,10 @@ func (s *Store) initSchema(ctx context.Context) error {
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_session_classifications_project_path ON session_classifications(project_path);`,
 		`CREATE INDEX IF NOT EXISTS idx_session_classifications_status_updated ON session_classifications(status, updated_at);`,
+		`CREATE TABLE IF NOT EXISTS desk_followups (
+			session_id TEXT PRIMARY KEY, snapshot_hash TEXT NOT NULL, kind TEXT NOT NULL,
+			since INTEGER NOT NULL, message_id TEXT NOT NULL UNIQUE
+		);`,
 		`CREATE TABLE IF NOT EXISTS path_aliases (
 			old_path TEXT PRIMARY KEY,
 			new_path TEXT NOT NULL,

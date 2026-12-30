@@ -3,10 +3,12 @@ package model
 import "time"
 
 type ProjectBriefText struct {
-	Goal  string             `json:"goal"`
-	Now   string             `json:"now"`
-	Needs *ProjectBriefNeeds `json:"needs"`
-	Next  string             `json:"next"`
+	NextState string             `json:"next_state,omitempty"`
+	RetryAt   string             `json:"retry_at,omitempty"`
+	Goal      string             `json:"goal"`
+	Now       string             `json:"now"`
+	Needs     *ProjectBriefNeeds `json:"needs"`
+	Next      string             `json:"next"`
 }
 
 // BoardItemRef pins a decision to an explicit version of the author's board.

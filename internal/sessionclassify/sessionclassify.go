@@ -25,6 +25,7 @@ const (
 )
 
 type Result struct {
+	FollowUp   string                `json:"follow_up,omitempty"`
 	Category   model.SessionCategory `json:"category"`
 	Summary    string                `json:"summary"`
 	Confidence float64               `json:"confidence"`
@@ -36,6 +37,7 @@ type Result struct {
 
 func (r *Result) UnmarshalJSON(data []byte) error {
 	var decoded struct {
+		FollowUp   string                `json:"follow_up"`
 		Category   model.SessionCategory `json:"category"`
 		Summary    string                `json:"summary"`
 		Confidence *float64              `json:"confidence"`
@@ -44,6 +46,7 @@ func (r *Result) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	r.Category = decoded.Category
+	r.FollowUp = decoded.FollowUp
 	r.Summary = decoded.Summary
 	r.confidenceSet = decoded.Confidence != nil
 	r.Confidence = 0
@@ -571,11 +574,36 @@ func (m *Manager) processOne(ctx context.Context) (processed bool, err error) {
 	}
 	classificationClaimed = false
 
+	if snapshot.LatestTurnStateKnown && snapshot.LatestTurnCompleted {
+		if err := m.store.RecordDeskFollowUp(ctx, classification, recoverySignal(snapshot, result)); err != nil {
+			return true, err
+		}
+	}
 	m.publishClassificationEvent(ctx, classification, "completed", nil)
 	if m.onProjectUpdated != nil {
 		_ = m.onProjectUpdated(ctx, classification.ProjectPath)
 	}
 	return true, nil
+}
+
+// Provider stop/error events and partial tool transcripts cannot authorize a
+// reminder. Never inspect a user's or assistant's wording for this decision.
+func recoverySignal(snapshot SessionSnapshot, result Result) string {
+	if result.FollowUp != "owner" && result.FollowUp != "continue" {
+		return result.FollowUp
+	}
+	if len(snapshot.Transcript) == 0 || snapshot.Transcript[len(snapshot.Transcript)-1].Role != "assistant" {
+		return "uncertain"
+	}
+	for i := len(snapshot.Transcript) - 1; i >= 0; i-- {
+		switch snapshot.Transcript[i].Role {
+		case "user":
+			return result.FollowUp
+		case "status", "error":
+			return "uncertain"
+		}
+	}
+	return result.FollowUp
 }
 
 func (m *Manager) classify(ctx context.Context, client Classifier, snapshot SessionSnapshot) (Result, error) {

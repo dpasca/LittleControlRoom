@@ -1132,3 +1132,25 @@ func TestStripThinkingBlocks(t *testing.T) {
 		})
 	}
 }
+
+func TestDeskRecoverySignalRequiresStructuredEvidence(t *testing.T) {
+	var result Result
+	if err := json.Unmarshal([]byte(`{"category":"waiting_for_user","summary":"Device access","confidence":0.92,"follow_up":"owner"}`), &result); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := SessionSnapshot{Transcript: []TranscriptItem{{Role: "user", Text: "Example only"}, {Role: "assistant", Text: "Status"}}}
+	if got := recoverySignal(snapshot, result); got != "owner" {
+		t.Fatal(got)
+	}
+	for _, role := range []string{"status", "error", "user", "tool"} {
+		changed := snapshot
+		changed.Transcript = append(changed.Transcript, TranscriptItem{Role: role, Text: "Status"})
+		if got := recoverySignal(changed, result); got != "uncertain" {
+			t.Fatal(role, got)
+		}
+	}
+	result.FollowUp = "paused"
+	if got := recoverySignal(snapshot, result); got != "paused" {
+		t.Fatal(got)
+	}
+}

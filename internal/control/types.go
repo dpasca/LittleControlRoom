@@ -559,6 +559,10 @@ func (m EngineerMessage) OwnerAnswer() bool {
 // Scheduled reports whether the message is a timed wakeup.
 func (m EngineerMessage) Scheduled() bool { return !m.DeliverAt.IsZero() }
 
+func (m EngineerMessage) DeskFollowUp() bool {
+	return m.ID != "" && m.OperationID == "desk-check:"+m.ID
+}
+
 type EngineerMessageReceipt struct {
 	MessageID       string               `json:"message_id"`
 	State           EngineerMessageState `json:"state"`

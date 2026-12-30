@@ -350,6 +350,20 @@ func (s *Server) deskControls(r *http.Request, projects []model.ProjectSummary) 
 	if hidden > 0 {
 		controls = append(controls, deskControl{Title: fmt.Sprintf("Hidden or retired projects · %d pending", hidden), Route: "ctrl+g in LCR"})
 	}
+	stalls, err := s.svc.Store().DeskStalls(r.Context(), time.Now())
+	if err != nil {
+		return nil, err
+	}
+	for _, stall := range stalls {
+		if !paths[stall.Project] {
+			continue
+		}
+		title := "Work may have stopped without a next step"
+		if stall.Kind == "owner" || stall.Kind == "waiting_for_user" {
+			title = "The engineer may need your answer but left no question on the desk"
+		}
+		controls = append(controls, deskControl{Key: deskKey("stall", stall.ID), Project: stall.Project, Title: title, Since: stall.Since, Route: "Open this project’s engineer in LCR"})
+	}
 	return controls, nil
 }
 

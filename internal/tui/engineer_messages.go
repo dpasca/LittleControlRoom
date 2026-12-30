@@ -203,6 +203,7 @@ func (m Model) loadEngineerMessagesCmd(recoverDeliveries bool) tea.Cmd {
 			}
 		}
 		expired, expireErr := svc.Store().ExpireOverdueEngineerMessages(ctx, time.Now())
+		expireErr = errors.Join(expireErr, svc.Store().QueueDeskFollowUps(ctx, time.Now()))
 		expireErr = errors.Join(expireErr, svc.Store().ManagerScheduleTick(ctx, time.Now(), m.sampleManagerPressure))
 		requeued, requeueErr := svc.Store().RequeueStaleDeliveringTaskCallbacks(ctx, time.Now().Add(-engineerMessageStaleDeliveryAfter))
 		expireErr = errors.Join(expireErr, requeueErr)
@@ -311,6 +312,17 @@ func (m Model) engineerMessageDisposition(message control.EngineerMessage) engin
 		return engineerMessageDisposition{project: project, failure: errors.New("engineer message provider is unavailable")}
 	}
 	snapshot, live := m.liveEmbeddedSnapshotForProject(project.Path, provider)
+	if message.DeskFollowUp() {
+		if !live || !snapshot.Started || snapshot.Closed || snapshot.BusyExternal || snapshot.ThreadID != message.TargetSessionID ||
+			message.SubmissionUncertain || message.AttemptCount > 1 || snapshot.LastError != "" ||
+			snapshot.LatestTurnStartedAt.After(message.CreatedAt) {
+			return engineerMessageDisposition{project: project, failure: errors.New("desk check needs the original open conversation")}
+		}
+		if !snapshot.LatestTurnStateKnown || !snapshot.LatestTurnCompleted || snapshot.Phase != codexapp.SessionPhaseIdle || snapshot.Compacting || len(snapshot.BackgroundTasks) > 0 || embeddedSessionBlocksProviderSwitch(snapshot) {
+			return engineerMessageDisposition{project: project, wait: true}
+		}
+		return engineerMessageDisposition{project: project, deliver: true, bindSessionID: message.TargetSessionID}
+	}
 	if control.IsManagerOccurrence(message.OperationID) {
 		if message.SubmissionUncertain {
 			return engineerMessageDisposition{project: project, failure: errors.New("recurring check submission was interrupted; refusing to replay")}
@@ -519,7 +531,7 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 		return m, m.requestEngineerMessagesPollCmd()
 	}
 	message := msg.message
-	if message.OwnerAnswer() || control.IsManagerOccurrence(message.OperationID) {
+	if message.DeskFollowUp() || message.OwnerAnswer() || control.IsManagerOccurrence(message.OperationID) {
 		disposition := m.engineerMessageDisposition(message)
 		if disposition.failure != nil {
 			return m, m.recordEngineerMessageStateCmd(message, control.EngineerMessageFailed, "", disposition.failure.Error(), disposition.failure)
@@ -547,14 +559,17 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 		return m, m.recordEngineerMessageWaitingCmd(message, engineerMessageProviderBlocked(project, block))
 	}
 	options := embeddedLaunchOptions{
-		requireLiveIdle:        message.OwnerAnswer() || message.AgentTaskRevision > 0 || control.IsManagerOccurrence(message.OperationID),
-		requireLiveSession:     message.FollowCurrentSession || startIfClosed && !forceNew || control.IsManagerOccurrence(message.OperationID) && !message.ManagerAutoResume,
-		requireExactIdleThread: message.OwnerAnswer() || control.IsManagerOccurrence(message.OperationID),
+		requireLiveIdle:        message.DeskFollowUp() || message.OwnerAnswer() || message.AgentTaskRevision > 0 || control.IsManagerOccurrence(message.OperationID),
+		requireLiveSession:     message.DeskFollowUp() || message.FollowCurrentSession || startIfClosed && !forceNew || control.IsManagerOccurrence(message.OperationID) && !message.ManagerAutoResume,
+		requireExactIdleThread: message.DeskFollowUp() || message.OwnerAnswer() || control.IsManagerOccurrence(message.OperationID),
 		requireNoLiveSession:   startIfClosed && forceNew,
 		keepExistingProvider:   true,
 		submissionCheck: func() error {
 			ctx, cancel := context.WithTimeout(context.Background(), engineerMessageStoreTimeout)
 			defer cancel()
+			if message.DeskFollowUp() {
+				return m.svc.Store().ValidateDeskFollowUp(ctx, message, time.Now())
+			}
 			if control.IsManagerOccurrence(message.OperationID) {
 				return m.svc.Store().ValidateManagerOccurrence(ctx, message, time.Now())
 			}
