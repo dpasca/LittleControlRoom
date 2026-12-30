@@ -155,6 +155,9 @@ func (m Model) renderManagers(body string) string {
 		if s := row.schedule; s != nil {
 			add(s.Cadence())
 			add(fmt.Sprintf("%s · last %s · %d missed · %d failed", row.scheduleLabel(now), firstNonEmptyTrimmed(s.LastOutcome, "pending"), s.Missed, s.Failed))
+			if s.Review != nil {
+				add(s.Review.Label())
+			}
 		} else if row.state(now) == "active" && row.role.Role != integrationRole {
 			add("On demand. Ask an engineer to propose a recurring check.")
 		}

@@ -16,7 +16,7 @@ const (
 	IntegrationManagerRole = "integration_manager"
 	IntegrationReviewTopic = "integration-review"
 	// The host supplies the procedure separately from the approved duty.
-	IntegrationReviewHint = "Check responsibility.lookup for integration_manager first. Use its built-in review guidance (knowledge.get topic " + IntegrationReviewTopic + ") only within the approved scope and local restrictions. Report unavailable checks."
+	IntegrationReviewHint = "Check responsibility.lookup for integration_manager first. Use its built-in review guidance (knowledge.get topic " + IntegrationReviewTopic + ") only within the approved scope and local restrictions. For a scheduled portfolio review use integration_review to account for every flagged checkout individually. Follow up on unexplained work with the exact director where authorized. Report missing tools, blocked follow-ups and incomplete coverage."
 
 	CapabilityManagerSchedule     CapabilityName = "responsibility.schedule"
 	CapabilityManagerScheduleStop CapabilityName = "responsibility.schedule_stop"
@@ -56,12 +56,25 @@ type ManagerSchedule struct {
 	Missed      int                  `json:"missed_runs"`
 	Failed      int                  `json:"failed_runs"`
 	RecentRuns  []ManagerScheduleRun `json:"recent_runs,omitempty"`
+	Review      *IntegrationCoverage `json:"integration_review,omitempty"`
+}
+
+// Coverage measures recorded dispositions, never Git publication or approval.
+type IntegrationCoverage struct {
+	Total   int `json:"total"`
+	Missing int `json:"missing"`
+	Blocked int `json:"blocked"`
+}
+
+func (c IntegrationCoverage) Label() string {
+	return fmt.Sprintf("Git follow-ups · %d/%d recorded · %d missing · %d blocked", c.Total-c.Missing, c.Total, c.Missing, c.Blocked)
 }
 
 type ManagerOverview struct {
-	RoleExpires, Next, End time.Time
-	State, Watch, Outcome  string
-	AutoResume             bool
+	RoleExpires, Next, End       time.Time
+	State, Watch, Outcome        string
+	AutoResume                   bool
+	ReviewMissing, ReviewBlocked int
 }
 
 type ManagerScheduleRun struct {

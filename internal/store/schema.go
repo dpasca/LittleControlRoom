@@ -574,6 +574,10 @@ func (s *Store) initSchema(ctx context.Context) error {
 			message_id TEXT NOT NULL DEFAULT '', PRIMARY KEY(schedule_id,slot)
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_manager_run_message ON manager_schedule_runs(message_id);`,
+		`CREATE TABLE IF NOT EXISTS integration_reviews (
+			message_id TEXT PRIMARY KEY, checklist TEXT NOT NULL,
+			missing INTEGER NOT NULL, blocked INTEGER NOT NULL DEFAULT 0
+		);`,
 		`CREATE TABLE IF NOT EXISTS manager_host_alerts (
 			schedule_id TEXT NOT NULL, incident TEXT NOT NULL, message_id TEXT NOT NULL,
 			detail TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,

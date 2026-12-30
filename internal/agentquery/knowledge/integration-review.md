@@ -43,6 +43,26 @@ diagnosing submodules. No fetch, edits, pushes, merges, cleanup or new jobs.
 
 ## Report and follow up
 
+During a scheduled portfolio review, call `integration_review` with `{}`.
+Page with the returned `run` and `offset` set to `next_offset` until exhausted.
+This is the host's public scanner snapshot at wake time. Still check the
+full inventory above. Treat previous entries as evidence to recheck.
+
+For each flagged path, submit `run` and `entries` in batches of up to 20.
+Each entry needs the exact `path`, `state`, `owner`, `evidence` and `retry`
+(a specific trigger or date). Use `active` for verified work in progress,
+`held` for a specific restriction, `backed_up` for verified preservation,
+`contacted` with the delivered exact-checkout `operation_id`, or `blocked`
+for a pending request, unavailable director or unresolved gap. Include
+the pending operation ID in evidence when available. Keep secrets out.
+Do not treat old edits, a personal project, absence of deletion plans or
+a clean working tree ahead of its upstream as a reason to skip follow-up.
+For unexplained edits ask the responsible director to verify, commit and
+push eligible work under existing authority or name the exception and retry
+trigger. A clean checkout still needs verification of the intended remote.
+If the tool is missing, paths are unaccounted for or contact is blocked,
+report incomplete coverage and the exact gap. Never expand a narrower duty.
+
 Reconcile the previous review, own brief, pending requests and replies.
 Keep each open finding in the saved conversation with path, branch or
 short hash, evidence, owner, reason or unknown, first contact or request ID,

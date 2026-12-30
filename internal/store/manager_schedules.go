@@ -254,6 +254,11 @@ func (s *Store) tickManagerSchedule(ctx context.Context, id string, now time.Tim
 			pending = true
 			operation := control.ManagerOccurrenceOperation(id, slot)
 			prompt := managerCheckPrompt(item)
+			if item.Role == control.IntegrationManagerRole && item.PressureWatch == "" {
+				if err := snapshotIntegrationReview(ctx, tx, id, messageID, slot); err != nil {
+					return err
+				}
+			}
 			for _, alert := range alerts {
 				if _, err = tx.ExecContext(ctx, "INSERT INTO manager_host_alerts(schedule_id,incident,message_id,detail) VALUES(?,?,?,?)", id, alert.Key, messageID, alert.Detail); err != nil {
 					return err
@@ -426,7 +431,7 @@ func (s *Store) ListManagerSchedules(ctx context.Context, project string) ([]con
 			item.Next = item.Next.In(loc)
 		}
 		rows, err := s.db.QueryContext(ctx, `
-		 SELECT r.slot, CASE
+		 SELECT r.slot, r.message_id, CASE
 		   WHEN r.outcome<>'queued' THEN r.outcome
 		   ELSE coalesce(m.state,r.outcome) END outcome
 		 FROM manager_schedule_runs r LEFT JOIN engineer_messages m ON m.id=r.message_id
@@ -434,14 +439,16 @@ func (s *Store) ListManagerSchedules(ctx context.Context, project string) ([]con
 		if err != nil {
 			return nil, err
 		}
+		var lastMessage string
 		for rows.Next() {
 			var slot int64
-			var outcome string
-			if err := rows.Scan(&slot, &outcome); err != nil {
+			var outcome, message string
+			if err := rows.Scan(&slot, &message, &outcome); err != nil {
 				rows.Close()
 				return nil, err
 			}
 			if item.LastAt.IsZero() {
+				lastMessage = message
 				item.LastAt, item.LastOutcome = unixTime(slot), outcome
 			}
 			switch outcome {
@@ -458,6 +465,14 @@ func (s *Store) ListManagerSchedules(ctx context.Context, project string) ([]con
 		rows.Close()
 		if err != nil {
 			return nil, err
+		}
+		if item.Role == control.IntegrationManagerRole && item.LastOutcome == "delivered" {
+			checklist, err := loadIntegrationReview(ctx, s.db, lastMessage)
+			if err == nil {
+				item.Review = checklist.coverage()
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
 		}
 	}
 	return items, nil

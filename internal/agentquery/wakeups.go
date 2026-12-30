@@ -81,6 +81,13 @@ func (e *Executor) engineerWakeupList(ctx context.Context, raw json.RawMessage) 
 				}
 			}
 		}
+		// Portfolio counts belong to the operator. The bound manager sees
+		// current, visibility-filtered findings through integration_review.
+		if e.originProjectPath != "" || e.disclosure != DisclosureHost {
+			for i := range visible {
+				visible[i].Review = nil
+			}
+		}
 		result["manager_schedules"] = visible
 	}
 	return result, nil

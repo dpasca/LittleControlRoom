@@ -69,6 +69,9 @@ func managerScheduleLabel(item control.ManagerOverview, now time.Time) (string, 
 	case "pressure_limited":
 		return "Pressure · wake limited", true
 	}
+	if item.ReviewMissing+item.ReviewBlocked > 0 {
+		return fmt.Sprintf("Git review incomplete · %d missing · %d blocked · /wakeups", item.ReviewMissing, item.ReviewBlocked), true
+	}
 	if !item.Next.Before(item.End) {
 		return "Last wake " + item.Outcome, false
 	}

@@ -12,6 +12,9 @@ import (
 
 func (s *Server) tools() []mcpTool {
 	tools := runtimeTools(s.todoMode, s.supportsStructuredTools(), s.claudeApprovalSocket != "")
+	if s.integrationManager() {
+		tools = append(tools, integrationReviewTool())
+	}
 	if s.engineerCompletionToolAvailable() {
 		tools = append(tools, engineerCompletionTool())
 	}

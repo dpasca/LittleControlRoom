@@ -389,6 +389,8 @@ func (s *Server) handleToolCallBase(ctx context.Context, raw json.RawMessage) (t
 		args = json.RawMessage(`{}`)
 	}
 	switch name {
+	case integrationReviewName:
+		return s.integrationReview(ctx, args)
 	case model.EngineerCompletionTool:
 		return s.confirmEngineerCompletion(args)
 	case ownerboard.ToolName:
@@ -416,6 +418,13 @@ func (s *Server) handleToolCallBase(ctx context.Context, raw json.RawMessage) (t
 		report, err := writer.Record(ctx, input)
 		if err != nil {
 			return s.jsonToolResult(map[string]any{"success": false, "error": err.Error()}, true)
+		}
+		if s.integrationManager() {
+			review, err := s.stateStore.IntegrationReview(ctx, s.projectPath, writer.Provider, s.sessionKey, store.IntegrationRequest{}, time.Now())
+			if err == nil {
+				report["integration_review"] = review["coverage"]
+				report["review_check"] = "Check integration_review for missing or blocked follow-ups before reporting coverage. Recording a brief does not resolve them."
+			}
 		}
 		return s.jsonToolResult(report, false)
 	case "list_lcr_queries":

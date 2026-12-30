@@ -213,6 +213,9 @@ func (m Model) renderWakeups(body string, width, height int) string {
 			last = item.LastAt.Format(time.RFC3339) + " · " + last
 		}
 		lines = append(lines, detailMutedStyle.Render(fmt.Sprintf("Last %s · missed %d · failed %d", last, item.Missed, item.Failed)))
+		if item.Review != nil {
+			lines = append(lines, renderWrappedDialogTextLines(detailSectionStyle, panelInnerW, item.Review.Label())...)
+		}
 		lines = append(lines, renderWrappedDialogTextLines(detailMutedStyle, panelInnerW, item.WakePolicy())...)
 		lines = append(lines, renderWrappedDialogTextLines(detailMutedStyle, panelInnerW, item.Duty)...)
 		lines = append(lines, detailMutedStyle.Render("p pause · c cancel · delivery is not completion"))

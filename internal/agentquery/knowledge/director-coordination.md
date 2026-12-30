@@ -126,6 +126,9 @@ eligible source to the authorized origin, and verify the exact remote ref
 matches the intended commit hash. Keep temporary or private work and work under
 an explicit hold within its authorized boundary. When any step must wait,
 record the specific exception, its owner, and what will trigger a retry.
+Reconcile these exceptions at resume and closeout. A clean working tree
+alone leaves ahead commits unaccounted for. Check each intended upstream.
+Carry unresolved items forward until verified or explicitly withdrawn.
 
 ## Delivery limits
 

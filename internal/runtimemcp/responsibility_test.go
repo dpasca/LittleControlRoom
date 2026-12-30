@@ -234,6 +234,43 @@ func TestRuntimeMCPManagerScheduleRequiresOneExplicitApproval(t *testing.T) {
 	if row["path"] != path || row["git"] == nil || row["latest_summary"] != nil {
 		t.Fatalf("unexpected Git inventory: %+v", row)
 	}
+	// Use a real queued delivery with a slot in the current minute.
+	if !server.integrationManager() {
+		t.Fatal("missing integration review tool")
+	}
+	if err := st.StopManagerSchedule(ctx, id, "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	spec.LocalTime, spec.Timezone = now.UTC().Format("15:04"), "UTC"
+	target := t.TempDir()
+	if err := st.UpsertProjectState(ctx, model.ProjectState{Path: target, Name: "pending", InScope: true, PresentOnDisk: true, RepoDirty: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateManagerSchedule(ctx, "fixture", spec, now.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ManagerScheduleTick(ctx, now, nil); err != nil {
+		t.Fatal(err)
+	}
+	msg, found, err := st.FindEngineerMessageByOperation(ctx, control.ManagerOccurrenceOperation("fixture", now.UTC().Truncate(time.Minute)))
+	if err != nil || !found {
+		t.Fatal(msg, err)
+	}
+	if _, ok, err := st.ClaimEngineerMessage(ctx, msg.ID, spec.SessionID); err != nil || !ok {
+		t.Fatal(err)
+	}
+	if _, err := st.RecordEngineerMessageState(ctx, msg.ID, control.EngineerMessageDelivered, spec.SessionID, "delivered", nil); err != nil {
+		t.Fatal(err)
+	}
+	checklist := callRuntimeToolForMap(t, server, integrationReviewName, "{}")
+	if checklist["run"] != msg.ID || len(checklist["items"].([]any)) != 1 {
+		t.Fatal(checklist)
+	}
+	report := callRuntimeToolForMap(t, server, integrationReviewName, fmt.Sprintf(`{"run":%q,"entries":[{"path":%q,"owner":"director","state":"held","evidence":"explicit local hold","retry":"hold released"}]}`, msg.ID, target))
+	if fmt.Sprint(report["coverage"].(map[string]any)["missing"]) != "0" {
+		t.Fatal(report)
+	}
+	id = "fixture"
 	stop := callRuntimeToolForMap(t, server, "propose_control_operation", fmt.Sprintf(`{"capability":"responsibility.schedule_stop","arguments":{"schedule_id":%q,"action":"cancel"}}`, id))
 	if stop["requires_new_user_turn"] != true {
 		t.Fatalf("unexpected stop proposal: %+v", stop)

@@ -70,6 +70,30 @@ for coverage, unavailable checks and open findings in the brief. The guide
 helps the engineer review the full scope. A delivery receipt alone does
 not certify that the engineer followed the procedure.
 
+Daily Integration Manager wakes now capture a checklist from the host's
+cached scanner inventory before delivery. Dirty, conflicted, ahead,
+diverged, unmerged, submodule, no-remote and no-upstream findings get
+separate rows by checkout. A clean checkout can still be ahead. A previous
+finding with missing files or unknown Git state stays unverified while the
+project remains visible. Each run needs fresh dispositions. The prior
+disposition and first observation are carried forward on the same schedule.
+Restarts keep the rows. Existing deliveries have no retroactive checklist.
+
+The project list flags incomplete reviews. Use `/managers` or `/wakeups`
+for recorded, missing and blocked counts. The bound portfolio manager uses
+`integration_review` to page through evidence and record per-path outcomes
+as described in the review guide. Pending approvals count as blocked. Only
+a matching delivered message to the exact checkout from that manager can
+support a contact receipt. LCR verifies delivery, not the substance of the
+message, a claimed hold, active work or an off-machine backup.
+
+The checklist excludes private and out-of-scope paths. It supplements the
+full review and grants no additional access. Custom duties still limit what
+may be checked. The public inventory may be wider than a restricted duty,
+in which case report that limitation. Nothing here sends messages, fetches,
+commits or publishes automatically. Update both the host and the manager's
+MCP tools for the next scheduled check.
+
 ## Set up through an agent
 
 1. The user says something like "we need to manage resources", in any embedded

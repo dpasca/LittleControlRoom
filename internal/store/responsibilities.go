@@ -156,14 +156,17 @@ func (s *Store) ActiveManagerOverviews(ctx context.Context, now time.Time) (map[
  WHERE revoked_at=0 AND expires_at>? GROUP BY project_path)
  SELECT a.project_path,a.expiry,coalesce(s.state,''),coalesce(s.next_at,0),coalesce(s.expires_at,0),
  coalesce(json_extract(s.spec,'$.pressure_watch'),''),coalesce(json_extract(s.spec,'$.auto_resume'),0),
- coalesce((SELECT CASE WHEN r.outcome='queued' THEN coalesce(m.state,r.outcome) ELSE r.outcome END
- FROM manager_schedule_runs r LEFT JOIN engineer_messages m ON m.id=r.message_id
- WHERE r.schedule_id=s.id ORDER BY r.slot DESC LIMIT 1),'')
+ coalesce(CASE WHEN r.outcome='queued' THEN coalesce(m.state,r.outcome) ELSE r.outcome END,''),
+ coalesce(i.missing,0),coalesce(i.blocked,0)
  FROM active a LEFT JOIN manager_schedules s ON s.id=(
  SELECT ms.id FROM manager_schedules ms JOIN responsibilities d ON d.role=ms.role
  WHERE ms.project_path=a.project_path AND d.project_path=a.project_path AND d.revoked_at=0 AND d.expires_at>?
  AND d.revision=json_extract(ms.spec,'$.revision')
- ORDER BY (ms.state='active') DESC,ms.rowid DESC LIMIT 1)`, now.Unix(), now.Unix())
+ ORDER BY (ms.state='active') DESC,ms.rowid DESC LIMIT 1)
+ LEFT JOIN manager_schedule_runs r ON r.schedule_id=s.id
+ AND r.slot=(SELECT MAX(slot) FROM manager_schedule_runs WHERE schedule_id=s.id)
+ LEFT JOIN engineer_messages m ON m.id=r.message_id
+ LEFT JOIN integration_reviews i ON i.message_id=m.id AND m.state='delivered'`, now.Unix(), now.Unix())
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +176,7 @@ func (s *Store) ActiveManagerOverviews(ctx context.Context, now time.Time) (map[
 		var v control.ManagerOverview
 		var path string
 		var expires, next, end int64
-		if err := rows.Scan(&path, &expires, &v.State, &next, &end, &v.Watch, &v.AutoResume, &v.Outcome); err != nil {
+		if err := rows.Scan(&path, &expires, &v.State, &next, &end, &v.Watch, &v.AutoResume, &v.Outcome, &v.ReviewMissing, &v.ReviewBlocked); err != nil {
 			return nil, err
 		}
 		v.RoleExpires, v.Next, v.End = unixTime(expires), unixTime(next), unixTime(end)

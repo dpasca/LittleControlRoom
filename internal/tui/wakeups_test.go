@@ -87,6 +87,14 @@ func TestManagerScheduleWakeupsDialogListsAndPauses(t *testing.T) {
 			t.Errorf("wakeups dialog omitted %q", want)
 		}
 	}
+	m.wakeupsDialog.schedules[0].Review = &control.IntegrationCoverage{Total: 35, Missing: 1, Blocked: 2}
+	if shown := m.renderWakeups("", 120, 40); !strings.Contains(shown, "34/35 recorded · 1 missing · 2 blocked") {
+		t.Fatal(shown)
+	}
+	label, warning := managerScheduleLabel(control.ManagerOverview{State: "active", End: now.Add(time.Hour), Outcome: "delivered", ReviewMissing: 1}, now)
+	if !warning || !strings.Contains(label, "Git review incomplete") {
+		t.Fatal(label)
+	}
 	next, cmd := m.updateWakeups(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
 	m = runWakeupsCmd(t, next.(Model), cmd)
 	schedules := m.wakeupsDialog.schedules
