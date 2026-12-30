@@ -1426,7 +1426,7 @@ func (m Model) applyBossAgentTaskContinueLoaded(msg bossAgentTaskContinueLoadedM
 		Provider:         provider,
 	})
 	updated, cmd := m.launchEmbeddedForProjectWithOptions(project, provider, embeddedLaunchOptions{
-		taskAdmission:   confirmedTaskTurnAdmission(m.svc, task, true, msg.reviewedOperationID),
+		taskAdmission:   confirmedContinuationAdmission(m.svc, task, msg.reviewedOperationID, msg.inv.RequestID),
 		requireResumeID: msg.reviewedOperationID != "",
 		modelSelection:  input.EngineerModelSelection,
 		forceNew:        input.SessionMode == control.SessionModeNew,
@@ -1447,11 +1447,26 @@ func (m Model) applyBossAgentTaskContinueLoaded(msg bossAgentTaskContinueLoadedM
 	return m, bossControlExecutionCmd(msg.inv, m.agentTaskLaunchTrackingCmd(task, cmd, bossAgentTaskHandoffStatus(task)))
 }
 
+func confirmedContinuationAdmission(svc *service.Service, task model.AgentTask, reviewedID, operationID string) codexapp.TurnAdmission {
+	if reviewedID == "" && task.Workflow.Enabled && task.Workflow.RunID == 0 && control.IsExternalOperationID(operationID) {
+		return firstTaskAdmission(svc, func(key string) (func(), error) {
+			return svc.BeginFirstTaskRetry(task, key, operationID)
+		})
+	}
+	return confirmedTaskTurnAdmission(svc, task, true, reviewedID)
+}
+
 func confirmedTaskTurnAdmission(svc *service.Service, task model.AgentTask, followUp bool, reviewedOperationID ...string) codexapp.TurnAdmission {
+	return firstTaskAdmission(svc, func(key string) (func(), error) {
+		return svc.BeginConfirmedTaskTurn(task, key, followUp, reviewedOperationID...)
+	})
+}
+
+func firstTaskAdmission(svc *service.Service, admit func(string) (func(), error)) codexapp.TurnAdmission {
 	var first atomic.Bool
 	return func(path, key string) (func(), error) {
 		if first.CompareAndSwap(false, true) {
-			return svc.BeginConfirmedTaskTurn(task, key, followUp, reviewedOperationID...)
+			return admit(key)
 		}
 		return svc.BeginRepositoryTurn(path, key)
 	}

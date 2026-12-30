@@ -53,7 +53,7 @@ func (s *Store) workflowTransaction(ctx context.Context, task model.AgentTask, n
 	return tx.Commit()
 }
 
-func (s *Store) BeginStructuredTaskRun(ctx context.Context, task model.AgentTask, key string, active bool) error {
+func (s *Store) BeginStructuredTaskRun(ctx context.Context, task model.AgentTask, key string, active bool, firstLaunch ...string) error {
 	if !task.Workflow.Enabled {
 		return nil
 	}
@@ -87,7 +87,11 @@ func (s *Store) BeginStructuredTaskRun(ctx context.Context, task model.AgentTask
 	}
 	return s.workflowTransaction(ctx, task, next, model.AgentTaskStatusActive, func(tx *sql.Tx) error {
 		if next.RunID == 1 && task.OriginOperationID != "" {
-			if err := bindWorkerRunMessages(ctx, tx, task, key); err != nil {
+			var operationID string
+			if len(firstLaunch) == 1 {
+				operationID = firstLaunch[0]
+			}
+			if err := bindWorkerRunMessages(ctx, tx, task, key, operationID); err != nil {
 				return err
 			}
 		}

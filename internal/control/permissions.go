@@ -19,6 +19,10 @@ const PermissionScopeSessionWorkers = "session_workers"
 // authorizes another launch, a continuation or a session-wide permission.
 const PermissionScopeWorkerRun = "worker_run_messages"
 
+// PermissionScopeDirectorMessages is optional and expires independently of
+// the saved worker management permission it references.
+const PermissionScopeDirectorMessages = "director_messages"
+
 func WorkerRunMessagesEligible(op Operation) bool {
 	if op.Capability != CapabilityAgentTaskCreate || op.ID == "" {
 		return false

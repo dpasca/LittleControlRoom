@@ -48,6 +48,7 @@ const (
 	PermissionAllowAcceptedFollowUps
 	PermissionAllowSerialFollowUps
 	PermissionAllowWorkerRunMessages
+	PermissionAllowDirectorMessages
 )
 
 // Choices keeps numeric shortcuts and the visible list in lockstep.
@@ -78,7 +79,7 @@ func PermissionChoices(op control.Operation, standingUnavailable string, workerD
 		if _, ok := control.WorkerDelegationForOperation(op); ok {
 			choices = append(choices, PermissionAllowSessionWorkers)
 			if control.WorkerRunMessagesEligible(op) {
-				choices = append(choices, PermissionAllowWorkerRunMessages)
+				choices = append(choices, PermissionAllowWorkerRunMessages, PermissionAllowDirectorMessages)
 			}
 		}
 	}
@@ -137,6 +138,8 @@ func permissionChoiceLabel(op control.Operation, choice PermissionChoice) string
 		return "Manage workers for this " + provider + " session"
 	case PermissionAllowWorkerRunMessages:
 		return "Just this worker + messages during its first run"
+	case PermissionAllowDirectorMessages:
+		return "Manage workers + first-run messages for 24 hours"
 	case PermissionAllowSessionWorkerCleanup:
 		return "Delete worker worktrees for this " + provider + " session"
 	default:
@@ -179,6 +182,8 @@ func permissionChoiceHint(op control.Operation, choice PermissionChoice, limit i
 		return "Launch unlimited workers, choose their models, send follow-ups, and finish your own tasks. This session only. No worker inherits this permission. Trash and fresh sessions need separate approval. Revoke with /collab."
 	case PermissionAllowWorkerRunMessages:
 		return "Approve this launch once. Only this caller can send updates to this running worker for up to 24 hours. Stops at result, stop or handoff. No new runs or model changes. Revoke in /collab."
+	case PermissionAllowDirectorMessages:
+		return "This session can launch unlimited workers, choose models, continue and finish tasks. Only updates expire in 24 hours. Covers this and future structured workers in run one. Revoke in /collab."
 	case PermissionAllowSessionWorkerCleanup:
 		return "Permanently delete worktrees of workers launched by this exact session, including all uncommitted and untracked files. No recovery archive. Other worktrees still need approval. Revoke with /collab."
 	default:

@@ -529,6 +529,33 @@ their separate approval rules. **/collab** shows this as **Worker delegation**,
 with an unlimited allowance and usage count; **r** revokes it, including for
 requests already waiting in the queue. Existing permissions are not widened.
 
+**Messages during a worker's first run** are optional. For a structured
+Codex or Claude Code launch with a prompt, select one of these choices and
+press **Enter** after reviewing the scope. A number alone previews it.
+
+- **Just this worker + messages during its first run** approves one launch
+  and allows updates to that worker for up to 24 hours.
+- **Manage workers + first-run messages for 24 hours** saves the session's
+  worker management permission described above. It also covers updates to
+  this worker and future eligible workers launched under that permission.
+  Only the messaging option expires after 24 hours.
+
+For an existing permission open **/collab** on the director project, select
+**Worker delegation** for the exact session, press **m**, then **Enter**.
+This only covers new delegations. The deadline is shared by all those workers.
+Use **r** on the first-run messages row for that delegation to revoke just
+updates, or on the delegation itself to revoke both.
+
+Send an immediate `engineer.send_prompt` to the exact checkout, provider and
+`target_session_id` without model, schedule, reveal or TODO changes. Only
+the original caller can use this permission. The worker must still accept
+input in its first run. The host checks again before delivery. A failed
+creation is eligible only when LCR can prove a separately authorized retry
+for the same task and model actually started run one. No retry is authorized
+by the messaging option. Idle workers, handoff, results, stops, revocation,
+human blocks and uncertain delivery after restart prevent automatic delivery.
+Check **/deliveries** for the outcome. Provider and tool approvals still apply.
+
 Deleting a worktree owned by a worker launched by the calling session offers
 **2 Delete worker worktrees for this session**. Approve it once to allow subsequent
 `worktree.remove` requests for that session's workers without more confirmations.

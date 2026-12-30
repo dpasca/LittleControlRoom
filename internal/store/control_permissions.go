@@ -147,6 +147,11 @@ func (s *Store) ApproveWorkerDelegation(ctx context.Context, operationID string)
 	return s.approveControlPermission(ctx, operationID, true, control.PermissionScopeSessionWorkers)
 }
 
+// ApproveWorkerDelegationWithMessages is the separate, explicit combined choice.
+func (s *Store) ApproveWorkerDelegationWithMessages(ctx context.Context, operationID string) (control.Operation, error) {
+	return s.approveControlPermission(ctx, operationID, true, control.PermissionScopeDirectorMessages)
+}
+
 // ApproveWorkerWorktreeCleanup is host-only and never grants cross-session deletion.
 func (s *Store) ApproveWorkerWorktreeCleanup(ctx context.Context, operationID string) (control.Operation, error) {
 	return s.approveControlPermission(ctx, operationID, true, control.PermissionScopeSessionWorkerCleanup)
@@ -166,7 +171,11 @@ func (s *Store) approveControlPermission(ctx context.Context, operationID string
 		return op, fmt.Errorf("this request is %s; it is no longer waiting for approval", op.Status)
 	}
 	p, ok := control.PermissionForOperation(op)
-	if scope == control.PermissionScopeSessionWorkers {
+	withMessages := scope == control.PermissionScopeDirectorMessages
+	if withMessages && !control.WorkerRunMessagesEligible(op) {
+		return control.Operation{}, errors.New("this delegation is ineligible for first-run messages")
+	}
+	if scope == control.PermissionScopeSessionWorkers || withMessages {
 		p, ok = control.WorkerDelegationForOperation(op)
 		if ok {
 			ok, err = workerDelegationOwnsTask(ctx, tx, op)
@@ -193,13 +202,21 @@ func (s *Store) approveControlPermission(ctx context.Context, operationID string
 	if sessionOnly {
 		p.SessionKey = op.SessionKey
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO control_permissions
+	err = tx.QueryRowContext(ctx, `INSERT INTO control_permissions
 		(origin,provider,session_key,capability,target,constraints_json,use_limit,permission_scope,used)
 		VALUES(?,?,?,?,?,?,?,?,1)
 		ON CONFLICT(origin,provider,session_key,capability,target,constraints_json)
-		DO UPDATE SET use_limit=excluded.use_limit, used=1`, p.Origin, p.Provider, p.SessionKey, p.Capability, p.Target, p.Constraints, p.Limit, p.Scope)
+		DO UPDATE SET use_limit=excluded.use_limit, used=1 RETURNING id`, p.Origin, p.Provider, p.SessionKey, p.Capability, p.Target, p.Constraints, p.Limit, p.Scope).Scan(&p.ID)
 	if err != nil {
 		return control.Operation{}, err
+	}
+	if withMessages {
+		if err = enableDirectorMessages(ctx, tx, p); err != nil {
+			return control.Operation{}, err
+		}
+		if err = prepareDirectorWorker(ctx, tx, op, p.ID); err != nil {
+			return control.Operation{}, err
+		}
 	}
 	if err = confirmScopedOperation(ctx, tx, op.ID, 0); err != nil {
 		return control.Operation{}, err
@@ -251,6 +268,11 @@ func (s *Store) ConfirmControlPermission(ctx context.Context, operationID string
 	if scope == control.PermissionScopeExactMessage || scope == control.PermissionScopeWorkerRun {
 		exactID = id
 	}
+	if scope == control.PermissionScopeSessionWorkers && control.WorkerRunMessagesEligible(op) {
+		if err = prepareDirectorWorker(ctx, tx, op, id); err != nil {
+			return op, false, err
+		}
+	}
 	if err = confirmScopedOperation(ctx, tx, op.ID, exactID); err != nil {
 		return op, false, err
 	}
@@ -279,6 +301,11 @@ func (s *Store) ListControlPermissions(ctx context.Context, origin string) ([]co
 }
 
 func (s *Store) RevokeControlPermission(ctx context.Context, origin string, id int64) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM control_permissions WHERE origin=? AND id=?`, origin, id)
+	// A management revoke also removes the add-on. Revoking either invalidates
+	// its derived grants, including queued messages, in the same statement.
+	_, err := s.db.ExecContext(ctx, `DELETE FROM control_permissions WHERE origin=? AND
+		(id=? OR (permission_scope=? AND target=CAST(? AS TEXT)) OR
+		(permission_scope=? AND ? IN (json_extract(constraints_json,'$.director'),json_extract(constraints_json,'$.management'))))`,
+		origin, id, control.PermissionScopeDirectorMessages, id, control.PermissionScopeWorkerRun, id)
 	return err
 }

@@ -78,13 +78,14 @@ func (m Model) applyProjectCollaborationApproved(msg projectCollaborationApprove
 }
 
 type projectCollaborationDialog struct {
-	picker      *messagePairPicker
-	project     string
-	pairs       []control.ProjectCollaboration
-	permissions []control.ControlPermission
-	selected    int
-	busy        bool
-	errorText   string
+	messagePreview *control.ControlPermission
+	picker         *messagePairPicker
+	project        string
+	pairs          []control.ProjectCollaboration
+	permissions    []control.ControlPermission
+	selected       int
+	busy           bool
+	errorText      string
 }
 
 type projectCollaborationsLoadedMsg struct {
@@ -152,7 +153,37 @@ func (m Model) updateProjectCollaborations(key tea.KeyMsg) (tea.Model, tea.Cmd) 
 	if d.picker != nil {
 		return m.updateMessagePairPicker(d, key)
 	}
+	if p := d.messagePreview; p != nil {
+		switch key.String() {
+		case "esc", "q":
+			d.messagePreview = nil
+		case "enter":
+			d.busy, d.messagePreview = true, nil
+			m.projectCollaborationDialog = &d
+			ctx, svc := m.ctx, m.svc
+			reload := m.projectCollaborationsCmd(d.project, nil)
+			return m, func() tea.Msg {
+				if ctx == nil {
+					ctx = context.Background()
+				}
+				if svc == nil || svc.Store() == nil {
+					return projectCollaborationsLoadedMsg{project: d.project, err: fmt.Errorf("store unavailable")}
+				}
+				if err := svc.Store().EnableDirectorMessages(ctx, *p); err != nil {
+					return projectCollaborationsLoadedMsg{project: d.project, err: err}
+				}
+				return reload()
+			}
+		}
+		m.projectCollaborationDialog = &d
+		return m, nil
+	}
 	switch key.String() {
+	case "m":
+		if p, ok := d.selectedDelegation(); ok {
+			d.messagePreview = &p
+			d.errorText = ""
+		}
 	case "a":
 		d.picker = m.newMessagePairPicker(d)
 		d.errorText = ""
@@ -181,9 +212,40 @@ func (m Model) updateProjectCollaborations(key tea.KeyMsg) (tea.Model, tea.Cmd) 
 	return m, nil
 }
 
+func (d projectCollaborationDialog) selectedDelegation() (control.ControlPermission, bool) {
+	i := d.selected - len(d.pairs)
+	if i < 0 || i >= len(d.permissions) {
+		return control.ControlPermission{}, false
+	}
+	p := d.permissions[i]
+	if p.Scope != control.PermissionScopeSessionWorkers || p.Origin != d.project {
+		return control.ControlPermission{}, false
+	}
+	for _, row := range d.permissions {
+		if row.Scope == control.PermissionScopeDirectorMessages && row.Target == fmt.Sprint(p.ID) && row.ExpiresAt > time.Now().Unix() {
+			return control.ControlPermission{}, false
+		}
+	}
+	return p, true
+}
+
+func (m Model) delegationSession(p control.ControlPermission) string {
+	provider := control.Provider(p.Provider)
+	if live, ok := m.codexCachedSnapshot(p.Origin); ok && live.Started && !live.Closed && live.ThreadID != "" &&
+		embeddedProvider(live) == codexProviderFromControlProvider(provider) && p.SessionKey != "" && live.ControlSessionKey == p.SessionKey {
+		return provider.Label() + " · open session " + shortID(live.ThreadID)
+	}
+	return provider.Label() + " · session " + shortID(p.SessionKey)
+}
+
 func (m Model) renderProjectCollaborations(body string, width, height int) string {
 	d := m.projectCollaborationDialog
-	lines := []string{"LCR Permissions", "", filepath.Base(d.project) + " (" + d.project + ")", "", "Saved permissions apply only to their displayed scope.", "Message pairs allow both directions; action grants are directional.", "a add message pairs   r revoke selected permission   Esc close", ""}
+	lines := []string{"LCR Permissions", "", filepath.Base(d.project) + " (" + d.project + ")", "", "Saved permissions apply only to their displayed scope.", "Message pairs allow both directions; action grants are directional.", "a add message pairs   r revoke selected permission   Esc close"}
+	if _, ok := d.selectedDelegation(); ok && !d.busy {
+		lines = append(lines, "m enable first-run messages for 24 hours")
+	} else {
+		lines = append(lines, "")
+	}
 	if d.busy {
 		lines = append(lines, "Loading...")
 	} else if d.errorText != "" {
@@ -239,8 +301,17 @@ func (m Model) renderProjectCollaborations(body string, width, height int) strin
 				}
 			}
 			if p.Scope == control.PermissionScopeSessionWorkers {
-				action = "Worker delegation"
-				scope += fmt.Sprintf(" · unlimited · %d used", p.Used)
+				action = fmt.Sprintf("Worker delegation #%d", p.ID)
+				scope = fmt.Sprintf("%s · unlimited · %d used", m.delegationSession(p), p.Used)
+			}
+			if p.Scope == control.PermissionScopeDirectorMessages {
+				action = "First-run messages"
+				p.Target = "delegation #" + p.Target
+				if p.ExpiresAt > time.Now().Unix() {
+					scope += " · until " + time.Unix(p.ExpiresAt, 0).Local().Format("Jan 2 15:04")
+				} else {
+					scope += " · expired"
+				}
 			}
 			if p.Scope == control.PermissionScopeSessionWorkerCleanup {
 				action = "Worker worktree deletion"
@@ -268,6 +339,22 @@ func (m Model) renderProjectCollaborations(body string, width, height int) strin
 		lines = append(lines, prefix+filepath.Base(other)+" ("+other+")")
 	}
 	panelW := max(20, min(width-4, 96))
+	if p := d.messagePreview; p != nil {
+		preview := []string{
+			"Enable first-run messages for 24 hours?",
+			fmt.Sprintf("%s · %s · delegation #%d", filepath.Base(d.project), m.delegationSession(*p), p.ID),
+			"",
+			"Only future structured Codex and Claude Code workers of this session.",
+			"Updates stop on result, stop, handoff, revocation or expiry.",
+			"No extra launch, retry, model or tool access. Revoke in /collab.",
+			"",
+			"Enter enable   Esc cancel",
+		}
+		lines = nil
+		for _, line := range preview {
+			lines = append(lines, renderWrappedDialogTextLines(lipgloss.NewStyle(), panelW-4, line)...)
+		}
+	}
 	if d.picker != nil && !d.busy {
 		panelW = max(20, width-4)
 		lines = d.picker.lines(d.project, panelW-4, height)
@@ -317,6 +404,8 @@ func (m Model) approveControlPermissionCmd(id string, choice bossui.PermissionCh
 			op, err = svc.Store().ApproveExactMessagePermission(ctx, id)
 		case bossui.PermissionAllowSessionWorkers:
 			op, err = svc.Store().ApproveWorkerDelegation(ctx, id)
+		case bossui.PermissionAllowDirectorMessages:
+			op, err = svc.Store().ApproveWorkerDelegationWithMessages(ctx, id)
 		case bossui.PermissionAllowWorkerRunMessages:
 			op, err = svc.Store().ApproveWorkerRunMessages(ctx, id)
 		case bossui.PermissionAllowSessionWorkerCleanup:

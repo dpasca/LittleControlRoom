@@ -29,6 +29,8 @@ func TestKnowledgeDiscoveryAndReadWithoutProjectData(t *testing.T) {
 			"Managing workers and sending messages use separate permissions",
 			"one-way grant for 24 hours",
 			"Just this worker + messages during its first run",
+			"Manage workers + first-run",
+			"24-hour clock starts at opt-in",
 			"conditional",
 			"get_control_operation",
 			"An explicit operator stop or cancellation holds",

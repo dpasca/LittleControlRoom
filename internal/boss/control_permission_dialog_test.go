@@ -124,16 +124,20 @@ func TestWorkerRunMessagesPreviewIsSeparateAndOffByDefault(t *testing.T) {
 			Args: json.RawMessage(`{"title":"Build","prompt":"Compile","structured_results":true,"provider":"claude_code","model":"fixture"}`)}}
 	opts := PermissionConfirmationOptions{WorkerDelegationEligible: true}
 	choices := opts.Choices(op)
-	if len(choices) != 5 || choices[0] != PermissionAllowOnce || choices[3] != PermissionAllowSessionWorkers || choices[4] != PermissionAllowWorkerRunMessages {
+	if len(choices) != 6 || choices[0] != PermissionAllowOnce || choices[3] != PermissionAllowSessionWorkers ||
+		choices[4] != PermissionAllowWorkerRunMessages || choices[5] != PermissionAllowDirectorMessages {
 		t.Fatal(choices)
 	}
-	opts.Selected = 4
-	for _, height := range []int{18, 30} {
-		view, _, err := RenderPermissionConfirmationDialog(op, opts, 86, height)
-		plain := strings.Join(strings.Fields(ansi.Strip(view)), " ")
-		if err != nil || !strings.Contains(plain, "Just this worker") || !strings.Contains(plain, "24 hours") ||
-			!strings.Contains(plain, "/collab") || lipgloss.Height(view) > height {
-			t.Fatal(view, err)
+	for _, selected := range []int{4, 5} {
+		opts.Selected = selected
+		for _, height := range []int{18, 30} {
+			view, _, err := RenderPermissionConfirmationDialog(op, opts, 86, height)
+			plain := strings.Join(strings.Fields(ansi.Strip(view)), " ")
+			if err != nil || !strings.Contains(plain, "Just this worker") || !strings.Contains(plain, "24 hours") ||
+				selected == 5 && (!strings.Contains(plain, "unlimited workers") || !strings.Contains(plain, "future structured")) ||
+				!strings.Contains(plain, "/collab") || lipgloss.Height(view) > height {
+				t.Fatal(view, err)
+			}
 		}
 	}
 }

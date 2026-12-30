@@ -126,7 +126,7 @@ func (s *Service) beginRepositoryTurn(projectPath, sessionKey string, operator b
 	s.repositoryMu.Lock()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	if err := s.beginRepositoryTurnLocked(ctx, projectPath, sessionKey, operator, 0); err != nil {
+	if err := s.beginRepositoryTurnLocked(ctx, projectPath, sessionKey, operator, 0, "", ""); err != nil {
 		s.repositoryMu.Unlock()
 		return nil, err
 	}
@@ -160,6 +160,23 @@ func (s *Service) BeginActiveWorkerMessage(path, key string) (func(), error) {
 // continuation may start new work over an accepted, unchanged handoff; ordinary
 // messages retain the review boundary.
 func (s *Service) BeginConfirmedTaskTurn(expected model.AgentTask, sessionKey string, followUp bool, reviewedOperationID ...string) (func(), error) {
+	firstLaunch := ""
+	if !followUp {
+		firstLaunch = expected.OriginOperationID
+	}
+	return s.beginConfirmedTaskTurn(expected, sessionKey, followUp, firstLaunch, reviewedOperationID...)
+}
+
+// BeginFirstTaskRetry passes the actual invoking operation into the first
+// run transaction. Its ID is evidence only and cannot authorize the retry.
+func (s *Service) BeginFirstTaskRetry(expected model.AgentTask, sessionKey, operationID string) (func(), error) {
+	if !expected.Workflow.Enabled || expected.Workflow.RunID != 0 || expected.Workflow.Result != nil || expected.Workflow.Review != nil {
+		return nil, errors.New("worker already started")
+	}
+	return s.beginConfirmedTaskTurn(expected, sessionKey, true, operationID)
+}
+
+func (s *Service) beginConfirmedTaskTurn(expected model.AgentTask, sessionKey string, followUp bool, firstLaunch string, reviewedOperationID ...string) (func(), error) {
 	s.repositoryMu.Lock()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -201,7 +218,7 @@ func (s *Service) BeginConfirmedTaskTurn(expected model.AgentTask, sessionKey st
 		revision = task.Workflow.RunID
 	}
 	if err == nil {
-		err = s.beginRepositoryTurnLocked(ctx, task.WorkspacePath, sessionKey, false, revision, reviewedFingerprint)
+		err = s.beginRepositoryTurnLocked(ctx, task.WorkspacePath, sessionKey, false, revision, reviewedFingerprint, firstLaunch)
 	}
 	if err != nil {
 		s.repositoryMu.Unlock()
@@ -338,7 +355,7 @@ func (s *Service) BeginOperatorTaskHandoff(projectPath string, source codexapp.S
 			return fail(err)
 		}
 	}
-	if err := s.beginRepositoryTurnLocked(ctx, projectPath, sessionKey, true, 0); err != nil {
+	if err := s.beginRepositoryTurnLocked(ctx, projectPath, sessionKey, true, 0, "", ""); err != nil {
 		return fail(err)
 	}
 	// The replacement announces its provider thread after launch. Clear the old
@@ -349,7 +366,7 @@ func (s *Service) BeginOperatorTaskHandoff(projectPath string, source codexapp.S
 	return s.repositoryMu.Unlock, nil
 }
 
-func (s *Service) beginRepositoryTurnLocked(ctx context.Context, projectPath, sessionKey string, operator bool, acceptedRevision int64, reviewedFingerprint ...string) error {
+func (s *Service) beginRepositoryTurnLocked(ctx context.Context, projectPath, sessionKey string, operator bool, acceptedRevision int64, reviewedFingerprint, firstLaunch string) error {
 	task, isTask, err := s.store.AgentTaskForWorkspace(ctx, projectPath)
 	if err == nil {
 		target := projectPath
@@ -358,7 +375,7 @@ func (s *Service) beginRepositoryTurnLocked(ctx context.Context, projectPath, se
 		}
 		err = s.checkRepositoryOwner(ctx, target, task.ID, sessionKey)
 		if err == nil && isTask && task.Repository.Write {
-			err = s.acquireTaskRepository(ctx, task, sessionKey, operator && task.Repository.Isolated, acceptedRevision, reviewedFingerprint...)
+			err = s.acquireTaskRepository(ctx, task, sessionKey, operator && task.Repository.Isolated, acceptedRevision, reviewedFingerprint)
 		}
 		if err == nil && isTask && task.Workflow.Enabled {
 			active := false
@@ -369,7 +386,7 @@ func (s *Service) beginRepositoryTurnLocked(ctx context.Context, projectPath, se
 					}
 				}
 			}
-			err = s.store.BeginStructuredTaskRun(ctx, task, sessionKey, active)
+			err = s.store.BeginStructuredTaskRun(ctx, task, sessionKey, active, firstLaunch)
 		}
 	}
 	if err != nil {

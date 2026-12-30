@@ -85,6 +85,14 @@ before requesting more work.
   result, stop or revocation blocks delivery. Check the receipt. This choice
   cannot launch another worker or continue a task. Existing worker management
   grants do not acquire this option automatically.
+- For automatic launches the operator can choose **Manage workers + first-run
+  messages for 24 hours** and press Enter. To add messages to an existing
+  delegation, select **Worker delegation** in `/collab`, press `m`, check the
+  session and press Enter. This covers future eligible workers only. A failed
+  launch counts only if a separately approved retry starts run one with the
+  same caller, task, provider and model. The 24-hour clock starts at opt-in
+  and never resets on launch. Revoking the delegation also ends its messages.
+  Revoking just the message option leaves worker management intact.
 
 ## Enforced permission checks are not bypassed
 
