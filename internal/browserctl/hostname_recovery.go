@@ -13,7 +13,7 @@ import (
 
 // recoverRenamedHost is exclusively for explicit restart under .lcr-launch.lock.
 // A hostname mismatch needs same-boot launch evidence even for a live PID.
-func recoverRenamedHost(dataDir string, state ManagedPlaywrightState, restart *ManagedBrowserRestart) (bool, error) {
+func recoverRenamedHost(dataDir string, state ManagedPlaywrightState, conversationID string, restart *ManagedBrowserRestart) (bool, error) {
 	dir := restart.ProfileDir
 	path := filepath.Join(dir, "SingletonLock")
 	before, err := os.Lstat(path)
@@ -43,9 +43,17 @@ func recoverRenamedHost(dataDir string, state ManagedPlaywrightState, restart *M
 	raw, err := os.ReadFile(ownerPath)
 	var owner managedBrowserLaunchOwner
 	if err != nil || json.Unmarshal(raw, &owner) != nil || owner.Host != host || owner.PID != pid ||
-		owner.SessionKey != state.SessionKey || owner.ParentPID <= 1 || (state.BrowserPID != 0 && state.BrowserPID != pid) ||
+		owner.ParentPID <= 1 || owner.ParentPID > 1<<31-1 || (state.BrowserPID != 0 && state.BrowserPID != pid) ||
 		owner.LocalOrigin == "" || owner.LocalOrigin != localLaunchOrigin(dir) {
 		return blocked("no matching local launch evidence for this session and boot")
+	}
+	// A resumed conversation gets a new Playwright launcher. Its stable task
+	// profile can identify a dead predecessor, never authorize a signal.
+	resumed := owner.SessionKey != state.SessionKey
+	if resumed && (!matchesResumedTaskProfile(state, conversationID) || state.BrowserPID != 0 ||
+		owner.ParentPID == pid || strings.TrimSpace(owner.SessionKey) != owner.SessionKey ||
+		!filepath.IsLocal(owner.SessionKey) || filepath.Base(owner.SessionKey) != owner.SessionKey || owner.SessionKey == ".") {
+		return blocked("previous launcher cannot be tied to this resumed task")
 	}
 	if owner.LaunchedAt.IsZero() || !owner.ExpiresAt.Equal(owner.LaunchedAt.Add(time.Minute)) ||
 		!managedLaunchNow().After(owner.ExpiresAt) || before.ModTime().Before(owner.LaunchedAt) || before.ModTime().After(owner.ExpiresAt) {
@@ -64,7 +72,7 @@ func recoverRenamedHost(dataDir string, state ManagedPlaywrightState, restart *M
 		live, helpers := false, false
 		for _, p := range processes {
 			if p.PID == pid {
-				if closed || !matchesSessionBrowser(p, state, owner, dir) {
+				if resumed || closed || !matchesSessionBrowser(p, state, owner, dir) {
 					return blocked("live PID does not match the session's guarded browser")
 				}
 				live = true
@@ -87,11 +95,13 @@ func recoverRenamedHost(dataDir string, state ManagedPlaywrightState, restart *M
 				return blocked("browser identity changed during restart")
 			}
 		}
-		if !exclusiveRestartSession(dataDir, state) {
+		if !exclusiveRestartSession(dataDir, state, owner.SessionKey) {
 			return blocked("competing or unverifiable browser session")
 		}
 		latest, err := os.ReadFile(ownerPath)
-		if err != nil || string(latest) != string(raw) || owner.LocalOrigin != localLaunchOrigin(dir) {
+		currentOwner, statErr := os.Lstat(ownerPath)
+		if err != nil || statErr != nil || !os.SameFile(ownerInfo, currentOwner) || currentOwner.Mode() != ownerInfo.Mode() ||
+			string(latest) != string(raw) || owner.LocalOrigin != localLaunchOrigin(dir) {
 			return blocked("launch evidence changed during restart")
 		}
 		current, linkErr := os.Readlink(path)
@@ -103,6 +113,9 @@ func recoverRenamedHost(dataDir string, state ManagedPlaywrightState, restart *M
 			return blocked("lock changed during restart")
 		}
 		if !live {
+			if resumed && !errors.Is(syscall.Kill(owner.ParentPID, 0), syscall.ESRCH) {
+				return blocked("previous launcher still present or unverifiable")
+			}
 			if !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
 				return blocked("PID still present or unverifiable")
 			}
@@ -140,7 +153,21 @@ func matchesSessionBrowser(p managedProcessInfo, state ManagedPlaywrightState, o
 		isManagedBrowserMainProcess(p, dir) && strings.Count(p.Args, " --user-data-dir") == 1
 }
 
-func exclusiveRestartSession(dataDir string, expected ManagedPlaywrightState) bool {
+func matchesResumedTaskProfile(state ManagedPlaywrightState, conversationID string) bool {
+	if state.Policy.ManagementMode != ManagementModeManaged || state.Policy.IsolationScope != IsolationScopeTask ||
+		state.Provider == "" || !filepath.IsAbs(state.ProjectPath) || strings.TrimSpace(conversationID) == "" ||
+		conversationID == state.SessionKey || conversationID == state.ProjectPath {
+		return false
+	}
+	key := ManagedProfileKey(state.Policy, state.Provider, state.ProjectPath, conversationID, "")
+	switch state.ProfileKey {
+	case key, key + "-chrome", key + "-edge", key + "-brave":
+		return true
+	}
+	return false
+}
+
+func exclusiveRestartSession(dataDir string, expected ManagedPlaywrightState, launcherKey string) bool {
 	entries, err := os.ReadDir(filepath.Join(managedPlaywrightRootDir(dataDir), "sessions"))
 	if err != nil {
 		return false
@@ -154,11 +181,20 @@ func exclusiveRestartSession(dataDir string, expected ManagedPlaywrightState) bo
 			continue
 		}
 		state, err := ReadManagedPlaywrightState(dataDir, entry.Name())
+		if errors.Is(err, os.ErrNotExist) && entry.Name() != expected.SessionKey && entry.Name() != launcherKey &&
+			unusedStateLock(dataDir, entry.Name()) {
+			continue
+		}
 		if err != nil || state.SessionKey != entry.Name() || state.ProfileKey == "" {
+			return false
+		}
+		if state.SessionKey == launcherKey && (state.ProfileKey != expected.ProfileKey || state.Provider != expected.Provider ||
+			state.ProjectPath != expected.ProjectPath || state.Policy.IsolationScope != expected.Policy.IsolationScope) {
 			return false
 		}
 		if state.SessionKey == expected.SessionKey {
 			found = state.ProfileKey == expected.ProfileKey && state.Provider == expected.Provider &&
+				state.Policy == expected.Policy &&
 				state.ProjectPath == expected.ProjectPath && state.MCPPID == expected.MCPPID && state.OwnerPID == expected.OwnerPID &&
 				state.BrowserPID == expected.BrowserPID
 		} else if state.ProfileKey == expected.ProfileKey && competingRestartSession(dataDir, state) {
@@ -166,6 +202,30 @@ func exclusiveRestartSession(dataDir string, expected ManagedPlaywrightState) bo
 		}
 	}
 	return found
+}
+
+// A read of a missing session can leave just state.lock behind. Verify
+// that it is idle and the sole entry. Never skip a malformed state file.
+func unusedStateLock(dataDir, key string) bool {
+	path := managedPlaywrightStateLockPath(dataDir, key)
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+		return false
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		return false
+	}
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) || opened.Size() != 0 {
+		return false
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	return err == nil && len(entries) == 1 && entries[0].Name() == filepath.Base(path)
 }
 
 // Old Playwright session files outlive their launchers. Only discount a

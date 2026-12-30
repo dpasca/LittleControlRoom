@@ -1169,6 +1169,7 @@ func TestRuntimeMCPRestartBrowserClosesOwnBrowserAndNamesForeignHolder(t *testin
 			Provider:          "claude_code",
 			DataDir:           dataDir,
 			BrowserSessionKey: sessionKey,
+			SessionKey:        "resumed-conversation",
 			Input:             input,
 			Output:            &output,
 		}); err != nil {
@@ -1193,21 +1194,21 @@ func TestRuntimeMCPRestartBrowserClosesOwnBrowserAndNamesForeignHolder(t *testin
 	if err := os.Remove(lock); err != nil {
 		t.Fatal(err)
 	}
-	restartManagedPlaywrightSessionBrowser = func(_, _ string) (browserctl.ManagedBrowserRestart, error) {
+	restartManagedPlaywrightSessionBrowser = func(_, _, _ string) (browserctl.ManagedBrowserRestart, error) {
 		return browserctl.ManagedBrowserRestart{}, nil
 	}
 	if r := run(); r["success"] != true || strings.Contains(fmt.Sprint(r["message"]), "cleared") {
 		t.Fatalf("no-op = %#v", r)
 	}
-	restartManagedPlaywrightSessionBrowser = func(_, _ string) (browserctl.ManagedBrowserRestart, error) {
+	restartManagedPlaywrightSessionBrowser = func(_, _, _ string) (browserctl.ManagedBrowserRestart, error) {
 		return browserctl.ManagedBrowserRestart{RemovedSingletonFiles: []string{"SingletonLock"}}, nil
 	}
 	if r := run(); r["success"] != true || !strings.Contains(fmt.Sprint(r["message"]), "lock cleared") {
 		t.Fatalf("recovered = %#v", r)
 	}
-	restartManagedPlaywrightSessionBrowser = func(gotDataDir, gotKey string) (browserctl.ManagedBrowserRestart, error) {
-		if gotDataDir != dataDir || gotKey != sessionKey {
-			t.Fatalf("restart(%q, %q)", gotDataDir, gotKey)
+	restartManagedPlaywrightSessionBrowser = func(gotDataDir, gotKey, conversationID string) (browserctl.ManagedBrowserRestart, error) {
+		if gotDataDir != dataDir || gotKey != sessionKey || conversationID != "resumed-conversation" {
+			t.Fatalf("restart(%q, %q, %q)", gotDataDir, gotKey, conversationID)
 		}
 		return browserctl.ManagedBrowserRestart{
 			SessionKey: gotKey,
@@ -1223,7 +1224,7 @@ func TestRuntimeMCPRestartBrowserClosesOwnBrowserAndNamesForeignHolder(t *testin
 		t.Fatalf("closed browsers = %#v", payload["closed_browsers"])
 	}
 
-	restartManagedPlaywrightSessionBrowser = func(_, key string) (browserctl.ManagedBrowserRestart, error) {
+	restartManagedPlaywrightSessionBrowser = func(_, key, _ string) (browserctl.ManagedBrowserRestart, error) {
 		return browserctl.ManagedBrowserRestart{
 			SessionKey: key,
 			HeldBy:     &browserctl.ManagedBrowserInstance{PID: 398, SessionKey: "other-session", ProjectPath: projectPath},

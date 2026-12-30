@@ -858,6 +858,12 @@ type ManagedBrowserRestart struct {
 // server lost track of) or when its owner is gone. The next Playwright call
 // launches a fresh browser on the same profile, so logins persist.
 func RestartManagedPlaywrightSessionBrowser(dataDir, sessionKey string) (ManagedBrowserRestart, error) {
+	return RestartManagedBrowserForConversation(dataDir, sessionKey, "")
+}
+
+// RestartManagedBrowserForConversation also accepts the runtime's stable
+// conversation identity. Only orphan recovery on a resumed task uses it.
+func RestartManagedBrowserForConversation(dataDir, sessionKey, conversationID string) (ManagedBrowserRestart, error) {
 	sessionKey = strings.TrimSpace(sessionKey)
 	restart := ManagedBrowserRestart{SessionKey: sessionKey}
 	if sessionKey == "" {
@@ -882,7 +888,7 @@ func RestartManagedPlaywrightSessionBrowser(dataDir, sessionKey string) (Managed
 		return restart, err
 	}
 	defer unlockManagedPlaywrightState(lock)
-	if handled, err := recoverRenamedHost(dataDir, state, &restart); handled || err != nil {
+	if handled, err := recoverRenamedHost(dataDir, state, conversationID, &restart); handled || err != nil {
 		return restart, err
 	}
 

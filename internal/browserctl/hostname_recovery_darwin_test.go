@@ -151,6 +151,123 @@ func TestRestartAcrossHostnameChange(t *testing.T) {
 	}
 }
 
+func TestRestartResumedTaskAfterHostnameChange(t *testing.T) {
+	for _, tc := range []string{
+		"retired launcher", "inactive launcher", "idle unrelated lock",
+		"other conversation", "no conversation", "other checkout", "other provider", "project profile",
+		"unknown suffix", "missing launcher", "conflicting launcher", "busy launcher", "live parent",
+		"live PID", "competing process", "changed lock", "replaced record", "other boot", "busy unrelated lock", "missing state",
+	} {
+		t.Run(tc, func(t *testing.T) {
+			const conversation = "original-conversation"
+			s := ManagedPlaywrightState{SessionKey: "new-launcher", ProjectPath: "/checkout", Provider: "claude_code", Policy: DefaultPolicy()}
+			s.ProfileKey = ManagedProfileKey(s.Policy, s.Provider, s.ProjectPath, conversation, "") + "-chrome"
+			id := conversation
+			switch tc {
+			case "other conversation":
+				id = "different"
+			case "no conversation":
+				id = ""
+			case "other checkout":
+				s.ProjectPath = "/other"
+			case "other provider":
+				s.Provider = "codex"
+			case "project profile":
+				s.Policy.IsolationScope = IsolationScopeProject
+				s.ProfileKey = ManagedProfileKey(s.Policy, s.Provider, s.ProjectPath, id, "") + "-chrome"
+			case "unknown suffix":
+				s.ProfileKey += "-extra"
+			}
+			data, dir := managedLifetimeDataDir(t, s.ProfileKey, s)
+			launch := managedBrowserLaunchOwner{
+				LocalOrigin: localLaunchOrigin(dir), SessionKey: "old-launcher", Host: "old-host",
+				PID: 99999999, ParentPID: 99999998, LaunchedAt: time.Now().Add(-2 * time.Minute),
+			}
+			launch.ExpiresAt = launch.LaunchedAt.Add(time.Minute)
+			switch tc {
+			case "missing launcher":
+				launch.SessionKey = ""
+			case "other boot":
+				launch.LocalOrigin = "unknown"
+			case "live parent":
+				launch.ParentPID = os.Getpid()
+			case "live PID":
+				launch.PID = os.Getpid()
+			case "inactive launcher", "conflicting launcher", "busy launcher":
+				prior := s
+				prior.SessionKey = launch.SessionKey
+				if tc == "conflicting launcher" {
+					prior.ProfileKey = "other"
+				}
+				if tc == "busy launcher" {
+					prior.MCPPID = os.Getpid()
+				}
+				if err := writeManagedPlaywrightStateFor(data, prior.SessionKey, prior); err != nil {
+					t.Fatal(err)
+				}
+			case "idle unrelated lock", "busy unrelated lock", "missing state":
+				path := managedPlaywrightStateLockPath(data, "unrelated")
+				f, err := lockManagedPlaywrightState(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc == "busy unrelated lock" {
+					defer unlockManagedPlaywrightState(f)
+				} else {
+					unlockManagedPlaywrightState(f)
+				}
+				if tc == "missing state" {
+					if err := os.WriteFile(filepath.Join(filepath.Dir(path), "browser-launcher.sh"), nil, 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			writeLaunchRecord(t, dir, launch)
+			lock := filepath.Join(dir, "SingletonLock")
+			target := fmt.Sprintf("%s-%d", launch.Host, launch.PID)
+			if err := os.Symlink(target, lock); err != nil {
+				t.Fatal(err)
+			}
+			stamp := unix.NsecToTimespec(launch.LaunchedAt.Add(time.Second).UnixNano())
+			if err := unix.UtimesNanoAt(unix.AT_FDCWD, lock, []unix.Timespec{stamp, stamp}, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+				t.Fatal(err)
+			}
+			oldTable, oldSignal := managedProcessTable, managedBrowserSignal
+			t.Cleanup(func() { managedProcessTable, managedBrowserSignal = oldTable, oldSignal })
+			managedBrowserSignal = func(int, syscall.Signal) error { t.Fatal("signal on a resumed launcher"); return nil }
+			managedProcessTable = func() ([]managedProcessInfo, error) {
+				switch tc {
+				case "competing process":
+					return []managedProcessInfo{{PID: 123, Args: "chrome --user-data-dir=" + dir}}, nil
+				case "changed lock":
+					if err := os.Rename(lock, lock+".old"); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(target, lock); err != nil {
+						t.Fatal(err)
+					}
+				case "replaced record":
+					record := filepath.Join(dir, managedBrowserLaunchOwnerFile)
+					if err := os.Rename(record, record+".old"); err != nil {
+						t.Fatal(err)
+					}
+					writeLaunchRecord(t, dir, launch)
+				}
+				return nil, nil
+			}
+			got, err := RestartManagedBrowserForConversation(data, s.SessionKey, id)
+			link, readErr := os.Readlink(lock)
+			if tc == "retired launcher" || tc == "inactive launcher" || tc == "idle unrelated lock" {
+				if err != nil || !os.IsNotExist(readErr) || strings.Join(got.RemovedSingletonFiles, ",") != "SingletonLock" {
+					t.Fatal(got, err, readErr)
+				}
+			} else if err == nil || link != target || readErr != nil || len(got.RemovedSingletonFiles) != 0 {
+				t.Fatal("unsafe release", got, err, readErr)
+			}
+		})
+	}
+}
+
 func TestRestartLiveBrowserAfterHostnameChange(t *testing.T) {
 	for _, tc := range []string{"same session", "browser removes lock", "PID reused", "different parent", "unknown browser", "other profile", "second holder", "session changed", "lock changed", "lock replaced on exit", "shutdown refused"} {
 		t.Run(tc, func(t *testing.T) {

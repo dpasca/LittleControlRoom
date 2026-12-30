@@ -681,7 +681,7 @@ func controlOperationReport(operation control.Operation, idempotentReplay bool) 
 
 type restartBrowserArgs struct{}
 
-var restartManagedPlaywrightSessionBrowser = browserctl.RestartManagedPlaywrightSessionBrowser
+var restartManagedPlaywrightSessionBrowser = browserctl.RestartManagedBrowserForConversation
 
 func (s *Server) managedBrowserSessionKey() string {
 	if sessionKey := strings.TrimSpace(s.browserSessionKey); sessionKey != "" {
@@ -721,7 +721,7 @@ func (s *Server) restartBrowser() (map[string]any, bool) {
 		}, true
 	}
 
-	restart, err := restartManagedPlaywrightSessionBrowser(s.dataDir, sessionKey)
+	restart, err := restartManagedPlaywrightSessionBrowser(s.dataDir, sessionKey, s.sessionKey)
 	closed := make([]map[string]any, 0, len(restart.Terminated))
 	for _, termination := range restart.Terminated {
 		closed = append(closed, map[string]any{
