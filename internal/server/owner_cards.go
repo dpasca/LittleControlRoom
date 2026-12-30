@@ -76,6 +76,18 @@ func (s *Server) handleOwnerCards(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	payload := map[string]any{"cards": cards}
+	// Scope display names to the cards in this response. The exact checkout
+	// path still identifies the project for links, answers and brief matching.
+	names := make(map[string]string)
+	for _, c := range cards {
+		names[c.Project] = ""
+	}
+	for _, p := range projects {
+		if _, ok := names[p.Path]; ok {
+			names[p.Path] = p.DisplayName
+		}
+	}
+	payload["project_names"] = names
 	if inbox {
 		controls, err := s.deskControls(r, projects)
 		if err != nil {
@@ -99,7 +111,11 @@ func (s *Server) handleOwnerCards(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		writeJSON(w, map[string]any{"direct": direct, "compatibility": err != nil || hasLegacy || len(cfg.OwnerBoards) > 0, "cards": cards, "controls": controls, "user": cfg.UserLabel()})
+		payload["direct"] = direct
+		payload["compatibility"] = err != nil || hasLegacy || len(cfg.OwnerBoards) > 0
+		payload["controls"] = controls
+		payload["user"] = cfg.UserLabel()
+		writeJSON(w, payload)
 		return
 	}
 	if r.URL.Query().Get("desk") == "1" {

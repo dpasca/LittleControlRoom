@@ -37,7 +37,7 @@ func TestDeskLocalProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer running.Close()
-	for _, route := range []string{"/api/mobile/dashboard", "/boards", "/owner-boards.js", "/owner-desk-sw.js", "/api/owner-cards?inbox=1"} {
+	for _, route := range []string{"/api/mobile/dashboard", "/boards", "/markdown.js", "/owner-boards.js", "/owner-desk-sw.js", "/api/owner-cards?inbox=1"} {
 		var durations []time.Duration
 		count := 1
 		if route == "/boards" || route == "/api/owner-cards?inbox=1" {

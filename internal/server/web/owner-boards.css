@@ -49,6 +49,26 @@ article.active>button {padding:0}
 .split>div {min-width:0}
 .split h2,dialog h2 { font-size:1.55rem;margin:.25rem 0 .7rem }
 .prose,pre { white-space:pre-wrap;color:#d1dce4 }
+.markdown-body { color:#d1dce4; min-width:0; overflow-wrap:anywhere; margin:.6rem 0 }
+.markdown-body > :first-child { margin-top:0 }
+.markdown-body > :last-child { margin-bottom:0 }
+.markdown-body :is(h3,h4,h5,h6) { color:var(--ink); margin:1rem 0 .45rem; line-height:1.3; font-size:1.05rem }
+.markdown-body h3 { font-size:1.2rem }
+.markdown-body :is(ul,ol) { margin:.6rem 0; padding-left:1.5rem }
+.markdown-body li+li { margin-top:.3rem }
+.markdown-body li::marker { color:var(--mint) }
+.markdown-body strong { color:var(--ink) }
+.markdown-body a { text-decoration:underline; text-underline-offset:.18em }
+.markdown-body code { font-size:.92em; color:#b9e8ef }
+.markdown-body :not(pre)>code { background:#0f1923; border-radius:.3rem; padding:.1em .3em }
+.markdown-body blockquote { margin:.7rem 0; padding-left:.9rem; border-left:3px solid #456476 }
+.markdown-body hr { border:0; border-top:1px solid var(--line) }
+.markdown-table-scroll { max-width:100%; overflow:auto }
+.markdown-body table { border-collapse:collapse; text-align:left }
+.markdown-body :is(th,td) { border:1px solid #3c5163; padding:.35rem .65rem }
+.markdown-body .markdown-align-center { text-align:center }
+.markdown-body .markdown-align-right { text-align:right }
+figure>.markdown-body { margin:0; padding:1.1rem; border-radius:.75rem; background:#10171f; max-height:60vh; overflow:auto }
 .gallery {display:grid;grid-template-columns:1fr;gap:1rem;align-content:start}
 figure { min-width:0 }
 img,video,.zoom { display:block; width:100%; object-fit:contain; background:#0b1119; max-height:59vh; border-radius:.75rem }

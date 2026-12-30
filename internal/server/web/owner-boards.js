@@ -13,9 +13,13 @@
   const local = date => new Date(date).toLocaleString(undefined, {
     weekday:"short", month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"
   });
-  const source = card => card.project.split("/").pop();
-  const delivery = c => c.closed && c.delivery==="failed" ? "Outcome recorded · notification did not complete" : "Notification "+(c.delivery||"unknown");
+  const source = card => card.projectName || card.project.split("/").pop();
+  const delivery = c => "Notification "+(c.delivery||"unknown");
   const opened = card => card.closed ? "Closed" : card.answer ? "Answered" : "Open";
+  function markdown(text) {
+    if (!globalThis.lcrMarkdown) return node("p",text,"prose");
+    return globalThis.lcrMarkdown(node("div",null,"markdown-body"),text,{lineBreaks:true,headingOffset:2});
+  }
   function preview(c, asset, index) {
     const figure = node("figure");
     const url = "/api/owner-cards/" + c.id + "/media/" + index;
@@ -50,7 +54,10 @@
       const pre = node("pre", "Loading…");
       figure.append(pre);
       fetch(url).then(res => {if (!res.ok) throw Error(); return res.text();})
-        .then(text => {pre.textContent = text;}).catch(failed);
+        .then(text => {
+          if (mime.startsWith("text/") && asset.path?.toLowerCase().endsWith(".md")) pre.replaceWith(markdown(text));
+          else pre.textContent = text;
+        }).catch(failed);
     }
     figure.append(node("figcaption", asset.caption));
     return figure;
@@ -63,7 +70,7 @@
   const finished = c => !!(c.answer || c.closed);
   const rank = c => c.impact ? 0 : c.due ? 1 : 2;
   function rows(data, historyMode) {
-    const cards = (data.cards || []).map(c=>({...c, native:true}));
+    const cards = (data.cards || []).map(c=>({...c, native:true, projectName:data.project_names?.[c.project]}));
     if (!historyMode) {
       return cards.filter(c=>!finished(c) && (c.kind==="decision" || c.kind==="review"))
         .sort((a,b)=>rank(a)-rank(b) || byTime(a.due)-byTime(b.due) || byTime(a.created)-byTime(b.created));
@@ -192,7 +199,7 @@
       const row=node("article");
       const meta=[source(c), c.label || (past ? opened(c) : c.kind==="review" ? "Review" : "Decision")];
       if(c.blocks) meta.unshift(c.blocks);
-      if(past && c.delivery) meta.push(delivery(c));
+      if(past && c.delivery && !c.closed) meta.push(delivery(c));
       if(!past && c.due) meta.push("Due "+local(c.due));
       else if(c.created) meta.push(local(c.closed||c.answered||c.created));
       if(c.native && (!past || c.id===selected)) {
@@ -219,14 +226,15 @@
   function briefDetails(b) {
     const details=node("details"), n=b.needs;
     details.append(node("summary","Director’s brief · "+b.checkout_path.split("/").pop()),
-      node("p",n.question),node("p",b.now),node("p","Options · "+n.options.join(" / ")),
-      node("p","Recommendation · "+n.recommendation),node("p","If unanswered · "+n.default),
+      markdown(n.question),markdown(b.now),markdown("Options · "+n.options.join(" / ")),
+      markdown("Recommendation · "+n.recommendation),markdown("If unanswered · "+n.default),
       node("small",local(b.recorded_at)+(n.deadline ? " · Due "+local(n.deadline) : "")));
     return details;
   }
 
   function render(viewer,c,meta) {
     const top=node("div",null,"top");
+    top.title=c.project;
     top.append(node("b",meta.join(" · ")),link("Permalink","#"+c.id));
     viewer.append(top);
     const split=node("div",null,"split"), content=node("div");
@@ -235,7 +243,7 @@
       c.attachments.forEach((a,i)=>gallery.append(preview(c,a,i)));
       split.append(gallery);
     }
-    content.append(node("h2",c.title),node("p",c.detail,"prose"));
+    content.append(node("h2",c.title),markdown(c.detail));
     for(const b of c.briefs||[]) content.append(briefDetails(b));
     const parent=historyMode && data.cards.find(p=>p.id===c.depends_on);
     if(parent) content.append(button("Linked review · "+parent.title+" · "+opened(parent)+" →",()=>load(parent.id)));
@@ -254,7 +262,10 @@
       if(c.answer.comment) content.append(node("h3","Your comment"),node("p",c.answer.comment,"prose"));
       content.append(node("p","Saved "+local(c.answered)+" · "+delivery(c)+(c.delivered?" "+local(c.delivered):""),"receipt"));
     }
-    if(c.closed) content.append(node("h3","Outcome · "+local(c.closed)),node("p",c.outcome,"prose"));
+    if(c.closed) {
+      if(!c.answer && c.delivery) content.append(node("p",delivery(c),"receipt"));
+      content.append(node("h3","Outcome · "+local(c.closed)),markdown(c.outcome));
+    }
     if(!historyMode && !finished(c)) content.append(formFor(c));
     split.append(content);
     viewer.append(split);
@@ -321,6 +332,7 @@
       const back=button("Back",()=>dialog.close());
       back.autofocus=true;
       dialog.append(node("small",source(c)+" · "+c.key),node("h2",c.title));
+      if(c.projectName) dialog.append(node("small",c.project));
       if(!note) (c.questions||[]).forEach((q,i)=>dialog.append(node("h3",q.text),node("p",draft.choices[i],"choice")));
       if(comment.value) dialog.append(node("p",comment.value,"prose"));
       dialog.append(node("p",note ? "Feedback only. No choices will be sent." :

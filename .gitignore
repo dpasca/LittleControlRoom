@@ -10,3 +10,5 @@
 screenshots.local.toml
 .claude/
 dist/
+# Local review cards pin these previews, which can include private material.
+/out/review/

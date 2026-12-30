@@ -221,7 +221,7 @@ func (s *Server) Handler(ctx context.Context) http.Handler {
 	mux.HandleFunc("POST /api/owner-cards/{id}/comment", s.handleOwnerComment)
 	mux.HandleFunc("/api/owner-boards", s.handleOwnerBoards)
 	if s.deskOnly {
-		for _, name := range []string{"owner-boards.js", "owner-boards.css", "owner-desk-sw.js"} {
+		for _, name := range []string{"owner-boards.js", "owner-boards.css", "owner-desk-sw.js", "markdown.js"} {
 			mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Cache-Control", "no-store")
 				http.ServeFileFS(w, r, mobileWebFiles, "web/"+name)

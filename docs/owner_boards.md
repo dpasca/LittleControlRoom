@@ -142,9 +142,14 @@ closure are all distinct from approval to proceed.
 
 Use up to six regular files under the checkout's `out/review/` directory.
 Supported previews are PNG, JPEG, WebP, MP4, WebM (up to 128 MiB each),
-plain text and Markdown (up to 256 KiB, displayed as text). Playback depends
-on browser codec support. Absolute paths, remote links, hidden files and
-symlinks are rejected. LCR stores hashes and checks them on preview and
+plain text and Markdown (up to 256 KiB each). The desk formats Markdown in
+card details, outcomes, director briefs and `.md` previews. Single line breaks
+are preserved. Headings, emphasis, lists, tables, code and explicit HTTP,
+HTTPS and mailto links are supported. HTML is inert, and Markdown cannot
+embed remote images. Oversized or deeply nested formatting falls back to
+plain text. Owner comments, answer choices and `.txt` previews stay literal.
+Playback depends on browser codec support. LCR rejects absolute attachment
+paths, remote attachments, hidden files and symlinks. It stores hashes and checks them on preview and
 submission. For shared storage, stage only the approved files in a versioned review folder and check the hashes against the originals. Keep versioned originals available for later playback. Removing
 them leaves the saved reply and outcome intact.
 

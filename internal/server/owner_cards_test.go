@@ -95,6 +95,24 @@ func TestOwnerCardDesk(t *testing.T) {
 		}
 		return w.Body.String()
 	}
+	if err := st.SetProjectDisplayName(ctx, p, "Preview Studio"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertProjectState(ctx, model.ProjectState{Path: filepath.Join(filepath.Dir(p), "other"), Name: "Other", InScope: true, PresentOnDisk: true, UpdatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"inbox", "desk"} {
+		var data struct {
+			Names map[string]string `json:"project_names"`
+			Cards []ownerboard.Entry
+		}
+		body := request("/api/owner-cards?"+mode+"=1", "", base, 200)
+		if err := json.Unmarshal([]byte(body), &data); err != nil || len(data.Names) != 1 || data.Names[p] != "Preview Studio" ||
+			len(data.Cards) != 1 || data.Cards[0].Project != p || len(data.Cards[0].Attachments) != 1 ||
+			data.Cards[0].Attachments[0].Path != "out/review/text.md" {
+			t.Fatalf("unexpected %s project names or card identity: %s (%v)", mode, body, err)
+		}
+	}
 	for _, bad := range []string{"", "http://localhost:8888", "https://127.0.0.1:7777"} {
 		request(url+"/answer", answer, bad, 403)
 	}
