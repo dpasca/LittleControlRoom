@@ -214,6 +214,20 @@ func TestPrepareDiffIncludesTextUntrackedDeletedAndImagePreviews(t *testing.T) {
 	if len(preview.Files) != 6 {
 		t.Fatalf("file count = %d, want 6", len(preview.Files))
 	}
+	summary, err := svc.PrepareDiffSummary(ctx, projectPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Branch != preview.Branch || summary.ProjectName != preview.ProjectName || len(summary.Files) != len(preview.Files) {
+		t.Fatalf("sidebar metadata differs from full diff: %+v", summary)
+	}
+	for i, file := range summary.Files {
+		want := preview.Files[i]
+		want.Body, want.OldImage, want.NewImage, want.IsImage = "", nil, nil, false
+		if !reflect.DeepEqual(file, want) {
+			t.Fatalf("sidebar file %d = %+v, want %+v", i, file, want)
+		}
+	}
 
 	byPath := map[string]DiffFilePreview{}
 	for _, file := range preview.Files {
@@ -297,6 +311,9 @@ func TestPrepareDiffReturnsNoChangesError(t *testing.T) {
 	if noDiffErr.ProjectName != "repo" {
 		t.Fatalf("project name = %q, want repo", noDiffErr.ProjectName)
 	}
+	if _, err := svc.PrepareDiffSummary(ctx, projectPath); !errors.As(err, &noDiffErr) || noDiffErr.Branch == "" {
+		t.Fatalf("sidebar should report a clean branch: %v", err)
+	}
 }
 
 func TestPrepareDiffReturnsNoGitRepositoryError(t *testing.T) {
@@ -335,6 +352,9 @@ func TestPrepareDiffReturnsNoGitRepositoryError(t *testing.T) {
 	}
 	if noGitErr.ProjectName != "scratch" {
 		t.Fatalf("project name = %q, want scratch", noGitErr.ProjectName)
+	}
+	if _, err := svc.PrepareDiffSummary(ctx, projectPath); !errors.As(err, &noGitErr) {
+		t.Fatalf("sidebar should report a non-repository: %v", err)
 	}
 }
 

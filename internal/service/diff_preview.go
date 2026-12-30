@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -77,7 +79,20 @@ func (e NoGitRepositoryError) Error() string {
 }
 
 func (s *Service) PrepareDiff(ctx context.Context, projectPath string) (DiffPreview, error) {
-	detail, err := s.store.GetProjectDetail(ctx, projectPath, 5)
+	return s.prepareDiff(ctx, projectPath, false)
+}
+
+// PrepareDiffSummary is for polling the sidebar. Leave file contents, index
+// preparation, submodule repair and line counts to the on-demand diff.
+func (s *Service) PrepareDiffSummary(ctx context.Context, projectPath string) (DiffPreview, error) {
+	return s.prepareDiff(ctx, projectPath, true)
+}
+
+func (s *Service) prepareDiff(ctx context.Context, projectPath string, summaryOnly bool) (DiffPreview, error) {
+	project, err := s.store.GetTrackedProjectSummary(ctx, projectPath)
+	if errors.Is(err, sql.ErrNoRows) {
+		return DiffPreview{}, fmt.Errorf("project not found: %s", projectPath)
+	}
 	if err != nil {
 		return DiffPreview{}, err
 	}
@@ -85,7 +100,7 @@ func (s *Service) PrepareDiff(ctx context.Context, projectPath string) (DiffPrev
 		return DiffPreview{}, fmt.Errorf("project not found on disk: %s", projectPath)
 	}
 
-	projectName := strings.TrimSpace(detail.Summary.Name)
+	projectName := strings.TrimSpace(project.Name)
 	if projectName == "" {
 		projectName = filepath.Base(projectPath)
 	}
@@ -96,15 +111,26 @@ func (s *Service) PrepareDiff(ctx context.Context, projectPath string) (DiffPrev
 		}
 	}
 
-	repoStatus, err := s.readRepoStatusRepairingSubmodules(ctx, projectPath)
-	if err != nil {
-		return DiffPreview{}, err
+	var branch string
+	var changes []scanner.GitChange
+	if summaryOnly {
+		branch, changes, err = scanner.ReadGitChangeList(ctx, projectPath)
+		if err != nil {
+			return DiffPreview{}, err
+		}
+	} else {
+		repoStatus, err := s.readRepoStatusRepairingSubmodules(ctx, projectPath)
+		if err != nil {
+			return DiffPreview{}, err
+		}
+		branch = repoStatus.Branch
+		changes = expandDiffPreviewUntrackedDirectories(ctx, projectPath, repoStatus.Changes)
 	}
-	branch := strings.TrimSpace(repoStatus.Branch)
+	branch = strings.TrimSpace(branch)
 	if branch == "" {
 		branch = "(detached)"
 	}
-	if len(repoStatus.Changes) == 0 {
+	if len(changes) == 0 {
 		return DiffPreview{}, NoDiffChangesError{
 			ProjectPath: projectPath,
 			ProjectName: projectName,
@@ -112,7 +138,6 @@ func (s *Service) PrepareDiff(ctx context.Context, projectPath string) (DiffPrev
 		}
 	}
 
-	changes := expandDiffPreviewUntrackedDirectories(ctx, projectPath, repoStatus.Changes)
 	sort.SliceStable(changes, func(i, j int) bool {
 		leftStage, rightStage := diffStageRank(changes[i]), diffStageRank(changes[j])
 		if leftStage != rightStage {
@@ -129,11 +154,19 @@ func (s *Service) PrepareDiff(ctx context.Context, projectPath string) (DiffPrev
 
 	files := make([]DiffFilePreview, 0, len(changes))
 	for _, change := range changes {
-		files = append(files, buildDiffFilePreview(ctx, projectPath, change))
+		if summaryOnly {
+			files = append(files, diffFileMetadata(change))
+		} else {
+			files = append(files, buildDiffFilePreview(ctx, projectPath, change))
+		}
 	}
 
-	summary := fmt.Sprintf("%d changed file(s)", len(files))
-	if diffStat, statErr := gitops.ReadDiffStatAllStaged(ctx, projectPath); statErr == nil {
+	summary := fmt.Sprintf("%d files changed", len(files))
+	if len(files) == 1 {
+		summary = "1 file changed"
+	}
+	if !summaryOnly {
+		diffStat, _ := gitops.ReadDiffStatAllStaged(ctx, projectPath)
 		if statSummary := strings.TrimSpace(diffStatSummary(diffStat)); statSummary != "" {
 			summary = statSummary
 		}
@@ -218,8 +251,8 @@ func diffStageRank(change scanner.GitChange) int {
 	return 1
 }
 
-func buildDiffFilePreview(ctx context.Context, projectPath string, change scanner.GitChange) DiffFilePreview {
-	preview := DiffFilePreview{
+func diffFileMetadata(change scanner.GitChange) DiffFilePreview {
+	return DiffFilePreview{
 		Path:         change.Path,
 		OriginalPath: change.OriginalPath,
 		Code:         change.Code,
@@ -229,7 +262,10 @@ func buildDiffFilePreview(ctx context.Context, projectPath string, change scanne
 		Unstaged:     change.Unstaged,
 		Untracked:    change.Untracked,
 	}
+}
 
+func buildDiffFilePreview(ctx context.Context, projectPath string, change scanner.GitChange) DiffFilePreview {
+	preview := diffFileMetadata(change)
 	if isPreviewImage(change.Path) || isPreviewImage(change.OriginalPath) {
 		preview.IsImage = true
 		preview.Body, preview.OldImage, preview.NewImage = buildImageDiffPreview(ctx, projectPath, change)

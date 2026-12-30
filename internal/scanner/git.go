@@ -187,13 +187,27 @@ func ReadGitRepoStatus(ctx context.Context, path string) (GitRepoStatus, error) 
 	return status, nil
 }
 
-// ReadGitCheckoutStatus reads the checkout status without probing its submodules.
-func ReadGitCheckoutStatus(ctx context.Context, path string) (GitRepoStatus, error) {
-	out, err := gitReadOnlyOutput(ctx, "-C", path, "status", "--porcelain=v2", "--branch", "--untracked-files=normal")
+func readGitStatus(ctx context.Context, path, untracked string) (GitRepoStatus, error) {
+	out, err := gitReadOnlyOutput(ctx, "-C", path, "status", "--porcelain=v2", "--branch", "--untracked-files="+untracked)
 	if err != nil {
 		return GitRepoStatus{}, fmt.Errorf("read git repo status for %s: %w", path, err)
 	}
-	status := parseGitRepoStatusOutput(string(out))
+	return parseGitRepoStatusOutput(string(out)), nil
+}
+
+// ReadGitChangeList expands untracked directories in the same status call.
+// Only expose the fields that don't require remote or child checkout probes.
+func ReadGitChangeList(ctx context.Context, path string) (string, []GitChange, error) {
+	status, err := readGitStatus(ctx, path, "all")
+	return status.Branch, status.Changes, err
+}
+
+// ReadGitCheckoutStatus reads the checkout status without probing its submodules.
+func ReadGitCheckoutStatus(ctx context.Context, path string) (GitRepoStatus, error) {
+	status, err := readGitStatus(ctx, path, "normal")
+	if err != nil {
+		return GitRepoStatus{}, err
+	}
 	if status.HasUpstream {
 		return status, nil
 	}

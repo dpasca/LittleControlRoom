@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -670,7 +671,7 @@ func (m *Model) requestEmbeddedSidebarDiffRefreshCmd(projectPath string) tea.Cmd
 	return func() tea.Msg {
 		ctx, cancel := m.actionContext(tuiGitActionTimeout)
 		defer cancel()
-		preview, err := m.svc.PrepareDiff(ctx, projectPath)
+		preview, err := m.svc.PrepareDiffSummary(ctx, projectPath)
 		err = timeoutActionError(err, tuiGitActionTimeout, "preparing the sidebar diff summary")
 		if err != nil {
 			var noDiffErr service.NoDiffChangesError
@@ -744,6 +745,14 @@ func (m *Model) rememberEmbeddedSidebarDiffPreview(preview service.DiffPreview) 
 	}
 	current := m.embeddedSidebarDiffs[projectPath]
 	preview.ProjectPath = projectPath
+	// The sidebar outlives the diff view. Do not retain patches or image
+	// bytes, or mutate the slice still in use by the full view.
+	preview.Files = slices.Clone(preview.Files)
+	for i := range preview.Files {
+		preview.Files[i].Body = ""
+		preview.Files[i].OldImage = nil
+		preview.Files[i].NewImage = nil
+	}
 	current.ProjectPath = projectPath
 	current.Loading = false
 	current.Preview = &preview

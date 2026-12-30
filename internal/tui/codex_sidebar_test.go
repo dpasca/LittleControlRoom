@@ -2,6 +2,8 @@ package tui
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -1047,6 +1049,51 @@ func TestFinishCodexPendingOpenRefreshesSidebarDiffWhenRevealed(t *testing.T) {
 	}
 	if !state.Loading {
 		t.Fatalf("sidebar diff state should be loading after revealed pending open: %#v", state)
+	}
+}
+
+func TestEmbeddedSidebarRefreshOnlyReadsStatusUntilFullDiffOpens(t *testing.T) {
+	ctx := context.Background()
+	path, svc := newCommitPreviewReturnTestRepo(t, ctx)
+	m := testEmbeddedSidebarModel(path)
+	m.svc, m.ctx = svc, ctx
+	trace := filepath.Join(t.TempDir(), "git.trace")
+	t.Setenv("GIT_TRACE", trace)
+	msg := m.requestEmbeddedSidebarDiffRefreshCmd(path)().(embeddedSidebarDiffPreviewMsg)
+	if msg.err != nil || len(msg.preview.Files) != 1 {
+		t.Fatalf("sidebar refresh: %+v", msg)
+	}
+	file := msg.preview.Files[0]
+	if file.Path != "README.md" || !file.Staged || file.Body != "" {
+		t.Fatalf("expected only staged file metadata, got %+v", file)
+	}
+	log, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	polls := strings.Count(string(log), "built-in: git ")
+	if polls != 1 || !strings.Contains(string(log), "built-in: git status ") {
+		t.Fatalf("expected one git status for a sidebar refresh, got %s", log)
+	}
+
+	full := m.prepareDiffPreviewCmd(path)().(diffPreviewMsg)
+	if full.err != nil || len(full.preview.Files) != 1 || !strings.Contains(full.preview.Files[0].Body, "+preview") {
+		t.Fatalf("full diff should still fetch the patch: %+v", full)
+	}
+	log, err = os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("Git commands on a single staged file: sidebar %d, full diff %d", polls, strings.Count(string(log), "built-in: git ")-polls)
+	full.preview.Files[0].OldImage = []byte("before")
+	full.preview.Files[0].NewImage = []byte("after")
+	m.rememberEmbeddedSidebarDiffPreview(full.preview)
+	cached := m.embeddedSidebarDiffs[path].Preview.Files[0]
+	if cached.Body != "" || cached.OldImage != nil || cached.NewImage != nil {
+		t.Fatal("sidebar retained full diff contents")
+	}
+	if f := full.preview.Files[0]; f.Body == "" || string(f.OldImage) != "before" || string(f.NewImage) != "after" {
+		t.Fatal("sidebar changed the open full diff")
 	}
 }
 
