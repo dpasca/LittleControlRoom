@@ -79,6 +79,12 @@ Accept and Reject, or multiple questions. Nothing is preselected.
 - Use **Review in LCR** to request the original host dialog. The browser
   cannot approve a control operation. **alt+w** lists outstanding human
   requests. **ctrl+g** opens the current control confirmation.
+- On a managed browser request, **Enter** shows the browser and leaves the
+  requesting chat ready behind it when that exact session is open. Return
+  to LCR to reply. In **alt+w**, **s** goes straight to the chat and **d**
+  prepares an editable “Done” in an empty, idle composer. Existing drafts
+  stay intact. Only send the reply after completing the requested step.
+  Showing a page or drafting a reply leaves the request open.
 - Enable alerts in the desk for cards and host requests. With the desk open
   it checks every 15 seconds, including while editing. An unfinished draft
   keeps its form. Clicking an alert tries existing tabs in order. A tab has
@@ -86,7 +92,7 @@ Accept and Reject, or multiple questions. Nothing is preselected.
   opens its exact link. A hidden confirmation shows only a count and the
   **ctrl+g** shortcut. The original host still enforces visibility.
 - With all desk tabs closed or permission denied, there is no browser
-  notification. Look for **alt+d · Decisions** on the running TUI and the
+  notification. Look for **alt+d · Decisions** just below the TUI header and the
   existing **ctrl+g** or **alt+w** notices. The decision count comes from
   a background read and excludes upcoming and answered cards.
 - Earlier requests that cannot be safely matched keep their source links

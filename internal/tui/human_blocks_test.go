@@ -198,3 +198,91 @@ func TestBrowserHandoffSettlesAfterOperatorReplies(t *testing.T) {
 		t.Fatalf("stale sign-in handoff still pending: %+v", m.humanBlocks)
 	}
 }
+
+func TestBrowserRequestReplyFromAnotherChat(t *testing.T) {
+	for _, tc := range []struct{ name, key, existing, want string }{
+		{"reveal", "enter", "", ""},
+		{"chat", "s", "", ""},
+		{"draft", "d", "", "Done"},
+		{"keep draft", "d", "my note", "my note"},
+		{"busy", "d", "", ""},
+		{"same chat", "d", "original", "original"},
+		{"after login", "d", "", "Done"},
+		{"replaced", "d", "", ""},
+		{"other browser", "d", "", ""},
+		{"later turn", "d", "", ""},
+		{"closed", "d", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := New(t.Context(), newControlTestService(t))
+			path, other := t.TempDir(), t.TempDir()
+			m.width, m.height = 120, 36
+			snap := browserAttentionDialogSnapshot(path)
+			snap.BrowserActivity.LastEventAt = time.Now()
+			session := &fakeCodexSession{projectPath: path, snapshot: snap}
+			m.codexManager = codexapp.NewManagerWithFactory(func(req codexapp.LaunchRequest, _ func()) (codexapp.Session, error) { return session, nil })
+			if _, _, err := m.codexManager.Open(codexapp.LaunchRequest{ProjectPath: path, Provider: snap.Provider}); err != nil {
+				t.Fatal(err)
+			}
+			m.storeCodexSnapshot(path, snap)
+			b, ok := snapshotHumanBlock(path, snap, time.Now())
+			if !ok {
+				t.Fatal("no browser handoff")
+			}
+			b.ID = 123
+			m.humanBlocks = append(m.humanBlocks, b)
+			m.codexVisibleProject = other
+			m.codexInput.SetValue("unrelated draft")
+			m.restoreCodexDraft(path, codexDraft{Text: tc.existing})
+			stale := false
+			switch tc.name {
+			case "busy":
+				session.snapshot.Busy = true
+			case "after login":
+				session.snapshot.BrowserActivity.State = browserctl.SessionActivityStateIdle
+			case "same chat":
+				m.codexVisibleProject = path
+				m.codexInput.SetValue(tc.existing)
+			case "replaced":
+				session.snapshot.ThreadID = "other"
+				stale = true
+			case "other browser":
+				session.snapshot.ManagedBrowserSessionKey = "other"
+				stale = true
+			case "later turn":
+				session.snapshot.LatestTurnStartedAt = b.Since.Add(time.Second)
+				stale = true
+			case "closed":
+				session.snapshot.Closed = true
+				stale = true
+			}
+			next, _ := m.update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}, Alt: true})
+			m = next.(Model)
+			if view := ansi.Strip(m.View()); !strings.Contains(view, "jump to requesting chat") || !strings.Contains(view, "draft “Done”") {
+				t.Fatal(view)
+			}
+			key := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(tc.key)}
+			if tc.key == "enter" {
+				key = tea.KeyMsg{Type: tea.KeyEnter}
+			}
+			// Never execute the browser command. Only inspect the UI transition.
+			next, _ = m.update(key)
+			m = next.(Model)
+			if len(session.submitted) > 0 || len(session.submissions) > 0 || m.reviewHumanBlock != 0 || len(m.humanBlocks) != 1 {
+				t.Fatal("silently replied or resolved")
+			}
+			if stale {
+				if m.codexVisibleProject != other || m.codexInput.Value() != "unrelated draft" {
+					t.Fatal("jumped to stale session")
+				}
+				return
+			}
+			if m.codexVisibleProject != path || m.codexInput.Value() != tc.want || !m.codexMainFocused() || !m.codexInput.Focused() {
+				t.Fatalf("project=%q input=%q status=%s", m.codexVisibleProject, m.codexInput.Value(), m.status)
+			}
+			if tc.name != "same chat" && m.codexDrafts[other].Text != "unrelated draft" {
+				t.Fatal("lost prior draft")
+			}
+		})
+	}
+}

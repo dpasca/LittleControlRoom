@@ -268,6 +268,12 @@ func (m Model) renderHumanBlockAttention(body string) string {
 			}
 		}
 		lines = append(lines, "", renderDialogAction("Enter", action, commitActionKeyStyle, commitActionTextStyle))
+		if strings.HasPrefix(b.Request, "browser:") && m.humanBlockSessionOpen(b) {
+			lines = append(lines, renderDialogAction("s", "jump to requesting chat", navigateActionKeyStyle, navigateActionTextStyle))
+			if !embeddedSessionBlocksProviderSwitch(m.codexSnapshots[b.Project]) {
+				lines = append(lines, renderDialogAction("d", "draft “Done” in chat · Enter to send", navigateActionKeyStyle, navigateActionTextStyle))
+			}
+		}
 		if b.URL != "" && (m.humanBlockSessionOpen(b) || !strings.HasPrefix(b.Request, "browser:")) {
 			lines = append(lines, renderDialogAction("u", "open saved page in default browser", navigateActionKeyStyle, navigateActionTextStyle))
 		}
@@ -314,6 +320,13 @@ func (m Model) updateHumanBlockAttention(key tea.KeyMsg) (tea.Model, tea.Cmd, bo
 				m.reviewHumanBlock = 0
 				return m, openHumanBlockPage(b), true
 			}
+		case "s", "d":
+			if !strings.HasPrefix(b.Request, "browser:") {
+				return m, nil, true
+			}
+			m.reviewHumanBlock = 0
+			next, cmd := m.focusBrowserRequester(b, key.String() == "d")
+			return next, cmd, true
 		case "enter", "o":
 			if key.String() == "o" && !strings.HasPrefix(b.Request, "browser:") {
 				return m, nil, true
@@ -334,8 +347,16 @@ func (m Model) updateHumanBlockAttention(key tea.KeyMsg) (tea.Model, tea.Cmd, bo
 			}
 			if strings.HasPrefix(b.Request, "browser:") && b.Key != "" && b.SessionID != "" {
 				a := browserctl.SessionActivity{State: browserctl.SessionActivityStateWaitingForUser, AttentionMessage: b.Message, LastEventAt: b.Since}
-				next, cmd := m.openManagedBrowserLogin(b.Project, codexapp.Provider(b.Provider), b.SessionID, b.Key, a, b.URL, "Showing managed browser…", "Finish the browser request, then resolve it in alt+w.")
-				return next, cmd, true
+				var focus tea.Cmd
+				status := "Finish the browser request, then return to alt+w."
+				if m.humanBlockSessionOpen(b) {
+					m, focus = m.focusBrowserRequester(b, false)
+					if m.codexVisibleProject == b.Project && m.humanBlockSessionOpen(b) {
+						status = "Return here to reply to the requesting engineer."
+					}
+				}
+				next, cmd := m.openManagedBrowserLogin(b.Project, codexapp.Provider(b.Provider), b.SessionID, b.Key, a, b.URL, "Showing managed browser…", status)
+				return next, batchCmds(focus, cmd), true
 			}
 			if strings.HasPrefix(b.Request, "browser:") && b.URL != "" {
 				return m, openHumanBlockPage(b), true
@@ -349,6 +370,43 @@ func (m Model) updateHumanBlockAttention(key tea.KeyMsg) (tea.Model, tea.Cmd, bo
 		return m, nil, true
 	}
 	return m, nil, false
+}
+
+// Never resume a closed thread or put a reply into a replacement conversation.
+// Browser activity can already be idle by the time the operator returns.
+func (m Model) focusBrowserRequester(b model.HumanBlock, draft bool) (Model, tea.Cmd) {
+	unavailable := func() (Model, tea.Cmd) {
+		m.status = "Requesting chat unavailable or changed. Check alt+w again."
+		return m, nil
+	}
+	session, ok := m.codexSession(b.Project)
+	if !ok || m.codexPendingOpenVisible() || !m.humanBlockSessionOpen(b) || b.Key == "" {
+		return unavailable()
+	}
+	snapshot, ok := session.TrySnapshot()
+	if !ok || snapshot.Closed || !snapshot.Started || snapshot.BusyExternal ||
+		snapshot.ThreadID != b.SessionID || string(embeddedProvider(snapshot)) != b.Provider ||
+		snapshot.ManagedBrowserSessionKey != b.Key || snapshot.LatestTurnStartedAt.After(b.Since) {
+		return unavailable()
+	}
+	if state, waiting := browserAttentionFromSnapshot(snapshot); waiting && b.Request != "browser:"+firstNonEmptyTrimmed(state.AttentionMessage, state.Activity.Summary()) {
+		return unavailable()
+	}
+	var show tea.Cmd
+	if m.codexVisibleProject != b.Project {
+		next, cmd := m.showCodexProject(b.Project, "")
+		m, show = next.(Model), cmd
+	} else if m.browserAttention != nil && m.browserAttention.ProjectPath == b.Project {
+		m.dismissBrowserAttentionNotification()
+	}
+	if !m.humanBlockSessionOpen(b) || m.codexSnapshots[b.Project].ManagedBrowserSessionKey != b.Key {
+		return unavailable()
+	}
+	if draft && !embeddedSessionBlocksProviderSwitch(snapshot) && !embeddedSessionBlocksProviderSwitch(m.codexSnapshots[b.Project]) && m.currentCodexDraftFor(b.Project).Empty() {
+		m.restoreCodexDraft(b.Project, codexDraft{Text: "Done"})
+	}
+	focus := m.focusEmbeddedCodexMain("Reply to the browser request here.")
+	return m, batchCmds(show, focus)
 }
 
 // humanBlockSessionOpen reports whether the requesting session is still running,
