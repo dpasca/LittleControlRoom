@@ -24,6 +24,10 @@ func TestKnowledgeDiscoveryAndReadWithoutProjectData(t *testing.T) {
 		"submodule-worktrees": {"extensions.worktreeConfig=true", "config.worktree", "--git-dir", "shared repository config", "git.submodule_align", "fast-forward, backward, or diverged", "standing"},
 		"director-coordination": {
 			"reads its own owner-answer state directly",
+			"Messaging your own worker",
+			"agent_task.continue",
+			"Managing workers and sending messages use separate permissions",
+			"one-way grant for 24 hours",
 			"conditional",
 			"get_control_operation",
 			"An explicit operator stop or cancellation holds",

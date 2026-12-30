@@ -58,6 +58,27 @@ supported effort from `engineer.models` when requesting a fresh session or an
 intentional model change. Do not hand-carry text through the owner or send
 acknowledgment-only replies.
 
+## Messaging your own worker
+
+Check `work.agent_task_get` for the worker's current task, checkout, provider,
+session and review state. Respect stops and holds. Review a submitted result
+before requesting more work.
+
+- To send an update during a running turn, use `engineer.send_prompt` once
+  with the exact worker checkout, provider and `target_session_id`,
+  `session_mode=resume_or_new` and `reveal=false`. Omit model and effort.
+  Delivery can enter a supported active turn or wait until the worker is
+  idle. Check `/deliveries` before retrying. Delivery does not prove the
+  worker acted on the message.
+- For an authorized follow-up after the turn ends, use `agent_task.continue`
+  with the task ID and saved provider. A busy Claude Code worker can reject
+  a continuation. Never start a replacement or change arguments to get
+  around a pending confirmation.
+- Managing workers and sending messages use separate permissions. A saved
+  collaboration or exact message permission can cover a send. Otherwise
+  Ctrl+G can offer a one-way grant for 24 hours between these two sessions.
+  Each new worker is a separate destination. Revoke in `/collab`.
+
 ## Enforced permission checks are not bypassed
 
 A permission that covers messaging or project collaboration authorizes
