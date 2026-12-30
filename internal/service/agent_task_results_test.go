@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -348,6 +349,145 @@ func TestUnclassifiedWorkerQueuesCallerNoticeWithStopReason(t *testing.T) {
 	for _, want := range []string{"without submitting a structured result", "at capacity", "agent_task.continue"} {
 		if !strings.Contains(message.Prompt, want) {
 			t.Fatalf("notice missing %q: %s", want, message.Prompt)
+		}
+	}
+}
+
+func TestStoppedSubmittedResultRequiresManualReview(t *testing.T) {
+	for _, decision := range []string{"accept", "changes_requested"} {
+		t.Run(decision, func(t *testing.T) {
+			svc, task, _ := submittedTaskCompletionFixture(t)
+			ctx := t.Context()
+			if _, err := svc.CancelAgentTaskRun(ctx, task.ID); err != nil {
+				t.Fatal(err)
+			}
+			review := control.AgentTaskReviewResultInput{TaskID: task.ID, Revision: 1, Decision: decision, Summary: "checked the retained edits"}
+			caller := model.AgentTaskActor{ProjectPath: task.OriginProjectPath, Provider: task.OriginProvider, SessionKey: "caller"}
+			if err := svc.store.BindEngineerSession(ctx, caller.ProjectPath, caller.Provider, caller.SessionKey, task.OriginSessionID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.store.ReviewAgentTaskResult(ctx, caller, review); err == nil {
+				t.Fatal("review before the stop handoff")
+			}
+			if err := svc.FinishAgentTaskStop(ctx, task.ID); err != nil {
+				t.Fatal(err)
+			}
+			stopped, err := svc.QueueAgentTaskResultCallback(ctx, task.ID)
+			if err != nil || stopped.ResultMessageID != "" || !stopped.ResultReadyAt.IsZero() || !strings.Contains(stopped.Summary, "manual review") {
+				t.Fatalf("incorrect stop notification: %+v %v", stopped, err)
+			}
+			other := caller
+			other.SessionKey = "other"
+			if _, err := svc.store.ReviewAgentTaskResult(ctx, other, review); err == nil {
+				t.Fatal("unrelated reviewer")
+			}
+			stale := review
+			stale.Revision++
+			if _, err := svc.store.ReviewAgentTaskResult(ctx, caller, stale); err == nil {
+				t.Fatal("reviewed the wrong revision")
+			}
+			if err := svc.store.RecordHumanBlock(ctx, model.HumanBlock{Project: task.WorkspacePath, Provider: string(task.Provider),
+				Key: "worker-key", SessionID: task.SessionID, Request: "login", Message: "Waiting for sign-in"}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.store.ReviewAgentTaskResult(ctx, caller, review); err == nil {
+				t.Fatal("stop bypassed human block")
+			}
+			blocks, err := svc.store.HumanBlocks(ctx)
+			if err != nil || len(blocks) != 1 {
+				t.Fatalf("missing block: %v %v", blocks, err)
+			}
+			if err := svc.store.ResolveHumanBlock(ctx, blocks[0].ID); err != nil {
+				t.Fatal(err)
+			}
+			reviewed, err := svc.store.ReviewAgentTaskResult(ctx, caller, review)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := reviewed.Workflow
+			if w.Review == nil || w.Review.Decision != decision || !w.SupervisionRevoked || !w.SerialFollowUpsBlocked ||
+				w.RunID != 1 || reviewed.Repository.State != "released" || reviewed.Repository.HandoffFingerprint == "" {
+				t.Fatalf("review lost stop or handoff evidence: %+v", reviewed)
+			}
+			if decision == "accept" {
+				if w.Phase != "completed" || reviewed.Status != model.AgentTaskStatusCompleted {
+					t.Fatal("accepted result did not complete")
+				}
+				return
+			}
+			if unlock, err := svc.BeginConfirmedTaskTurn(task, "worker-key", true); err == nil {
+				unlock()
+				t.Fatal("stale pre-stop launch admitted")
+			}
+			unlock, err := svc.BeginConfirmedTaskTurn(reviewed, "worker-key", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			unlock()
+		})
+	}
+}
+
+func TestSteerReconnectedWorker(t *testing.T) {
+	f := newCorrectionFixture(t)
+	ctx := t.Context()
+	startRepositoryTurn(t, f.svc, f.task, "original")
+	task, err := f.svc.AttachAgentTaskEngineerSession(ctx, f.task.ID, model.SessionSourceCodex, "thread")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.snapshot.ThreadID = task.SessionID
+	f.snapshot.ControlSessionKey = task.SessionID
+	f.snapshot.Provider = codexapp.ProviderCodex
+	f.snapshot.Busy = true
+	actor := model.AgentTaskActor{ProjectPath: task.WorkspacePath, Provider: task.Provider, SessionKey: task.SessionID}
+	submit := control.AgentTaskSubmitResultInput{TaskID: task.ID, RunID: 1, AgentTaskResultPayload: ready("done")}
+	if err := f.svc.store.BindEngineerSession(ctx, task.WorkspacePath, task.Provider, "thread", task.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.store.SubmitAgentTaskResult(ctx, actor, submit); err == nil {
+		t.Fatal("accepted resume ID without the launch binding")
+	}
+	if err := f.svc.store.BindEngineerSession(ctx, task.WorkspacePath, task.Provider, "original", task.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	f.snapshot.ThreadID = "another"
+	if unlock, err := f.svc.BeginOperatorRepositoryTurn(task.WorkspacePath, "thread"); err == nil {
+		unlock()
+		t.Fatal("steered a different worker")
+	}
+	f.snapshot.ThreadID = task.SessionID
+	f.snapshot.Busy = false
+	if unlock, err := f.svc.BeginOperatorRepositoryTurn(task.WorkspacePath, "thread"); err == nil {
+		unlock()
+		t.Fatal("alias started a new turn")
+	}
+	f.snapshot.Busy = true
+	unlock, err := f.svc.BeginOperatorRepositoryTurn(task.WorkspacePath, "thread")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+	if got := f.reload(t); got.Repository.SessionKey != "original" || got.Workflow.WorkerKey != "original" || got.Workflow.RunID != 1 || got.Repository.State != "held" {
+		t.Fatal(got)
+	}
+	if unlock, err := f.svc.BeginActiveWorkerMessage(task.WorkspacePath, "thread"); err == nil {
+		unlock()
+		t.Fatal("resumed key inherited first-run messaging authority")
+	}
+	input := control.EngineerSendPromptInput{ProjectPath: task.WorkspacePath, Provider: control.ProviderCodex, TargetSessionID: task.SessionID, Prompt: "pause"}
+	args, _ := json.Marshal(input)
+	op := control.Operation{Source: "mcp", ProjectPath: f.root, SessionKey: "caller", Provider: "codex", Capability: control.CapabilityEngineerSendPrompt, Invocation: control.Invocation{Capability: control.CapabilityEngineerSendPrompt, Args: args}}
+	if ok, err := f.svc.store.CollaborationAllowsOperation(ctx, op); err != nil || ok {
+		t.Fatalf("implicit collaboration: %v %v", ok, err)
+	}
+	if ok, err := f.svc.store.PermissionAllowsOperation(ctx, op); err != nil || ok {
+		t.Fatalf("implicit grant: %v %v", ok, err)
+	}
+	for range 2 {
+		got, err := f.svc.store.SubmitAgentTaskResult(ctx, actor, submit)
+		if err != nil || got.Workflow.Phase != "submitted" || got.Workflow.RunID != 1 {
+			t.Fatalf("submit or retry failed: %+v %v", got.Workflow, err)
 		}
 	}
 }

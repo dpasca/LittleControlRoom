@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"fmt"
 	"lcroom/internal/control"
 	"lcroom/internal/model"
@@ -49,8 +50,17 @@ const humanBlockUpsert = `INSERT INTO human_blocks(project,provider,owner,contro
 func humanBlockValues(b model.HumanBlock) []any {
 	return []any{b.Project, b.Provider, b.Key, b.ControlKey, b.Request, b.SessionID, b.Message, firstNonEmptyString(b.PageURL, b.URL), b.Since.UnixNano()}
 }
+
+type humanBlockQuerier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
 func (s *Store) HumanBlocks(ctx context.Context) ([]model.HumanBlock, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT h.id,h.project,h.provider,h.owner,h.control_key,h.request,coalesce(nullif(h.session,''),binding.provider_session_id,''),h.message,h.url,h.since
+	return humanBlocks(ctx, s.db)
+}
+
+func humanBlocks(ctx context.Context, q humanBlockQuerier) ([]model.HumanBlock, error) {
+	rows, err := q.QueryContext(ctx, `SELECT h.id,h.project,h.provider,h.owner,h.control_key,h.request,coalesce(nullif(h.session,''),binding.provider_session_id,''),h.message,h.url,h.since
  FROM human_blocks h LEFT JOIN engineer_session_bindings binding ON binding.project_path=h.project AND binding.provider=h.provider AND binding.control_session_key=h.control_key
  WHERE h.resolved=0
  AND (substr(h.request,1,8)<>'control:' OR EXISTS (
@@ -108,7 +118,11 @@ func (s *Store) ResolveHumanBlock(ctx context.Context, id int64) error {
 
 // Match only the issuing session, including a browser's separate lease key.
 func (s *Store) SessionHumanBlock(ctx context.Context, project, provider, session, key, browserKey string) (*model.HumanBlock, error) {
-	blocks, err := s.HumanBlocks(ctx)
+	return sessionHumanBlock(ctx, s.db, project, provider, session, key, browserKey)
+}
+
+func sessionHumanBlock(ctx context.Context, q humanBlockQuerier, project, provider, session, key, browserKey string) (*model.HumanBlock, error) {
+	blocks, err := humanBlocks(ctx, q)
 	for _, b := range blocks {
 		if b.Project == project && b.Provider == provider && ((session != "" && b.SessionID == session) || (key != "" && (b.Key == key || b.ControlKey == key)) || (browserKey != "" && b.Key == browserKey)) {
 			return &b, nil

@@ -99,6 +99,50 @@ func TestStructuredResultIdentityRevisionAndReview(t *testing.T) {
 	}
 }
 
+func TestReconnectedWorkerRequiresUnambiguousThread(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "results.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := t.Context()
+	task, err := st.CreateAgentTask(ctx, model.CreateAgentTaskInput{
+		ID: "agt_resume", Title: "resume", Provider: model.SessionSourceCodex, WorkspacePath: "/worker", SessionID: "thread",
+		Workflow: model.AgentTaskWorkflow{Enabled: true, RunID: 1, WorkerKey: "launch", Phase: "working"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor := model.AgentTaskActor{ProjectPath: task.WorkspacePath, Provider: task.Provider, SessionKey: task.SessionID}
+	input := control.AgentTaskSubmitResultInput{TaskID: task.ID, RunID: 1, AgentTaskResultPayload: model.AgentTaskResultPayload{Outcome: "ready_for_review", Summary: "Done."}}
+	bind := func(path string, provider model.SessionSource, key string) {
+		t.Helper()
+		if err := st.BindEngineerSession(ctx, path, provider, key, task.SessionID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bind(task.WorkspacePath, task.Provider, "launch")
+	bind("/other", task.Provider, task.SessionID)
+	bind(task.WorkspacePath, model.SessionSourceClaudeCode, task.SessionID)
+	if _, err := st.SubmitAgentTaskResult(ctx, actor, input); err == nil {
+		t.Fatal("accepted a binding from another workspace or provider")
+	}
+	bind(task.WorkspacePath, task.Provider, task.SessionID)
+	if !st.ReconnectedTaskWorker(ctx, task, task.SessionID) {
+		t.Fatal("missing verified resume before handoff")
+	}
+	_, err = st.RecordEngineerSessionSuccession(ctx, EngineerSessionSuccession{
+		ProjectPath: task.WorkspacePath, Provider: task.Provider, SessionID: task.SessionID,
+		SessionKey: "launch", SuccessorProvider: task.Provider, SuccessorSessionKey: "replacement",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SubmitAgentTaskResult(ctx, actor, input); err == nil {
+		t.Fatal("replaced session submitted a result")
+	}
+}
+
 func TestStructuredStoppedAndUnclassifiedResults(t *testing.T) {
 	for _, stop := range []bool{true, false} {
 		st, err := Open(filepath.Join(t.TempDir(), "results.sqlite"))
@@ -133,6 +177,12 @@ func TestStructuredStoppedAndUnclassifiedResults(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if stop {
+			review := control.AgentTaskReviewResultInput{TaskID: task.ID, Revision: 1, Decision: "changes_requested", Summary: "inspect"}
+			if _, err := st.ReviewAgentTaskResult(ctx, model.AgentTaskActor{Operator: true}, review); err == nil {
+				t.Fatal("reviewed a late result using an earlier empty handoff")
+			}
+		}
 		task, err = st.FinalizeStructuredTask(ctx, task)
 		if err != nil {
 			t.Fatal(err)
@@ -140,6 +190,10 @@ func TestStructuredStoppedAndUnclassifiedResults(t *testing.T) {
 		if stop {
 			if task.Workflow.Phase != "canceled" || !task.ResultReadyAt.IsZero() {
 				t.Fatal("late result revived canceled task")
+			}
+			review := control.AgentTaskReviewResultInput{TaskID: task.ID, Revision: 1, Decision: "accept", Summary: "accept"}
+			if _, err := st.ReviewAgentTaskResult(ctx, model.AgentTaskActor{Operator: true}, review); err == nil {
+				t.Fatal("accepted stopped blocked result")
 			}
 		} else {
 			if task.Workflow.Phase != "blocked" {

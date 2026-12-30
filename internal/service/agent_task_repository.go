@@ -373,6 +373,29 @@ func (s *Service) beginRepositoryTurnLocked(ctx context.Context, projectPath, se
 		if isTask {
 			target = taskRepositoryPath(task)
 		}
+		// An already open pane may have resumed under the provider thread ID.
+		// Only direct input to that same busy worker can reuse the held lease.
+		// Never turn the alias into a new run or a delegated message grant.
+		if operator && isTask && task.Repository.State == "held" && sessionKey != task.Repository.SessionKey &&
+			task.Workflow.Phase == "working" && s.store.ReconnectedTaskWorker(ctx, task, sessionKey) {
+			if s.repositoryEngineers == nil {
+				return errors.New("cannot verify the resumed worker")
+			}
+			found := false
+			for _, snapshot := range s.repositoryEngineers() {
+				if snapshot.ProjectPath != projectPath || snapshot.Closed {
+					continue
+				}
+				if found || !snapshot.Busy || snapshot.ControlSessionKey != sessionKey || !agentTaskWorkerMatches(task, snapshot) {
+					return errors.New("resumed worker is not the sole active session")
+				}
+				found = true
+			}
+			if !found {
+				return errors.New("resumed worker is no longer active")
+			}
+			return s.checkRepositoryOwner(ctx, target, task.ID, task.Repository.SessionKey)
+		}
 		err = s.checkRepositoryOwner(ctx, target, task.ID, sessionKey)
 		if err == nil && isTask && task.Repository.Write {
 			err = s.acquireTaskRepository(ctx, task, sessionKey, operator && task.Repository.Isolated, acceptedRevision, reviewedFingerprint)

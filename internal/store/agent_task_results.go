@@ -28,7 +28,8 @@ func (s *Store) workflowTransaction(ctx context.Context, task model.AgentTask, n
 		return err
 	}
 	defer tx.Rollback()
-	result, err := tx.ExecContext(ctx, `UPDATE agent_tasks SET workflow_json=?,status=?,updated_at=? WHERE id=? AND workflow_json=?`, encodeTaskWorkflow(next), string(status), time.Now().Unix(), task.ID, encodeTaskWorkflow(task.Workflow))
+	result, err := tx.ExecContext(ctx, `UPDATE agent_tasks SET workflow_json=?,status=?,updated_at=? WHERE id=? AND workflow_json=? AND status=?`,
+		encodeTaskWorkflow(next), string(status), time.Now().Unix(), task.ID, encodeTaskWorkflow(task.Workflow), task.Status)
 	if err != nil {
 		return err
 	}
@@ -103,6 +104,37 @@ func (s *Store) BeginStructuredTaskRun(ctx context.Context, task model.AgentTask
 	})
 }
 
+// ReconnectedTaskWorker recognizes the provider thread used as a control key
+// on resume. This is proof of identity for the current run only. It must never
+// transfer a message permission, acquire a lease or start another run.
+func (s *Store) ReconnectedTaskWorker(ctx context.Context, task model.AgentTask, key string) bool {
+	return reconnectedTaskWorker(ctx, s.db, task, key)
+}
+
+func reconnectedTaskWorker(ctx context.Context, q collaborationQuerier, task model.AgentTask, key string) bool {
+	w := task.Workflow
+	if key == "" || key != task.SessionID || key == w.WorkerKey || w.WorkerKey == "" ||
+		task.Status != model.AgentTaskStatusActive || !w.Enabled || w.RunID < 1 || w.Handoff || w.CallerStopped ||
+		(w.Phase != "working" && w.Phase != "submitted") ||
+		(task.Repository.Write && (task.Repository.State != "held" || task.Repository.SessionKey != w.WorkerKey)) {
+		return false
+	}
+	// Both keys must have been observed on this exact provider conversation.
+	// A pending handoff is already enough to make this evidence ambiguous.
+	var bound bool
+	err := q.QueryRowContext(ctx, `SELECT count(*)=2 FROM engineer_session_bindings b
+		JOIN agent_tasks t ON t.workspace_path=b.project_path AND t.provider=b.provider AND t.session_id=b.provider_session_id
+		WHERE t.id=? AND t.workspace_path=? AND t.provider=? AND t.session_id=? AND t.status='active'
+		AND (NOT ? OR EXISTS (SELECT 1 FROM agent_task_repository_leases l
+			WHERE l.task_id=t.id AND l.root=? AND l.session_key=?))
+		AND b.control_session_key IN (?,?) AND NOT EXISTS (
+			SELECT 1 FROM engineer_session_successions s WHERE s.project_path=t.workspace_path
+			AND s.provider=t.provider AND s.session_id=t.session_id)`,
+		task.ID, task.WorkspacePath, task.Provider, key, task.Repository.Write, task.Repository.Root, w.WorkerKey,
+		key, w.WorkerKey).Scan(&bound)
+	return err == nil && bound
+}
+
 func (s *Store) SubmitAgentTaskResult(ctx context.Context, actor model.AgentTaskActor, input control.AgentTaskSubmitResultInput) (model.AgentTask, error) {
 	if err := control.ValidateTaskResult(input.AgentTaskResultPayload); err != nil {
 		return model.AgentTask{}, err
@@ -124,7 +156,7 @@ func (s *Store) SubmitAgentTaskResult(ctx context.Context, actor model.AgentTask
 	if actor.Provider == model.SessionSourceLCAgent && task.SessionID != "" && actor.SessionKey == task.SessionID {
 		keyMatches = true
 	}
-	if !keyMatches {
+	if !keyMatches && !s.ReconnectedTaskWorker(ctx, task, actor.SessionKey) {
 		return task, errors.New("result belongs to another worker session")
 	}
 	if workflow.Result != nil {
@@ -142,6 +174,9 @@ func (s *Store) SubmitAgentTaskResult(ctx context.Context, actor model.AgentTask
 		workflow.Phase = "submitted"
 	}
 	err = s.workflowTransaction(ctx, task, workflow, task.Status, func(tx *sql.Tx) error {
+		if !keyMatches && !reconnectedTaskWorker(ctx, tx, task, actor.SessionKey) {
+			return ErrAgentTaskRunChanged
+		}
 		raw, _ := json.Marshal(result)
 		_, err := tx.ExecContext(ctx, `INSERT INTO agent_task_results(task_id,revision,result_json) VALUES(?,?,?)`, task.ID, result.Revision, string(raw))
 		return err
@@ -169,7 +204,9 @@ func (s *Store) FinalizeStructuredTaskWithReason(ctx context.Context, task model
 	workflow.Handoff = true
 	summary := "Worker stopped without a structured result; inspect its transcript."
 	var readyAt any
-	if workflow.Phase != "canceled" {
+	if workflow.Phase == "canceled" && workflow.Result != nil {
+		summary = "Worker stopped. Submitted result retained for manual review."
+	} else if workflow.Phase != "canceled" {
 		if workflow.Result == nil {
 			workflow.Phase = "unclassified"
 			if stopReason = strings.Join(strings.Fields(stopReason), " "); stopReason != "" {
@@ -267,10 +304,16 @@ func (s *Store) ReviewAgentTaskResult(ctx context.Context, actor model.AgentTask
 		}
 		return task, errors.New("result revision already reviewed")
 	}
-	if !workflow.Handoff || task.Repository.State == "held" || workflow.Phase == "canceled" || workflow.Phase == "submitted" {
+	if !workflow.Handoff || task.Repository.State == "held" || workflow.Phase == "submitted" {
 		return task, errors.New("worker handoff is not complete; review cannot proceed")
 	}
-	if input.Decision == "accept" && workflow.Phase != "awaiting_review" {
+	stopped := workflow.Phase == "canceled"
+	if stopped && (task.Status != model.AgentTaskStatusWaiting || !workflow.SupervisionRevoked ||
+		!workflow.SerialFollowUpsBlocked || workflow.Result.Revision != input.Revision ||
+		(task.Repository.Write && task.Repository.State != "released")) {
+		return task, errors.New("stopped task has no verified result handoff")
+	}
+	if input.Decision == "accept" && workflow.Phase != "awaiting_review" && !(stopped && workflow.Result.Outcome == "ready_for_review") {
 		return task, errors.New("only a ready_for_review result can be accepted")
 	}
 	reviewer := actor.SessionKey
@@ -293,6 +336,27 @@ func (s *Store) ReviewAgentTaskResult(ctx context.Context, actor model.AgentTask
 		}
 		if repositoryState == "held" {
 			return errors.New("repository ownership changed; reload before reviewing")
+		}
+		if stopped {
+			// A late submission after an empty stop has no handoff for that
+			// result. A stop must not turn a human block into an approval.
+			block, err := sessionHumanBlock(ctx, tx, task.WorkspacePath, string(task.Provider), task.SessionID, workflow.WorkerKey, "")
+			if err != nil {
+				return err
+			}
+			if block != nil {
+				return errors.New("resolve the worker's human block before reviewing the stopped result")
+			}
+			var handedOff bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+				SELECT 1 FROM agent_task_result_handoffs h WHERE h.task_id=? AND h.revision=?
+				AND NOT EXISTS (SELECT 1 FROM agent_task_owner_blocks b WHERE b.task_id=h.task_id AND b.revision=h.revision))`,
+				task.ID, input.Revision).Scan(&handedOff); err != nil {
+				return err
+			}
+			if !handedOff || (task.Repository.Write && repositoryState != "released") {
+				return errors.New("stopped result requires an unblocked, completed handoff")
+			}
 		}
 		reviewJSON, _ := json.Marshal(workflow.Review)
 		if _, err := tx.ExecContext(ctx, `UPDATE agent_task_results SET review_json=? WHERE task_id=? AND revision=?`, string(reviewJSON), task.ID, input.Revision); err != nil {
