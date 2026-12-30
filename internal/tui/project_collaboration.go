@@ -220,6 +220,13 @@ func (m Model) renderProjectCollaborations(body string, width, height int) strin
 				lines = append(lines, fmt.Sprintf("%sAccepted follow-up plan #%d · %d pending · expires %s", prefix, -p.ID, p.Limit, time.Unix(p.ExpiresAt, 0).Local().Format("15:04")))
 				continue
 			}
+			if p.Scope == control.PermissionScopeWorkerRun {
+				var run struct{ Title, Task string }
+				_ = json.Unmarshal([]byte(p.Constraints), &run)
+				action = "First-run messages"
+				p.Target = run.Title + " " + run.Task
+				scope += " · until run ends or " + time.Unix(p.ExpiresAt, 0).Local().Format("Jan 2 15:04")
+			}
 			if p.Scope == control.PermissionScopeExactMessage {
 				var input control.EngineerSendPromptInput
 				_ = json.Unmarshal([]byte(p.Constraints), &input)
@@ -310,6 +317,8 @@ func (m Model) approveControlPermissionCmd(id string, choice bossui.PermissionCh
 			op, err = svc.Store().ApproveExactMessagePermission(ctx, id)
 		case bossui.PermissionAllowSessionWorkers:
 			op, err = svc.Store().ApproveWorkerDelegation(ctx, id)
+		case bossui.PermissionAllowWorkerRunMessages:
+			op, err = svc.Store().ApproveWorkerRunMessages(ctx, id)
 		case bossui.PermissionAllowSessionWorkerCleanup:
 			op, err = svc.Store().ApproveWorkerWorktreeCleanup(ctx, id)
 		default:

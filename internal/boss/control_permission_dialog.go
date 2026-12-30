@@ -47,6 +47,7 @@ const (
 	PermissionAllowReviewedCorrections
 	PermissionAllowAcceptedFollowUps
 	PermissionAllowSerialFollowUps
+	PermissionAllowWorkerRunMessages
 )
 
 // Choices keeps numeric shortcuts and the visible list in lockstep.
@@ -76,6 +77,9 @@ func PermissionChoices(op control.Operation, standingUnavailable string, workerD
 	if workerDelegationEligible && op.Invocation.Capability == control.CapabilityAgentTaskCreate && standingUnavailable == "" {
 		if _, ok := control.WorkerDelegationForOperation(op); ok {
 			choices = append(choices, PermissionAllowSessionWorkers)
+			if control.WorkerRunMessagesEligible(op) {
+				choices = append(choices, PermissionAllowWorkerRunMessages)
+			}
 		}
 	}
 	if workerCleanupEligible && standingUnavailable == "" {
@@ -131,6 +135,8 @@ func permissionChoiceLabel(op control.Operation, choice PermissionChoice) string
 		return "24 hours  ·  this sender → this recipient only"
 	case PermissionAllowSessionWorkers:
 		return "Manage workers for this " + provider + " session"
+	case PermissionAllowWorkerRunMessages:
+		return "Just this worker + messages during its first run"
 	case PermissionAllowSessionWorkerCleanup:
 		return "Delete worker worktrees for this " + provider + " session"
 	default:
@@ -171,6 +177,8 @@ func permissionChoiceHint(op control.Operation, choice PermissionChoice, limit i
 			" at " + input.ProjectPath + " for 24 hours. Revoke in /collab to stop queued sends."
 	case PermissionAllowSessionWorkers:
 		return "Launch unlimited workers, choose their models, send follow-ups, and finish your own tasks. This session only. No worker inherits this permission. Trash and fresh sessions need separate approval. Revoke with /collab."
+	case PermissionAllowWorkerRunMessages:
+		return "Approve this launch once. Only this caller can send updates to this running worker for up to 24 hours. Stops at result, stop or handoff. No new runs or model changes. Revoke in /collab."
 	case PermissionAllowSessionWorkerCleanup:
 		return "Permanently delete worktrees of workers launched by this exact session, including all uncommitted and untracked files. No recovery archive. Other worktrees still need approval. Revoke with /collab."
 	default:

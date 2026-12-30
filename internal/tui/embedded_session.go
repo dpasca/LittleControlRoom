@@ -1109,6 +1109,7 @@ func (m Model) launchEmbeddedForProject(p model.ProjectSummary, provider codexap
 }
 
 type embeddedLaunchOptions struct {
+	activeWorkerKey          string
 	taskAdmission            codexapp.TurnAdmission
 	requireLiveIdle          bool
 	requireLiveSession       bool
@@ -1149,7 +1150,7 @@ func (m Model) embeddedLaunchRequest(p model.ProjectSummary, provider codexapp.P
 		SubmissionCheck:            options.submissionCheck,
 		ForceNew:                   options.forceNew,
 		Prompt:                     options.prompt,
-		InitialInput:               codexapp.Submission{EngineerDispatchMessageID: options.dispatchMessageID, RecordActivity: options.recordActivity},
+		InitialInput:               codexapp.Submission{ActiveWorkerKey: options.activeWorkerKey, EngineerDispatchMessageID: options.dispatchMessageID, RecordActivity: options.recordActivity},
 		ContinueInterruptedTurn:    options.continueInterruptedTurn,
 		InterruptedTurnID:          options.interruptedTurnID,
 		InterruptedTurnStartedAt:   options.interruptedTurnStartedAt,

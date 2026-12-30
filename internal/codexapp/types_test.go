@@ -1,6 +1,7 @@
 package codexapp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,22 @@ import (
 	"lcroom/internal/claudecli"
 	"lcroom/internal/codexcli"
 )
+
+func TestActiveWorkerCodexNeverFallsBackToStartingANewTurn(t *testing.T) {
+	s := &appServerSession{}
+	calls := 0
+	s.rpcCallHook = func(_ context.Context, method string, args any) (json.RawMessage, error) {
+		if method != "turn/steer" || args.(turnSteerParams).ExpectedTurnID != "first" {
+			t.Fatalf("unexpected retarget or launch: %s", method)
+		}
+		calls++
+		return nil, errors.New("no active turn to steer")
+	}
+	input := Submission{Text: "fixture", ActiveWorkerKey: "key", BeforeStart: func() error { return nil }}
+	if err := s.submitBusyInput(t.Context(), "thread", "first", input, "", "", "", "", true); err == nil || calls != 1 {
+		t.Fatal(err, calls)
+	}
+}
 
 type fakeSession struct {
 	projectPath    string

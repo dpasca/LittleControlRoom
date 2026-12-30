@@ -22,7 +22,10 @@ const engineerMessageSelect = `
 		CASE WHEN operation_id LIKE 'manager-check:%' THEN (
 			SELECT s.spec FROM manager_schedule_runs r JOIN manager_schedules s ON s.id=r.schedule_id
 			WHERE r.message_id=engineer_messages.id AND s.state='active'
-		) END
+		) END,
+		COALESCE((SELECT json_extract(p.constraints_json,'$.worker_key') FROM exact_message_authorizations a
+			JOIN control_permissions p ON p.id=a.permission_id
+			WHERE a.operation_id=engineer_messages.operation_id AND p.permission_scope='worker_run_messages'),'')
 	FROM engineer_messages
 `
 
@@ -705,6 +708,7 @@ func scanEngineerMessage(scanner engineerMessageScanner) (control.EngineerMessag
 		&message.CompletionSender,
 		&message.CompletionStatus,
 		&managerSpec,
+		&message.WorkerControlKey,
 	); err != nil {
 		return control.EngineerMessage{}, err
 	}

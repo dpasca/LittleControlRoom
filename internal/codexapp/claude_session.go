@@ -683,6 +683,13 @@ func (s *claudeCodeSession) continueInterruptedTurn(capturedStartedAt time.Time,
 	return s.SubmitInput(input)
 }
 
+func (s *claudeCodeSession) acceptsWorkerUpdateLocked(input Submission) bool {
+	return input.BeforeStart != nil && input.ActiveWorkerKey == s.controlSessionKey &&
+		s.busy && !s.busyExternal && !s.closed && !s.interruptPending && !s.compacting &&
+		s.managedStream && s.cmd != nil && s.stdin != nil && s.pendingApproval == nil &&
+		s.pendingToolInput == nil && s.pendingModel == "" && s.pendingReasoning == ""
+}
+
 func (s *claudeCodeSession) submitInput(input Submission, mode claudeSubmissionMode, compactCommand *claudeCompactCommand) error {
 	s.submitMu.Lock()
 	defer s.submitMu.Unlock()
@@ -709,6 +716,10 @@ func (s *claudeCodeSession) submitInput(input Submission, mode claudeSubmissionM
 	}
 
 	s.mu.Lock()
+	if input.ActiveWorkerKey != "" && !s.acceptsWorkerUpdateLocked(input) {
+		s.mu.Unlock()
+		return ErrCurrentSessionUnavailable
+	}
 	if s.checkpointPending && mode != claudeSubmissionCheckpoint {
 		s.mu.Unlock()
 		return fmt.Errorf("Claude Code checkpoint is in progress; ctrl+c cancels it")
@@ -786,13 +797,17 @@ func (s *claudeCodeSession) submitInput(input Submission, mode claudeSubmissionM
 		// Persist before writing to Claude, without holding the snapshot lock.
 		s.mu.Unlock()
 		saveErr := saveClaudeInput(dataDir, record)
+		if saveErr == nil && input.ActiveWorkerKey != "" {
+			saveErr = input.BeforeStart()
+		}
 		s.mu.Lock()
 		if saveErr != nil {
 			s.mu.Unlock()
 			return fmt.Errorf("save Claude Code follow-up before queueing: %w", saveErr)
 		}
 		s.savedInputs = append(s.savedInputs, record)
-		if s.cmd != expectedCommand || s.controlInput.Revision != expectedRevision || s.closed || s.interruptPending {
+		if s.cmd != expectedCommand || s.controlInput.Revision != expectedRevision || s.closed || s.interruptPending ||
+			input.ActiveWorkerKey != "" && !s.acceptsWorkerUpdateLocked(input) {
 			s.appendEntryLocked(TranscriptEntry{ItemID: record.ID, Kind: TranscriptUser, Text: displayText})
 			s.appendSystemNoticeLocked("Follow-up saved but not sent because the Claude Code turn changed while saving it. Copy the message above to resend it.")
 			s.touchLocked()

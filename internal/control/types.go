@@ -514,6 +514,7 @@ func (s EngineerMessageState) Terminal() bool {
 }
 
 type EngineerMessage struct {
+	WorkerControlKey  string `json:"-"` // From a host-approved task run, never from message arguments.
 	ManagerRole       string `json:"-"` // Like ManagerAutoResume, derived from the active schedule.
 	ManagerAutoResume bool   `json:"-"` // Derived only from the approved schedule, never from a sender.
 	CompletionSender  string `json:"-"` // Host-owned presentation metadata for a routine completion callback.

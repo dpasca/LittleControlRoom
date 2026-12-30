@@ -39,6 +39,12 @@ func (s *Store) workflowTransaction(ctx context.Context, task model.AgentTask, n
 	if count != 1 {
 		return ErrAgentTaskRunChanged
 	}
+	if task.OriginOperationID != "" && (next.RunID > 1 || next.Phase != "working" || next.Result != nil || next.CallerStopped || next.SupervisionRevoked) {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM control_permissions WHERE permission_scope=? AND target=?",
+			control.PermissionScopeWorkerRun, task.OriginOperationID); err != nil {
+			return err
+		}
+	}
 	if extra != nil {
 		if err := extra(tx); err != nil {
 			return err
@@ -80,6 +86,11 @@ func (s *Store) BeginStructuredTaskRun(ctx context.Context, task model.AgentTask
 		next.SupervisionRevoked = true // New work does not inherit the accepted run's correction grant.
 	}
 	return s.workflowTransaction(ctx, task, next, model.AgentTaskStatusActive, func(tx *sql.Tx) error {
+		if next.RunID == 1 && task.OriginOperationID != "" {
+			if err := bindWorkerRunMessages(ctx, tx, task, key); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE engineer_messages SET state='failed',last_error='Superseded by a new task run' WHERE agent_task_id=? AND state IN ('queued','delivering')`, task.ID); err != nil {
 			return err
 		}

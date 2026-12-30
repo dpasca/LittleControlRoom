@@ -358,7 +358,7 @@ func (m Model) updateExternalControlConfirmationMode(msg tea.KeyMsg) (tea.Model,
 		state.scrollOffset = 0
 		state.errorText = ""
 		m.externalControlConfirmation = &state
-		if choices[index] == bossui.PermissionAllowPair || choices[index] == bossui.PermissionAllowAcceptedFollowUps || choices[index] == bossui.PermissionAllowSerialFollowUps {
+		if choices[index] == bossui.PermissionAllowPair || choices[index] == bossui.PermissionAllowWorkerRunMessages || choices[index] == bossui.PermissionAllowAcceptedFollowUps || choices[index] == bossui.PermissionAllowSerialFollowUps {
 			return m, nil // Preview persistent trust or a batch before Enter authorizes it.
 		}
 		return m.confirmExternalControlChoice(choices[index])
@@ -398,7 +398,7 @@ func (m Model) updateExternalControlConfirmationMode(msg tea.KeyMsg) (tea.Model,
 func (m Model) confirmExternalControlChoice(choice bossui.PermissionChoice) (tea.Model, tea.Cmd) {
 	state := *m.externalControlConfirmation
 	switch choice {
-	case bossui.PermissionAllowSession, bossui.PermissionAllowAlways, bossui.PermissionAllowSessionWorkers, bossui.PermissionAllowSessionWorkerCleanup, bossui.PermissionAllowExactMessage, bossui.PermissionAllowReviewedCorrections, bossui.PermissionAllowAcceptedFollowUps, bossui.PermissionAllowSerialFollowUps:
+	case bossui.PermissionAllowSession, bossui.PermissionAllowAlways, bossui.PermissionAllowSessionWorkers, bossui.PermissionAllowWorkerRunMessages, bossui.PermissionAllowSessionWorkerCleanup, bossui.PermissionAllowExactMessage, bossui.PermissionAllowReviewedCorrections, bossui.PermissionAllowAcceptedFollowUps, bossui.PermissionAllowSerialFollowUps:
 		state.submitting = true
 		state.errorText = ""
 		m.externalControlConfirmation = &state

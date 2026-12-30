@@ -55,6 +55,12 @@ func (s *appServerSession) SubmitInput(input Submission) error {
 	currentReasoning := strings.TrimSpace(s.reasoningEffort)
 	goalToPause := cloneThreadGoal(s.goal)
 	pauseGoalForManualPrompt := busy && activeTurnID != "" && threadGoalShouldPauseOnManualPrompt(goalToPause)
+	if key := input.ActiveWorkerKey; key != "" && (input.BeforeStart == nil || s.controlSessionKey != key || !busy || activeTurnID == "" ||
+		pauseGoalForManualPrompt || s.pendingApproval != nil || s.pendingToolInput != nil || s.pendingElicitation != nil ||
+		pendingModel != "" || pendingReasoning != "") {
+		s.mu.Unlock()
+		return ErrCurrentSessionUnavailable
+	}
 	goalToResume := cloneThreadGoal(s.goal)
 	if busy || !threadGoalShouldReactivateOnManualPrompt(goalToResume) {
 		goalToResume = nil
@@ -120,6 +126,18 @@ func (s *appServerSession) SubmitInput(input Submission) error {
 }
 
 func (s *appServerSession) submitBusyInput(ctx context.Context, threadID, activeTurnID string, input Submission, pendingModel, pendingReasoning, currentModel, currentReasoning string, refreshBusyBeforeSteer bool) error {
+	if input.ActiveWorkerKey != "" {
+		// Native steer is conditional on the captured turn. Never fall back
+		// to turn/start or retarget to a newer turn after a race.
+		if err := input.BeforeStart(); err != nil {
+			return err
+		}
+		_, err := s.steerTurn(ctx, threadID, activeTurnID, input)
+		if err == nil {
+			s.recordSteerSubmission(activeTurnID)
+		}
+		return err
+	}
 	if refreshBusyBeforeSteer {
 		recoveredTurnID, threadIdle, recoveryErr := s.recoverSteerTarget(ctx, threadID)
 		if recoveryErr == nil {

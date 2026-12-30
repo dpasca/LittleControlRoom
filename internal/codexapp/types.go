@@ -185,6 +185,7 @@ func attachmentDisplayLabel(path string) string {
 }
 
 type Submission struct {
+	ActiveWorkerKey string `json:"-"` // Strict input to an existing worker. Never start or resume a turn.
 	// TurnAdmission is a host-only override for a direct operator message.
 	// Automated submissions use the session's ordinary repository admission.
 	TurnAdmission        func() (func(), error)                                                `json:"-"`
@@ -914,6 +915,10 @@ type WorkspaceExcursion struct {
 type WorkspaceExcursionHandler func(WorkspaceExcursion)
 
 func (r LaunchRequest) Validate() error {
+	if r.InitialInput.ActiveWorkerKey != "" && (!r.RequireLiveSession || r.SubmissionCheck == nil ||
+		r.SubmissionAdmission == nil || r.ContinueInterruptedTurn || r.PendingModel != "" || r.PendingReasoning != "") {
+		return fmt.Errorf("worker updates require live admission without a model change")
+	}
 	if strings.TrimSpace(r.ProjectPath) == "" {
 		return fmt.Errorf("project path required")
 	}
@@ -1233,6 +1238,12 @@ func checkExactIdleThread(req LaunchRequest, state Snapshot) error {
 	return nil
 }
 
+func CanMessageActiveWorker(state Snapshot, thread, key string) bool {
+	return key != "" && state.ControlSessionKey == key && thread != "" && state.ThreadID == thread &&
+		state.Busy && !state.Compacting && (state.Provider == ProviderCodex || state.Provider == ProviderClaudeCode) &&
+		DescribeSessionInput(state).Available
+}
+
 func (m *Manager) Open(req LaunchRequest) (Session, bool, error) {
 	if m == nil {
 		return nil, false, fmt.Errorf("manager required")
@@ -1268,6 +1279,12 @@ func (m *Manager) Open(req LaunchRequest) (Session, bool, error) {
 	if req.RequireLiveSession && (!ok || existingState.Provider.Normalized() != req.Provider.Normalized() ||
 		!sessionMatchesResumeID(existing, existingState, req.ResumeID)) {
 		return nil, false, ErrCurrentSessionUnavailable
+	}
+	if key := req.InitialInput.ActiveWorkerKey; key != "" {
+		if !CanMessageActiveWorker(existingState, req.ResumeID, key) {
+			return nil, false, ErrCurrentSessionUnavailable
+		}
+		return existing, true, submitLaunchRequestInput(existing, req, launchRequestInitialInput(req))
 	}
 	if req.RequireExactIdleThread && ok {
 		if err := checkExactIdleThread(req, existingState); err != nil {

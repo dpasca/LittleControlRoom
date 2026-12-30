@@ -312,6 +312,13 @@ func (m Model) engineerMessageDisposition(message control.EngineerMessage) engin
 		return engineerMessageDisposition{project: project, failure: errors.New("engineer message provider is unavailable")}
 	}
 	snapshot, live := m.liveEmbeddedSnapshotForProject(project.Path, provider)
+	if message.WorkerControlKey != "" {
+		if !live || !codexapp.CanMessageActiveWorker(snapshot, message.TargetSessionID, message.WorkerControlKey) ||
+			message.SubmissionUncertain || message.AttemptCount > 1 {
+			return engineerMessageDisposition{project: project, failure: errors.New("worker update requires the original running worker with no pending approval")}
+		}
+		return engineerMessageDisposition{project: project, deliver: true, bindSessionID: message.TargetSessionID}
+	}
 	if message.DeskFollowUp() {
 		if !live || !snapshot.Started || snapshot.Closed || snapshot.BusyExternal || snapshot.ThreadID != message.TargetSessionID ||
 			message.SubmissionUncertain || message.AttemptCount > 1 || snapshot.LastError != "" ||
@@ -531,7 +538,7 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 		return m, m.requestEngineerMessagesPollCmd()
 	}
 	message := msg.message
-	if message.DeskFollowUp() || message.OwnerAnswer() || control.IsManagerOccurrence(message.OperationID) {
+	if message.WorkerControlKey != "" || message.DeskFollowUp() || message.OwnerAnswer() || control.IsManagerOccurrence(message.OperationID) {
 		disposition := m.engineerMessageDisposition(message)
 		if disposition.failure != nil {
 			return m, m.recordEngineerMessageStateCmd(message, control.EngineerMessageFailed, "", disposition.failure.Error(), disposition.failure)
@@ -560,7 +567,7 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 	}
 	options := embeddedLaunchOptions{
 		requireLiveIdle:        message.DeskFollowUp() || message.OwnerAnswer() || message.AgentTaskRevision > 0 || control.IsManagerOccurrence(message.OperationID),
-		requireLiveSession:     message.DeskFollowUp() || message.FollowCurrentSession || startIfClosed && !forceNew || control.IsManagerOccurrence(message.OperationID) && !message.ManagerAutoResume,
+		requireLiveSession:     message.WorkerControlKey != "" || message.DeskFollowUp() || message.FollowCurrentSession || startIfClosed && !forceNew || control.IsManagerOccurrence(message.OperationID) && !message.ManagerAutoResume,
 		requireExactIdleThread: message.DeskFollowUp() || message.OwnerAnswer() || control.IsManagerOccurrence(message.OperationID),
 		requireNoLiveSession:   startIfClosed && forceNew,
 		keepExistingProvider:   true,
@@ -584,6 +591,10 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 		reveal:          message.Reveal,
 		resumeID:        message.TargetSessionID,
 		requireResumeID: strings.TrimSpace(message.TargetSessionID) != "",
+	}
+	if message.WorkerControlKey != "" {
+		options.activeWorkerKey = message.WorkerControlKey
+		options.taskAdmission = m.svc.BeginActiveWorkerMessage
 	}
 	if msg.reportableDispatch {
 		options.dispatchMessageID = message.ID
@@ -725,7 +736,9 @@ func (m Model) engineerMessageDeliveryCmd(message control.EngineerMessage, cmd t
 			targetSessionID = strings.TrimSpace(opened.snapshot.ThreadID)
 		}
 		startIfClosed := message.SessionMode == control.SessionModeStartIfClosed
-		if control.IsManagerOccurrence(message.OperationID) && errors.Is(stateErr, codexapp.ErrCurrentSessionUnavailable) {
+		if message.WorkerControlKey != "" && stateErr != nil {
+			state, status = control.EngineerMessageFailed, "Worker update failed: "+stateErr.Error()
+		} else if control.IsManagerOccurrence(message.OperationID) && errors.Is(stateErr, codexapp.ErrCurrentSessionUnavailable) {
 			state, stateErr = control.EngineerMessageQueued, nil
 			status = "Recurring check waits for its exact session before the deadline."
 			opened.deliveryDeferred = true

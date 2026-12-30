@@ -15,6 +15,23 @@ const ExactMessagePermissionDuration = 24 * time.Hour
 // lifecycle, rather than one action with fixed arguments.
 const PermissionScopeSessionWorkers = "session_workers"
 
+// PermissionScopeWorkerRun is a separate, one-delegation opt-in. It never
+// authorizes another launch, a continuation or a session-wide permission.
+const PermissionScopeWorkerRun = "worker_run_messages"
+
+func WorkerRunMessagesEligible(op Operation) bool {
+	if op.Capability != CapabilityAgentTaskCreate || op.ID == "" {
+		return false
+	}
+	if _, ok := WorkerDelegationForOperation(op); !ok {
+		return false
+	}
+	var input AgentTaskCreateInput
+	return json.Unmarshal(op.Invocation.Args, &input) == nil && input.StructuredResults &&
+		input.ParentTaskID == "" && input.Prompt != "" &&
+		(input.Provider == ProviderClaudeCode || input.Provider == ProviderCodex)
+}
+
 // PermissionScopeSessionWorkerCleanup is separate from worker delegation:
 // permanent deletion always needs its own operator approval.
 const PermissionScopeSessionWorkerCleanup = "session_worker_cleanup"

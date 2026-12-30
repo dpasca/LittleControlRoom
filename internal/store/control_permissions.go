@@ -29,6 +29,9 @@ func scopedPermissionID(ctx context.Context, q collaborationQuerier, op control.
 	if id, err := exactMessagePermissionID(ctx, q, op); err != nil || id != 0 {
 		return id, err
 	}
+	if id, err := workerRunMessagePermissionID(ctx, q, op); err != nil || id != 0 {
+		return id, err
+	}
 	if id, err := workerWorktreeCleanupPermissionID(ctx, q, op); err != nil || id != 0 {
 		return id, err
 	}
@@ -245,7 +248,7 @@ func (s *Store) ConfirmControlPermission(ctx context.Context, operationID string
 		return op, false, err
 	}
 	var exactID int64
-	if scope == control.PermissionScopeExactMessage {
+	if scope == control.PermissionScopeExactMessage || scope == control.PermissionScopeWorkerRun {
 		exactID = id
 	}
 	if err = confirmScopedOperation(ctx, tx, op.ID, exactID); err != nil {

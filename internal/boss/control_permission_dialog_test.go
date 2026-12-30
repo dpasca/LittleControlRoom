@@ -118,6 +118,26 @@ func TestWorkerDelegationChoiceExplainsScopeOnShortScreens(t *testing.T) {
 	}
 }
 
+func TestWorkerRunMessagesPreviewIsSeparateAndOffByDefault(t *testing.T) {
+	op := control.Operation{ID: "lcrop_one", ProjectPath: "/checkout", Provider: "codex", SessionKey: "caller",
+		Capability: control.CapabilityAgentTaskCreate, Invocation: control.Invocation{Capability: control.CapabilityAgentTaskCreate,
+			Args: json.RawMessage(`{"title":"Build","prompt":"Compile","structured_results":true,"provider":"claude_code","model":"fixture"}`)}}
+	opts := PermissionConfirmationOptions{WorkerDelegationEligible: true}
+	choices := opts.Choices(op)
+	if len(choices) != 5 || choices[0] != PermissionAllowOnce || choices[3] != PermissionAllowSessionWorkers || choices[4] != PermissionAllowWorkerRunMessages {
+		t.Fatal(choices)
+	}
+	opts.Selected = 4
+	for _, height := range []int{18, 30} {
+		view, _, err := RenderPermissionConfirmationDialog(op, opts, 86, height)
+		plain := strings.Join(strings.Fields(ansi.Strip(view)), " ")
+		if err != nil || !strings.Contains(plain, "Just this worker") || !strings.Contains(plain, "24 hours") ||
+			!strings.Contains(plain, "/collab") || lipgloss.Height(view) > height {
+			t.Fatal(view, err)
+		}
+	}
+}
+
 func TestWorkerCleanupChoiceNeedsHostOwnershipAndExplainsDeletion(t *testing.T) {
 	op := control.Operation{ProjectPath: "/projects/organizer", Provider: "claude_code", SessionKey: "key",
 		Invocation: control.Invocation{Capability: control.CapabilityWorktreeRemove, Args: json.RawMessage(`{"worktree_path":"/workers/one"}`)}}

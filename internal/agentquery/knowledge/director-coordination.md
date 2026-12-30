@@ -78,6 +78,13 @@ before requesting more work.
   collaboration or exact message permission can cover a send. Otherwise
   Ctrl+G can offer a one-way grant for 24 hours between these two sessions.
   Each new worker is a separate destination. Revoke in `/collab`.
+- When approving a structured Codex or Claude Code delegation, the operator
+  can choose **Just this worker + messages during its first run** and press
+  Enter. This covers ordinary exact updates only while the original worker
+  accepts active input, for up to 24 hours. An idle worker, handoff, submitted
+  result, stop or revocation blocks delivery. Check the receipt. This choice
+  cannot launch another worker or continue a task. Existing worker management
+  grants do not acquire this option automatically.
 
 ## Enforced permission checks are not bypassed
 

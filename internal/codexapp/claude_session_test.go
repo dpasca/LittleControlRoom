@@ -1998,6 +1998,40 @@ func TestClaudeSnapshotUsesFinishingPhaseWhenBatchIsDraining(t *testing.T) {
 	}
 }
 
+func TestActiveWorkerClaudeChecksBeforeWritingToTheRunningStream(t *testing.T) {
+	for _, mode := range []string{"deliver", "revoked while saving", "idle", "replacement", "model change"} {
+		t.Run(mode, func(t *testing.T) {
+			stdin := &recordingWriteCloser{}
+			s := &claudeCodeSession{
+				sessionID: "worker", controlSessionKey: "key", managedStream: true, busy: mode != "idle",
+				cmd: &exec.Cmd{}, stdin: stdin, pendingSubmissions: 1, status: claudeThinkingStatus,
+				assistantBlocks: make(map[string]map[string]struct{}), toolCalls: make(map[string]claudeToolCall), toolResults: make(map[string]struct{}),
+			}
+			if mode == "replacement" {
+				s.controlSessionKey = "other"
+			}
+			if mode == "model change" {
+				s.pendingModel = "other"
+			}
+			checks := 0
+			err := s.SubmitInput(Submission{Text: "fixture", ActiveWorkerKey: "key", BeforeStart: func() error {
+				checks++
+				if mode == "revoked while saving" && checks > 1 {
+					return ErrCurrentSessionUnavailable
+				}
+				return nil
+			}})
+			if mode == "deliver" {
+				if err != nil || checks != 2 || len(stdin.writes) != 1 || s.interruptPending {
+					t.Fatal(err, checks, stdin.writes)
+				}
+			} else if err == nil || len(stdin.writes) != 0 {
+				t.Fatal("sent stale input", err, stdin.writes)
+			}
+		})
+	}
+}
+
 func TestClaudeSubmitInputQueuesOnActiveStreamWithoutInterrupting(t *testing.T) {
 	stdin := &recordingWriteCloser{}
 	session := &claudeCodeSession{

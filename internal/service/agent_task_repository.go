@@ -133,6 +133,28 @@ func (s *Service) beginRepositoryTurn(projectPath, sessionKey string, operator b
 	return s.repositoryMu.Unlock, nil
 }
 
+// BeginActiveWorkerMessage serializes with task handoff like turn admission,
+// but may neither acquire a lease nor advance the structured run.
+func (s *Service) BeginActiveWorkerMessage(path, key string) (func(), error) {
+	s.repositoryMu.Lock()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	task, found, err := s.store.AgentTaskForWorkspace(ctx, path)
+	if err == nil && (!found || key == "" || task.Workflow.WorkerKey != key ||
+		task.Workflow.Phase != "working" || task.Workflow.RunID != 1 || task.Workflow.Result != nil ||
+		task.Repository.Write && (task.Repository.State != "held" || task.Repository.SessionKey != key)) {
+		err = errors.New("worker no longer holds the original run")
+	}
+	if err == nil {
+		err = s.checkRepositoryOwner(ctx, taskRepositoryPath(task), task.ID, key)
+	}
+	if err != nil {
+		s.repositoryMu.Unlock()
+		return nil, err
+	}
+	return s.repositoryMu.Unlock, nil
+}
+
 // BeginConfirmedTaskTurn binds one confirmed launch to the workflow the host
 // inspected. A stop or intervening result invalidates queued launches. Explicit
 // continuation may start new work over an accepted, unchanged handoff; ordinary

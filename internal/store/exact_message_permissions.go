@@ -106,7 +106,17 @@ func checkExactMessageAuthorization(ctx context.Context, q collaborationQuerier,
 		message.ProjectPath != input.ProjectPath || message.TargetSessionID != input.TargetSessionID {
 		return ErrExactMessagePermissionEnded
 	}
-	current, err := exactMessagePermissionID(ctx, q, op)
+	var current int64
+	if message.WorkerControlKey != "" {
+		if message.SubmissionUncertain || message.AttemptCount != 1 ||
+			message.EngineerModelSelection != (control.EngineerModelSelection{}) || message.Reveal || message.FollowCurrentSession ||
+			message.Scheduled() || message.Unattended != nil || message.TodoID != 0 || message.SessionMode != control.SessionModeResumeOrNew {
+			return ErrExactMessagePermissionEnded
+		}
+		current, err = workerRunMessagePermissionID(ctx, q, op)
+	} else {
+		current, err = exactMessagePermissionID(ctx, q, op)
+	}
 	if err == nil && current != id {
 		return ErrExactMessagePermissionEnded
 	}
@@ -115,6 +125,21 @@ func checkExactMessageAuthorization(ctx context.Context, q collaborationQuerier,
 
 // ValidateExactMessageDelivery rechecks time and revocation at provider admission.
 func (s *Store) ValidateExactMessageDelivery(ctx context.Context, message control.EngineerMessage) error {
+	if message.WorkerControlKey != "" {
+		var ready bool
+		// The host can attach runtime context when queueing. Compare the
+		// submission with that durable payload, including any such context.
+		err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM engineer_messages WHERE id=? AND operation_id=? AND prompt=?
+			AND state='delivering' AND attempt_count=1 AND submission_uncertain=0 AND target_session_id=?
+			AND provider=? AND project_path=? AND expires_at>=unixepoch() AND `+engineerMessageTargetNotReplaced+`)`,
+			message.ID, message.OperationID, message.Prompt, message.TargetSessionID, message.Provider, message.ProjectPath).Scan(&ready)
+		if err != nil {
+			return err
+		}
+		if !ready {
+			return ErrExactMessagePermissionEnded
+		}
+	}
 	if message.OwnerAnswer() {
 		var ready bool
 		err := s.db.QueryRowContext(ctx, `SELECT state='delivering' AND attempt_count=? AND provider=? AND target_session_id=?
