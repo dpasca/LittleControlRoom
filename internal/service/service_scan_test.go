@@ -1785,6 +1785,68 @@ func TestScanOnceReusesStoredLatestTurnStateWhenSessionIsUnchanged(t *testing.T)
 	}
 }
 
+func TestScanGitProbesAreSharedOnlyWithinOneScan(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "repo")
+	initGitRepo(t, path)
+	st, err := store.Open(filepath.Join(t.TempDir(), "scan.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	detector := &fakeDetector{activities: map[string]*model.DetectorProjectActivity{
+		path: fakeActivity(path, "probe", time.Now().UTC()),
+	}}
+	cfg := config.Default()
+	cfg.IncludePaths = []string{root}
+	svc := New(cfg, st, events.NewBus(), []detectors.Detector{detector})
+	var history, info, status, defaults int
+	svc.gitFingerprintReader = func(ctx context.Context, p string) (scanner.GitFingerprint, error) {
+		history++
+		return scanner.ReadGitFingerprint(ctx, p)
+	}
+	svc.gitWorktreeInfoReader = func(ctx context.Context, p string) (scanner.GitWorktreeInfo, error) {
+		info++
+		return scanner.ReadGitWorktreeInfo(ctx, p)
+	}
+	svc.gitRepoStatusReader = func(ctx context.Context, p string) (scanner.GitRepoStatus, error) {
+		status++
+		return scanner.ReadGitRepoStatus(ctx, p)
+	}
+	svc.gitDefaultBranchReader = func(ctx context.Context, p string) (string, error) {
+		defaults++
+		return scanner.ReadGitRemoteDefaultBranch(ctx, p)
+	}
+	check := func(n int, dirty bool) {
+		t.Helper()
+		report, err := svc.ScanOnce(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(report.States) != 1 || report.States[0].RepoDirty != dirty {
+			t.Fatalf("scan %d: want one checkout, dirty=%v, got %+v", n, dirty, report.States)
+		}
+		if history != n || info != n || status != n || defaults != 0 {
+			t.Fatalf("scan %d: history=%d info=%d status=%d default=%d", n, history, info, status, defaults)
+		}
+	}
+	check(1, false)
+	if err := os.WriteFile(filepath.Join(path, "new"), []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(2, true)
+	runGit(t, path, "git", "add", "new")
+	runGit(t, path, "git", "commit", "-m", "change")
+	check(3, false)
+	fingerprints, err := st.GetProjectGitFingerprints(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := fingerprints[path].HeadHash, strings.TrimSpace(gitOutput(t, path, "git", "rev-parse", "HEAD")); got != want {
+		t.Fatalf("persisted HEAD = %q, want %q", got, want)
+	}
+}
+
 func TestScanOnceAutoMovesProjectAndCanonicalizesOldPathActivity(t *testing.T) {
 	t.Parallel()
 

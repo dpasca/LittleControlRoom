@@ -1450,18 +1450,24 @@ func (s *Service) scanWithOptions(ctx context.Context, opts ScanOptions, progres
 		return ScanReport{}, progress.wrapTimeout(fmt.Errorf("load cached git fingerprints: %w", err))
 	}
 
-	currentFingerprints := map[string]scanner.GitFingerprint{}
 	discoveredSet := map[string]struct{}{}
-	for index, path := range discovered {
-		cleanPath := filepath.Clean(path)
-		progress.setProject("reading discovered project fingerprints", index+1, len(discovered), cleanPath)
-		discoveredSet[cleanPath] = struct{}{}
-		if gitFingerprintReader == nil || !projectPathExists(cleanPath) {
-			continue
-		}
-		fingerprint, readErr := gitFingerprintReader(ctx, cleanPath)
-		if readErr == nil {
-			currentFingerprints[cleanPath] = fingerprint
+	for _, path := range discovered {
+		discoveredSet[filepath.Clean(path)] = struct{}{}
+	}
+	// Only a previously unknown path can be the destination of a move.
+	// The normal metadata pass below still reads history for every tracked
+	// checkout, including any that changed during discovery.
+	currentFingerprints := map[string]scanner.GitFingerprint{}
+	if gitFingerprintReader != nil && hasMoveSource(oldMap, discoveredSet, cachedFingerprints) {
+		for index, path := range discovered {
+			cleanPath := filepath.Clean(path)
+			if _, known := oldMap[cleanPath]; known || !projectPathExists(cleanPath) {
+				continue
+			}
+			progress.setProject("reading possible move destinations", index+1, len(discovered), cleanPath)
+			if fingerprint, err := gitFingerprintReader(ctx, cleanPath); err == nil {
+				currentFingerprints[cleanPath] = fingerprint
+			}
 		}
 	}
 	if err := progress.contextErr(ctx); err != nil {
@@ -1544,7 +1550,16 @@ func (s *Service) scanWithOptions(ctx context.Context, opts ScanOptions, progres
 		}
 		return info
 	}
+	// Expansion already inspected each seed. Share only successful reads
+	// within this scan, including the resolved spelling of a checkout.
 	worktreeInfoCache := map[string]scanner.GitWorktreeInfo{}
+	for seed, info := range worktreeExpansion.inspected {
+		normalized := normalizeWorktreeInfoPaths(info)
+		worktreeInfoCache[seed] = normalized
+		if normalized.TopLevelPath == pathVariantResolver.preferred(seed) {
+			worktreeInfoCache[info.TopLevelPath] = normalized
+		}
+	}
 	worktreeInfoMisses := map[string]struct{}{}
 	var worktreeInfoMu sync.Mutex
 	readWorktreeInfo := func(path string) (scanner.GitWorktreeInfo, bool) {
@@ -2982,6 +2997,16 @@ func (s *Service) persistProjectMove(ctx context.Context, move detectedProjectMo
 	}
 	s.publishProjectMoved(ctx, now, move)
 	return nil
+}
+
+func hasMoveSource(old map[string]model.ProjectSummary, discovered map[string]struct{}, cached map[string]model.ProjectGitFingerprint) bool {
+	for path, summary := range old {
+		path = filepath.Clean(path)
+		if _, present := discovered[path]; !present && summary.InScope && len(cached[path].RecentHashes) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) detectProjectMoves(

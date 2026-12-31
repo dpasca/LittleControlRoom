@@ -1219,10 +1219,6 @@ func gitBranchInProgressMerge(ctx context.Context, repoPath, branch string) (boo
 	if repoPath == "" || branch == "" {
 		return false, fmt.Errorf("repo path and branch are required")
 	}
-	branchHash, err := gitCommitHash(ctx, repoPath, branch)
-	if err != nil {
-		return false, err
-	}
 	mergeHeadPath, err := gitPath(ctx, repoPath, "MERGE_HEAD")
 	if err != nil {
 		return false, err
@@ -1233,6 +1229,10 @@ func gitBranchInProgressMerge(ctx context.Context, repoPath, branch string) (boo
 	}
 	if err != nil {
 		return false, fmt.Errorf("read merge head for %s: %w", repoPath, err)
+	}
+	branchHash, err := gitCommitHash(ctx, repoPath, branch)
+	if err != nil {
+		return false, err
 	}
 	for _, mergeHead := range strings.Fields(string(content)) {
 		if strings.EqualFold(strings.TrimSpace(mergeHead), branchHash) {
@@ -1764,6 +1764,7 @@ type reconciledWorktree struct {
 
 type worktreeExpansionResult struct {
 	paths          []string
+	inspected      map[string]scanner.GitWorktreeInfo
 	liveByRoot     map[string]map[string]struct{}
 	reconciled     map[string]reconciledWorktree
 	prunable       map[string]reconciledWorktree
@@ -1815,6 +1816,7 @@ func (s *Service) expandDiscoveredWorktreePaths(ctx context.Context, discovered 
 	resolver.addAll(mapKeys(oldMap), false)
 
 	result := worktreeExpansionResult{
+		inspected:      map[string]scanner.GitWorktreeInfo{},
 		liveByRoot:     map[string]map[string]struct{}{},
 		reconciled:     map[string]reconciledWorktree{},
 		prunable:       map[string]reconciledWorktree{},
@@ -1852,6 +1854,7 @@ func (s *Service) expandDiscoveredWorktreePaths(ctx context.Context, discovered 
 		rootPath := ""
 		if worktreeInfoReader != nil {
 			if info, err := worktreeInfoReader(ctx, seed); err == nil {
+				result.inspected[seed] = info
 				// Submodule checkouts and their merge worktrees belong to the
 				// parent repository; listing them must not register projects.
 				if info.IsSubmodule {
@@ -1918,16 +1921,18 @@ func (s *Service) expandDiscoveredWorktreePaths(ctx context.Context, discovered 
 		}
 		trackedFamily := worktreeFamilyTracked(rootPath, oldMap, resolver)
 		parentBranch := mainBranch
-		if trackedFamily && gitDefaultBranchReader != nil {
-			if defaultBranch, defaultBranchErr := gitDefaultBranchReader(ctx, rootPath); defaultBranchErr == nil && strings.TrimSpace(defaultBranch) != "" {
-				parentBranch = strings.TrimSpace(defaultBranch)
-			}
-		}
+		needDefault := trackedFamily && gitDefaultBranchReader != nil
 		for _, worktree := range normalized {
 			worktreePath := worktree.Path
 			kind := model.WorktreeKindLinked
 			if worktreePath == rootPath || worktree.IsMain {
 				kind = model.WorktreeKindMain
+			} else if needDefault {
+				// Only linked checkouts consume a parent branch.
+				needDefault = false
+				if branch, err := gitDefaultBranchReader(ctx, rootPath); err == nil && strings.TrimSpace(branch) != "" {
+					parentBranch = strings.TrimSpace(branch)
+				}
 			}
 			metadata := reconciledWorktree{
 				rootPath:     rootPath,
