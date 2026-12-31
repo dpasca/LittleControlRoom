@@ -57,6 +57,9 @@ func Run(programName string, args []string) int {
 	}
 
 	subcmd := args[0]
+	if subcmd == "tui-separate" || subcmd == "internal-tui-host" {
+		return separateTUI(args)
+	}
 	modelEvalOpts := modelEvalCLIOptions{}
 	if subcmd == "version" || subcmd == "--version" || subcmd == "-v" {
 		fmt.Println(buildinfo.Summary(programName))
@@ -1563,6 +1566,9 @@ func printUsage(programName string) {
 	fmt.Println(brand.Name)
 	fmt.Println(brand.Subtitle)
 	fmt.Printf("Usage: %s <version|scope|scan|classify|model-eval|doctor|snapshot|sanitize-summaries|screenshots|mockups|browser|demo|help-meta|claude-auth|tui|serve> [flags]\n", name)
+	if runtime.GOOS == "darwin" {
+		fmt.Println("  tui-separate [tui flags]    Run the TUI and its workers in a separate macOS launchd job")
+	}
 	fmt.Println("Claude subscription token: claude-auth <setup|set|status|remove> [--config path] [--db path]")
 	fmt.Println("Common flags:")
 	fmt.Println("  --config <path>")
