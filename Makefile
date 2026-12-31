@@ -49,7 +49,7 @@ SCREENSHOT_OUTPUT_FLAG := $(if $(strip $(SCREENSHOT_OUTPUT_DIR)),--output-dir "$
 COMMON_FLAGS := --config "$(CONFIG)" $(INCLUDE_PATHS_FLAG) $(EXCLUDE_PATHS_FLAG) --codex-home "$(CODEX_HOME)" --opencode-home "$(OPENCODE_HOME)" --db "$(DB)" $(ACTIVE_THRESHOLD_FLAG) $(STUCK_THRESHOLD_FLAG)
 PARALLEL_FLAGS := --config "$(PARALLEL_CONFIG)" $(INCLUDE_PATHS_FLAG) $(EXCLUDE_PATHS_FLAG) --codex-home "$(CODEX_HOME)" --opencode-home "$(OPENCODE_HOME)" --db "$(PARALLEL_DB)" $(ACTIVE_THRESHOLD_FLAG) $(STUCK_THRESHOLD_FLAG)
 
-.PHONY: help tidy tidy-check fmt vet test model-eval lcagent-eval lcagent-live-eval lcagent-live-smoke lcagent-browser-smoke build build-agent build-all build-check deploy-bins install install-agent install-all clean scope scan classify doctor doctor-scan release-tools release-check release-verify release-snapshot screenshots mockups readme-preview build-week-demo tui tui-separate tui-record tui-parallel tui-parallel-clean serve
+.PHONY: help tidy tidy-check fmt vet test model-eval lcagent-eval lcagent-live-eval lcagent-live-smoke lcagent-browser-smoke build build-agent build-all build-check deploy-bins install install-agent install-all clean scope scan classify doctor doctor-scan release-tools release-check release-verify release-snapshot screenshots mockups readme-preview build-week-demo tui tui-separate tui-direct tui-record tui-parallel tui-parallel-clean serve
 
 help:
 	@echo "$(APP_NAME) Make Targets"
@@ -85,8 +85,9 @@ help:
 	@echo "  make mockups         - render static high-level UI mockups"
 	@echo "  make readme-preview  - render a Markdown file to HTML and open it (needs pandoc)"
 	@echo "  make build-week-demo - run an isolated OpenAI-only recording profile"
-	@echo "  make tui             - run TUI dashboard"
+	@echo "  make tui             - run TUI dashboard (separate host on macOS)"
 	@echo "  make tui-separate    - run the dashboard in a separate macOS launchd job"
+	@echo "  make tui-direct      - run the dashboard directly under the terminal"
 	@echo "  make tui-record      - run TUI from source and save a compact demo recording"
 	@echo "  make tui-parallel    - run a second TUI using isolated config/DB under /tmp"
 	@echo "  make tui-parallel-clean - remove stale /tmp TUI sandboxes not used by active runtimes"
@@ -224,18 +225,28 @@ readme-preview:
 build-week-demo:
 	./scripts/run-build-week-demo.sh
 
-tui tui-separate:
-	@if [[ "$@" == tui-separate && -f dist/tui-recovery/profile.json ]]; then \
+tui tui-separate tui-direct:
+	@if [[ "$@" != tui && -f dist/tui-recovery/profile.json ]]; then \
 		echo "Recovery profile present. Use make tui for recovery." >&2; exit 1; \
 	fi
 	@mkdir -p "$(CRASH_LOG_DIR)"
-	@log="$(CRASH_LOG_DIR)/$$(date +%Y%m%d-%H%M%S)-tui.stderr.log"; \
+	@mode=tui; log="$(CRASH_LOG_DIR)/$$(date +%Y%m%d-%H%M%S)-tui.stderr.log"; \
 	if [[ "$(GO)" == go && -f dist/tui-recovery/profile.json ]]; then \
+		echo "Recovery profile present. Using the direct recovery launcher."; \
 		/usr/bin/python3 -I scripts/tui_recovery.py $(COMMON_FLAGS) $(INTERVAL_FLAG); \
 	else \
-		$(GO) run ./cmd/$(APP) $@ $(COMMON_FLAGS) $(INTERVAL_FLAG); \
+		if [[ "$@" == tui ]]; then \
+			system=$$(uname -s) || exit 1; \
+			if [[ "$$system" == Darwin ]]; then mode=tui-separate; fi; \
+		elif [[ "$@" == tui-separate ]]; then \
+			mode=tui-separate; \
+		fi; \
+		$(GO) run ./cmd/$(APP) "$$mode" $(COMMON_FLAGS) $(INTERVAL_FLAG); \
 	fi 2> >(tee "$$log" >&2); \
 	rc=$$?; \
+	if [[ $$rc != 0 && "$$mode" == tui-separate ]]; then \
+		echo "Separate host exited with an error. For a direct terminal launch, use make tui-direct." >&2; \
+	fi; \
 	if [ $$rc -eq 0 ] && [ ! -s "$$log" ]; then rm -f "$$log"; fi; \
 	if [ $$rc -ne 0 ]; then echo "stderr log: $$log" >&2; fi; \
 	exit $$rc

@@ -59,22 +59,24 @@ when needed. macOS and Linux are supported; Windows is not.
 On first run, LCR opens `/setup` so you can pick a backend for its background
 work. Read the next section before you choose.
 
-### Optional separate host on macOS
+### Starting from source on macOS
 
-Run `lcroom tui-separate` (from source, `make tui-separate`) from an interactive
-terminal to put the dashboard and its background processes in a temporary
-user `launchd` job. This keeps routine helper starts outside the terminal
+On macOS, `make tui` starts the dashboard and its background processes in a
+temporary user `launchd` job. This keeps routine helper starts outside the terminal
 app's process coalition when a full-screen app hides the terminal. The
 terminal still handles startup, input, display and shutdown. Other terminal
 jobs and macOS itself can still affect the system.
 
-Use the usual TUI flags and quit normally. The job starts the same executable
-with your current working directory, environment and terminal. It installs
-no login item. macOS privacy access may differ for the separate host. Check
-the expected projects and tools before relying on it. If launch fails, the
-command reports an error. Use the ordinary `lcroom tui` on the next launch
-to return to the original mode. An armed source recovery profile requires
-`make tui`.
+Use an interactive terminal and quit normally. The job uses the same executable,
+working directory and environment. It installs no login item. macOS privacy
+access may differ, so check the expected projects and tools on first use.
+If the separate host fails, the command stops. Use **`make tui-direct`** for
+an explicit return to the original terminal launch. An armed source recovery
+profile takes precedence and uses the direct recovery launcher via `make tui`.
+
+On Linux, `make tui` still launches directly. Installed binaries keep the
+same commands. Use `lcroom tui` for direct launch or `lcroom tui-separate`
+for a separate macOS host.
 
 ### Give it a manager model
 
