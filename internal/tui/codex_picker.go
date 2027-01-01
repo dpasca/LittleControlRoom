@@ -249,6 +249,9 @@ func (m Model) defaultCodexPickerIndex(choices []codexSessionChoice) int {
 
 func (m Model) loadCodexResumeChoicesCmd(projectPath string, provider codexapp.Provider) tea.Cmd {
 	ctx := m.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	svc := m.svc
 	currentDetail := m.detail
 	settings := m.currentSettingsBaseline()
