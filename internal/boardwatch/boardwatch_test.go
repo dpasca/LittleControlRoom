@@ -208,7 +208,7 @@ func TestNoteEditsAndUnrelatedChangesNeverWake(t *testing.T) {
 		`{"schema":"lcr.board_review_event.v1","kind":"review_requested","event_id":"has space","board_id":"board-1","item_id":"LP-1","created_at":"2026-11-07T12:00:00Z"}` + "\n",
 		`{"schema":"lcr.board_review_event.v1","kind":"review_requested","event_id":"x","board_id":"board-1","created_at":"2026-11-07T12:00:00Z"}` + "\n",
 		`{"schema":"lcr.board_review_event.v1","kind":"review_requested","event_id":"x","board_id":"board-1","item_id":"LP-1"}` + "\n",
-		`{"schema":"lcr.board_review_event.v1","kind":"review_requested","event_id":"x","board_id":"board-1","item_id":"LP-1","created_at":"2027-01-01T00:00:00Z"}` + "\n",
+		f.line(control.BoardReviewRequested, "x", "LP-1", "", f.now.Add(control.BoardReviewClockSkew+time.Second)),
 		"\n",
 	}
 	f.append(strings.Join(bad, ""))
