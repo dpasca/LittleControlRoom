@@ -36,6 +36,7 @@ const (
 )
 
 type openCodeSession struct {
+	*sessionModelBinding
 	controlInput             ControlInputState
 	turnAdmission            func() (func(), error)
 	projectPath              string
@@ -297,6 +298,7 @@ func newOpenCodeSession(req LaunchRequest, notify func()) (Session, error) {
 	ensureTodoCaptureSessionKey(&req)
 	policy := req.PlaywrightPolicy.Normalize()
 	s := &openCodeSession{
+		sessionModelBinding:      req.binding,
 		turnAdmission:            turnAdmissionForLaunch(req),
 		projectPath:              req.ProjectPath,
 		preset:                   req.Preset,
@@ -397,6 +399,7 @@ func (s *openCodeSession) stateSnapshotLocked() Snapshot {
 		Model:                    s.model,
 		ModelProvider:            s.modelProvider,
 		ReasoningEffort:          s.reasoningEffort,
+		PinnedModel:              s.sessionModelBinding.pinnedModel(),
 		PendingModel:             s.pendingModel,
 		PendingReasoning:         s.pendingReasoning,
 		MCPUsage:                 exportedMCPUsageSnapshot(s.mcpUsage),
@@ -502,6 +505,10 @@ func (s *openCodeSession) SubmitInput(input Submission) error {
 	sessionID := s.sessionID
 	model := firstNonEmpty(strings.TrimSpace(s.pendingModel), strings.TrimSpace(s.model))
 	reasoning := firstNonEmpty(strings.TrimSpace(s.pendingReasoning), strings.TrimSpace(s.reasoningEffort))
+	if name, _, effort := s.sessionModelBinding.selection(); name != "" && !s.busy {
+		model = name
+		reasoning = firstNonEmptyTrimmed(effort, reasoning)
+	}
 	agent := strings.TrimSpace(s.agent)
 	s.touchLocked()
 	s.status = "Sending prompt to OpenCode..."
@@ -924,6 +931,9 @@ func (s *openCodeSession) initializeSession(parent context.Context, req LaunchRe
 		}
 	}
 
+	if err := s.sessionModelBinding.restore(sessionID); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	s.sessionID = sessionID
 	s.started = true

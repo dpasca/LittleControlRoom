@@ -349,6 +349,7 @@
       title.append(createElement("strong", "", projectName));
       title.append(createElement("span", "live-flag", session.provider_label));
       content.append(title);
+      if (session.model_status) content.append(createElement("span", "project-session-summary", session.model_status));
       content.append(createElement("span", "project-session-summary", session.summary));
       button.append(content);
 
@@ -631,6 +632,7 @@
       title.append(createElement("span", "session-short-id", session.display_id));
       if (session.live) title.append(createElement("span", "live-flag", "Live"));
       content.append(title);
+      if (session.model_status) content.append(createElement("span", "project-session-summary", session.model_status));
       content.append(createElement("span", "project-session-summary", session.summary));
       button.append(content);
 

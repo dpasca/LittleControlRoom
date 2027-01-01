@@ -19,6 +19,7 @@ const (
 )
 
 type EngineerSessionItem struct {
+	ModelStatus        string    `json:"model_status,omitempty"`
 	ID                 string    `json:"id"`
 	DisplayID          string    `json:"display_id"`
 	ProjectPath        string    `json:"project_path"`

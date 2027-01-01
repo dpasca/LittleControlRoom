@@ -49,6 +49,11 @@ Observed in most files (1913/2053 sampled files):
 
 Other line types include `response_item`, `event_msg`, `turn_context`.
 
+For a visible saved session, LCR reads the latest complete `turn_context`
+record with a valid `payload.model` in the final 1 MiB of the rollout on
+demand. If no such record is available the observed model is unknown. The
+session list never derives model pins or a user's intent from chat text.
+
 Observed structured turn lifecycle markers under `event_msg.payload.type`:
 
 - `task_started`

@@ -62,6 +62,7 @@ func (e *ForceNewSessionReusedError) Error() string {
 }
 
 type appServerSession struct {
+	*sessionModelBinding
 	controlInput              ControlInputState
 	turnAdmission             func() (func(), error)
 	projectPath               string

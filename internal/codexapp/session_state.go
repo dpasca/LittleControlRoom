@@ -36,6 +36,7 @@ func newAppServerSession(req LaunchRequest, notify func()) (Session, error) {
 		}
 	}
 	s := &appServerSession{
+		sessionModelBinding:   req.binding,
 		turnAdmission:         turnAdmissionForLaunch(req),
 		projectPath:           req.ProjectPath,
 		ephemeral:             req.ephemeral,
@@ -170,6 +171,7 @@ func (s *appServerSession) stateSnapshotLocked() Snapshot {
 		ReasoningEffort:          s.reasoningEffort,
 		ServiceTier:              tier,
 		FastMode:                 s.fastModeSnapshotLocked(),
+		PinnedModel:              s.sessionModelBinding.pinnedModel(),
 		PendingModel:             s.pendingModel,
 		PendingReasoning:         s.pendingReasoning,
 		MCPUsage:                 exportedMCPUsageSnapshot(s.mcpUsage),

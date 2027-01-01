@@ -1280,6 +1280,7 @@ func (m Model) launchEmbeddedForProjectWithOptions(p model.ProjectSummary, provi
 	req := m.embeddedLaunchRequest(p, provider, options)
 	req.ReplaceEmptySessionID = replaceEmptySessionID
 	req.PendingModel = options.modelSelection.Model
+	req.PinModel = req.PendingModel != ""
 	req.PendingReasoning = options.modelSelection.ReasoningEffort
 	if provider == codexapp.ProviderLCAgent && options.modelSelection.Model != "" {
 		if !config.LCAgentUsesSingleModel(req.LCAgentRoutePreset) {
@@ -1450,6 +1451,9 @@ func (m *Model) stageEmbeddedLCAgentSettingsCmd(projectPath string, settings con
 	projectPath = strings.TrimSpace(projectPath)
 	manager := m.codexManager
 	req := m.lcagentLaunchRequestFromSettings(projectPath, settings)
+	if settings.EmbeddedTarget(string(codexapp.ProviderLCAgent)).Follow {
+		req.PendingReasoning = ""
+	}
 	req = m.enrichEmbeddedLaunchRequest(req)
 	perfOpID := m.beginAILatencyOp("Embedded settings", projectPath, "LCAgent settings")
 	return func() tea.Msg {

@@ -1,11 +1,14 @@
 package agentquery
 
 import (
+	"context"
 	"sort"
 	"strings"
 
 	"lcroom/internal/bossrun"
+	"lcroom/internal/config"
 	"lcroom/internal/model"
+	"lcroom/internal/sessionmodel"
 )
 
 func projectReference(project model.ProjectSummary) map[string]any {
@@ -108,14 +111,24 @@ func todoRecords(todos []model.TodoItem, includeCompleted bool) []map[string]any
 	return records
 }
 
-func sessionRecords(sessions []model.SessionEvidence) []map[string]any {
+func (e *Executor) sessionPage(ctx context.Context, sessions []model.SessionEvidence, cursor string, limit int) (map[string]any, error) {
+	settings, settingsErr := config.EmbeddedModelSettings(e.configPath)
+	pins, _ := e.reader.(sessionmodel.ModelPinReader)
 	sorted := append([]model.SessionEvidence(nil), sessions...)
 	sort.SliceStable(sorted, func(i, j int) bool {
 		return sorted[i].LastEventAt.After(sorted[j].LastEventAt)
 	})
-	records := make([]map[string]any, 0, len(sorted))
-	for _, session := range sorted {
-		records = append(records, map[string]any{
+	return recordPage("sessions", sorted, cursor, limit, func(session model.SessionEvidence) map[string]any {
+		status := sessionmodel.ReadSessionModel(ctx, pins, settings, session)
+		return map[string]any{
+			"model":                  status.Actual,
+			"model_known":            status.Actual != "",
+			"chosen_model":           status.Chosen,
+			"model_scope_known":      settingsErr == nil && !status.UnknownPin,
+			"follows_model":          status.Follows && status.Pin == "" && !status.UnknownPin,
+			"model_pinned":           status.Pin != "",
+			"pinned_model":           status.Pin,
+			"model_mismatch":         status.Mismatch(),
 			"provider":               session.Source,
 			"session_id":             session.ExternalID(),
 			"project_path":           session.ProjectPath,
@@ -126,9 +139,8 @@ func sessionRecords(sessions []model.SessionEvidence) []map[string]any {
 			"latest_turn_started_at": formatTime(session.LatestTurnStartedAt),
 			"turn_state_known":       session.LatestTurnStateKnown,
 			"turn_completed":         session.LatestTurnCompleted,
-		})
-	}
-	return records
+		}
+	})
 }
 
 func assessmentRecord(assessment model.SessionClassification) map[string]any {

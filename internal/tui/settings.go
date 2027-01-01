@@ -139,11 +139,12 @@ type settingsSection struct {
 }
 
 type settingsField struct {
-	label     string
-	hint      string
-	input     textinput.Model
-	sensitive bool
-	section   settingsSectionID
+	followModel bool
+	label       string
+	hint        string
+	input       textinput.Model
+	sensitive   bool
+	section     settingsSectionID
 }
 
 type settingsPrivacyEditorState struct {
@@ -661,6 +662,17 @@ func (m Model) updateSettingsMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.moveSettingsSelection(1)
 	case "shift+tab", "up", "ctrl+p":
 		return m, m.moveSettingsSelection(-1)
+	case "alt+a":
+		if provider := settingsModelProvider(m.settingsSelected); provider != "" {
+			if m.settingsFieldValue(m.settingsSelected) == "" || (provider == codexapp.ProviderLCAgent && config.LCAgentHasBundledRoute(m.settingsFieldValue(settingsFieldLCAgentRoutePreset))) {
+				m.status = "Choose a specific launch model first"
+				return m, nil
+			}
+			field := &m.settingsFields[m.settingsSelected]
+			field.followModel = !field.followModel
+			m.status = m.settingsFieldHint(m.settingsSelected)
+		}
+		return m, nil
 	case "ctrl+s":
 		return m.saveSettingsFromFields()
 	case "e":
@@ -973,6 +985,7 @@ func (m Model) saveSettingsFromFields() (tea.Model, tea.Cmd) {
 	settings.EmbeddedOpenCodeReasoning = m.settingsFieldValue(settingsFieldEmbeddedOpenCodeReasoning)
 	settings.EmbeddedLCAgentModel = strings.TrimSpace(m.settingsFieldValue(settingsFieldLCAgentModel))
 	settings.EmbeddedLCAgentReasoning = strings.TrimSpace(m.settingsFieldValue(settingsFieldLCAgentReasoning))
+	m.applySessionModelScope(&settings)
 	settings.BossHelmReasoning = strings.TrimSpace(m.settingsFieldValue(settingsFieldBossChatReasoning))
 	settings.BossUtilityReasoning = strings.TrimSpace(m.settingsFieldValue(settingsFieldBossUtilityReasoning))
 	settings.LCAgentUtilityReasoning = strings.TrimSpace(m.settingsFieldValue(settingsFieldLCAgentUtilityReasoning))
@@ -3597,6 +3610,9 @@ func (m Model) renderSettingsFieldRow(fieldIndex int, field settingsField, selec
 				if effort := m.settingsFieldValue(effortField); effort != "" {
 					value += " / " + effort
 				}
+				if field.followModel && field.input.Value() != "" {
+					value = "All unpinned · " + value
+				}
 				row = labelStyle.Width(labelWidth).Render(label) + " " + truncateText(value, inputWidth)
 			} else if settingsFieldUsesChoicePicker(fieldIndex) {
 				row = labelStyle.Width(labelWidth).Render(label) + " " + m.renderSettingsChoiceValue(fieldIndex, selected, inputWidth)
@@ -3788,7 +3804,7 @@ func (m Model) renderSettingsActions() string {
 }
 
 func newSettingsFields(settings config.EditableSettings) []settingsField {
-	return []settingsField{
+	fields := []settingsField{
 		newSensitiveSettingsField(
 			"OpenAI API key",
 			"Shared by Project reports, Chat, and LCAgent when they use direct OpenAI API.",
@@ -4290,9 +4306,34 @@ func newSettingsFields(settings config.EditableSettings) []settingsField {
 		newSettingsField("Claude launch reasoning", "", settings.EmbeddedClaudeReasoning, 32, settingsSectionAI),
 		newSettingsField("OpenCode launch reasoning", "", settings.EmbeddedOpenCodeReasoning, 32, settingsSectionAI),
 	}
+	for i := range fields {
+		if p := settingsModelProvider(i); p != "" {
+			fields[i].followModel = settings.EmbeddedTarget(string(p)).Follow
+		}
+	}
+	return fields
 }
 
-const settingsEmbeddedModelHint = "Press Enter to choose the model and reasoning for fresh sessions. Choose Provider default to clear the saved override."
+func settingsModelProvider(index int) codexapp.Provider {
+	if index == settingsFieldLCAgentModel {
+		return codexapp.ProviderLCAgent
+	}
+	p, _ := settingsEmbeddedModelField(index)
+	return p
+}
+
+func (m Model) applySessionModelScope(s *config.EditableSettings) {
+	s.EmbeddedFollowModels = nil
+	for index, field := range m.settingsFields {
+		if p := settingsModelProvider(index); p != "" && field.followModel {
+			if t := s.EmbeddedTarget(string(p)); t.Model != "" {
+				s.EmbeddedFollowModels = append(s.EmbeddedFollowModels, t.Key(string(p)))
+			}
+		}
+	}
+}
+
+const settingsEmbeddedModelHint = "Enter chooses a launch model. alt+a includes existing unpinned sessions. ctrl+s confirms."
 
 func settingsEmbeddedModelField(field int) (codexapp.Provider, int) {
 	switch field {
@@ -4349,6 +4390,7 @@ func newPrivacyPatternsField(label, hint, value string, charLimit int, section s
 }
 
 func cloneEditableSettings(settings config.EditableSettings) config.EditableSettings {
+	settings.EmbeddedFollowModels = settings.ConfirmedModelKeys()
 	settings.AIBackend = config.ResolveAIBackend(settings.AIBackend, settings.OpenAIAPIKey)
 	settings.BossChatBackend = config.ResolveBossChatBackend(settings.BossChatBackend, settings.OpenAIAPIKey)
 	settings.BossChatModel = strings.TrimSpace(settings.BossChatModel)
@@ -4415,6 +4457,12 @@ func (m Model) settingsFieldHint(index int) string {
 		return ""
 	}
 	field := m.settingsFields[index]
+	if settingsModelProvider(index) != "" && strings.TrimSpace(field.input.Value()) != "" {
+		if field.followModel {
+			return "ctrl+s confirms all unpinned sessions, including closed ones. Busy sessions switch next turn. Effort stays. alt+a for new only."
+		}
+		return "New sessions only. Enter chooses a model. alt+a includes existing unpinned sessions. ctrl+s confirms."
+	}
 	switch index {
 	case settingsFieldMobileEnabled:
 		if strings.EqualFold(settingsChoiceOptionValueForField(settingsFieldMobileEnabled, field.input.Value()), "true") {

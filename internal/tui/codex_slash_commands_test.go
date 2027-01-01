@@ -2708,7 +2708,7 @@ func TestBuildCodexResumeChoicesSkipsForkedSubagentSessions(t *testing.T) {
 				LastEventAt: time.Date(2026, 3, 14, 9, 32, 3, 0, time.UTC),
 			},
 		},
-	}, codexapp.ProviderCodex)
+	}, codexapp.ProviderCodex, nil)
 
 	if len(choices) != 1 {
 		t.Fatalf("resume picker choices = %d, want 1 after hiding forked subagent session", len(choices))
@@ -2741,7 +2741,7 @@ func TestBuildCodexResumeChoicesAddsLCAgentContinuationHint(t *testing.T) {
 			SessionFile: fixture,
 			LastEventAt: time.Date(2026, 5, 12, 10, 0, 2, 0, time.UTC),
 		}},
-	}, codexapp.ProviderLCAgent)
+	}, codexapp.ProviderLCAgent, nil)
 
 	if len(choices) != 1 {
 		t.Fatalf("resume picker choices = %d, want 1", len(choices))

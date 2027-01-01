@@ -1396,6 +1396,10 @@ func (m *Model) openCodexSessionCmdWithVisibility(req codexapp.LaunchRequest, re
 }
 
 func (m Model) enrichEmbeddedLaunchRequest(req codexapp.LaunchRequest) codexapp.LaunchRequest {
+	// A steer must never stage a launch preference or a worker pin.
+	if req.InitialInput.ActiveWorkerKey != "" {
+		return m.enrichEmbeddedLaunchRequestBase(req)
+	}
 	if task, ok := m.agentTaskForProjectPath(req.ProjectPath); ok {
 		req = applyTaskModelToLaunch(req, task)
 	}
@@ -2214,6 +2218,7 @@ func (m *Model) handoffVisibleCodexSessionToSelectionCmd(
 	}
 	if modelSelected {
 		req.PendingModel = strings.TrimSpace(modelOption.Model)
+		req.PinModel = req.PendingModel != ""
 		req.PendingReasoning = strings.TrimSpace(reasoning)
 		if req.Provider.Normalized() == codexapp.ProviderLCAgent {
 			req.LCAgentRoutePreset = ""

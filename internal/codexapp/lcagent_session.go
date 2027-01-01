@@ -48,6 +48,7 @@ type lcagentRunOptions struct {
 }
 
 type lcagentSession struct {
+	*sessionModelBinding
 	localGuidance       string
 	controlInput        ControlInputState
 	controlSessionKey   string
@@ -227,6 +228,7 @@ func newLCAgentSession(req LaunchRequest, notify func()) (Session, error) {
 	visionModel := strings.TrimSpace(req.LCAgentVisionModel)
 	visionReasoning := strings.TrimSpace(req.LCAgentVisionReasoning)
 	session := &lcagentSession{
+		sessionModelBinding:      req.binding,
 		turnAdmission:            turnAdmissionForLaunch(req),
 		controlSessionKey:        strings.TrimSpace(req.TodoCaptureSessionKey),
 		projectPath:              strings.TrimSpace(req.ProjectPath),
@@ -290,7 +292,7 @@ func newLCAgentSession(req LaunchRequest, notify func()) (Session, error) {
 		return nil, err
 	} else if replay != nil {
 		session.applyReplay(replay)
-		if hasLaunchOverride {
+		if hasLaunchOverride && !req.useSavedEffort() {
 			session.stagePendingLaunchSelection(launchModel, modelProvider, launchReasoning)
 		}
 	}
@@ -301,6 +303,9 @@ func newLCAgentSession(req LaunchRequest, notify func()) (Session, error) {
 		if req.RequireResumeID && !exactMatch {
 			return nil, fmt.Errorf("%w: expected resumed LCAgent session %s", ErrSessionChanged, resumeID)
 		}
+	}
+	if err := session.sessionModelBinding.restore(session.threadID); err != nil {
+		return nil, err
 	}
 	if !session.started {
 		session.localGuidance, err = agentinstructions.Snapshot(req.InstructionsConfigPath)
@@ -1839,6 +1844,13 @@ func (s *lcagentSession) prepareRun(prompt, displayPrompt string, opts lcagentRu
 	autoLevel := lcagentAutoLevel(firstNonEmpty(opts.autoOverride, s.sessionAuto, s.auto))
 	pendingModel := strings.TrimSpace(s.pendingModel)
 	pendingProvider := strings.TrimSpace(s.pendingModelProvider)
+	name, route, effort := s.sessionModelBinding.selection()
+	if name != "" {
+		pendingModel, pendingProvider = name, route
+		if route != "" {
+			routePreset = ""
+		}
+	}
 	if pendingProvider != "" {
 		provider = pendingProvider
 	}
@@ -1860,7 +1872,7 @@ func (s *lcagentSession) prepareRun(prompt, displayPrompt string, opts lcagentRu
 		s.modelWarning = warning
 	}
 	s.appendModelSelectionWarningLocked()
-	pendingReasoning := strings.TrimSpace(s.pendingReasoning)
+	pendingReasoning := firstNonEmptyTrimmed(effort, s.pendingReasoning)
 	reasoningEffort := lcagentReasoningEffortForProvider(modelProvider, model, firstNonEmpty(pendingReasoning, s.reasoningEffort, lcagentRoutePresetReasoningEffort(routePreset)))
 	s.provider = provider
 	s.routePreset = routePreset
@@ -2319,6 +2331,9 @@ func (s *lcagentSession) handleEvent(line []byte) {
 		s.status = "LCAgent thread " + firstNonEmpty(threadID, id, "started")
 		s.touchLocked()
 		s.mu.Unlock()
+		if err := s.sessionModelBinding.saveNewID(threadID); err != nil {
+			s.appendAsync(TranscriptError, err.Error())
+		}
 	case "model_request_started", "model_request_progress":
 		if text := lcagentModelRequestText(event); text != "" {
 			s.mu.Lock()
@@ -4010,6 +4025,7 @@ func (s *lcagentSession) stateSnapshotLocked() Snapshot {
 		QualityPlanLastSummary:      strings.TrimSpace(s.qualityPlanLastSummary),
 		QualityPlanPhaseItems:       cloneQualityPlanPhaseSnapshots(s.qualityPlanPhaseItems),
 		ReasoningEffort:             s.reasoningEffort,
+		PinnedModel:                 s.sessionModelBinding.pinnedModel(),
 		PendingModel:                pendingModel,
 		PendingModelProvider:        pendingModelProvider,
 		PendingReasoning:            pendingReasoning,

@@ -141,6 +141,9 @@ func (s *appServerSession) start(req LaunchRequest) error {
 		}
 	}
 
+	if err := s.sessionModelBinding.restore(threadID); err != nil {
+		return err
+	}
 	var activity map[string]model.EngineerActivity
 	if req.LoadActivity != nil && resumeID == threadID {
 		queryCtx, queryCancel := context.WithTimeout(ctx, 2*time.Second)

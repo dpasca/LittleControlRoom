@@ -1621,6 +1621,9 @@ func settingsLCAgentModelPickerReasoningSelection(options []settingsChoiceOption
 
 func (m Model) renderSettingsLCAgentModelValue(fieldIndex int, selected bool, inputWidth int) string {
 	label := settingsLCAgentModelValueLabel(m.settingsDraftForInferenceStatus(), fieldIndex)
+	if fieldIndex == settingsFieldLCAgentModel && m.settingsFields[fieldIndex].followModel && m.settingsFieldValue(fieldIndex) != "" {
+		label = "All unpinned · " + label
+	}
 	value := detailValueStyle.Bold(true).Render(label + " ▼")
 	if selected {
 		value = projectListSelectedRowStyle.Render(label + " ▼")

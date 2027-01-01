@@ -337,6 +337,10 @@ func (s *appServerSession) startTurnWithInput(ctx context.Context, threadID stri
 		}
 		params.ServiceTier = latest.Tier
 	}
+	if name, _, effort := s.sessionModelBinding.selection(); name != "" {
+		pendingModel = name
+		pendingReasoning = firstNonEmptyTrimmed(effort, pendingReasoning, currentReasoning)
+	}
 	if pendingModel != "" {
 		params.Model = pendingModel
 	}

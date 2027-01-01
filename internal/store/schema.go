@@ -372,6 +372,10 @@ func (s *Store) initSchema(ctx context.Context) error {
  id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL, provider TEXT NOT NULL, owner TEXT NOT NULL,
  control_key TEXT NOT NULL DEFAULT '', request TEXT NOT NULL, session TEXT NOT NULL, message TEXT NOT NULL, url TEXT NOT NULL, since INTEGER NOT NULL,
  resolved INTEGER NOT NULL DEFAULT 0, UNIQUE(project,provider,owner,request));`,
+		`CREATE TABLE IF NOT EXISTS session_model_pins (
+ project_path TEXT NOT NULL, provider TEXT NOT NULL, session_id TEXT NOT NULL,
+ selection TEXT NOT NULL, PRIMARY KEY(project_path,provider,session_id)
+ )`,
 		`CREATE TABLE IF NOT EXISTS agent_tasks (
 			id TEXT PRIMARY KEY,
 			parent_task_id TEXT NOT NULL DEFAULT '',

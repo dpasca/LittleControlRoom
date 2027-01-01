@@ -58,11 +58,15 @@ func (m Model) prepareAgentTaskModelCmd(task model.AgentTask, cmd tea.Cmd) tea.C
 }
 
 func applyTaskModelToLaunch(req codexapp.LaunchRequest, task model.AgentTask) codexapp.LaunchRequest {
+	if !req.ForceNew && req.ResumeID != "" && task.SessionID != "" && req.ResumeID != task.SessionID {
+		return req
+	}
 	choice := task.ModelSelection
 	if req.PendingModel != "" || choice.Model == "" || choice.Provider != modelSessionSourceFromCodexProvider(req.Provider) {
 		return req
 	}
 	req.PendingModel, req.PendingReasoning = choice.Model, choice.ReasoningEffort
+	req.PinModel = true
 	if req.Provider == codexapp.ProviderLCAgent {
 		req.LCAgentRoutePreset = ""
 		if choice.ModelProvider != "" {

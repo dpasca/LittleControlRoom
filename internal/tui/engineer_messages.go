@@ -411,6 +411,11 @@ func (m Model) engineerMessageDisposition(message control.EngineerMessage) engin
 		canAccept := controlPromptCanSteerActiveEmbeddedSession(snapshot)
 		if provider == codexapp.ProviderClaudeCode && snapshot.BackgroundInputSupported {
 			canAccept = codexapp.DescribeSessionInput(snapshot).Available
+			// A queued prompt on the existing stream cannot change models.
+			// Leave ordinary mail in the durable queue until an idle boundary.
+			if target := m.currentSettingsBaseline().EmbeddedTarget(string(provider)); target.Follow && snapshot.PinnedModel == "" && snapshot.Model != target.Model {
+				canAccept = false
+			}
 		}
 		if !message.OwnerAnswer() && message.AgentTaskRevision == 0 && message.Model == "" && canAccept {
 			return engineerMessageDisposition{project: project, deliver: true, bindSessionID: targetSessionID}

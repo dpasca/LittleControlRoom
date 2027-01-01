@@ -294,6 +294,13 @@ func TestMobileSessionEndpointsMergeLiveAndRecordedSessions(t *testing.T) {
 
 	now := time.Now()
 	projectPath := "/tmp/mobile-sessions"
+	file := filepath.Join(dataDir, "recorded.jsonl")
+	if err := os.WriteFile(file, []byte(`{"type":"turn_context","payload":{"model":"previous"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveSessionModelPin(ctx, projectPath, model.SessionSourceCodex, "recorded-session", model.AgentTaskModelSelection{Provider: model.SessionSourceCodex, Model: "previous"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.UpsertProjectState(ctx, model.ProjectState{
 		Path:          projectPath,
 		Name:          "Mobile sessions",
@@ -305,6 +312,7 @@ func TestMobileSessionEndpointsMergeLiveAndRecordedSessions(t *testing.T) {
 		Sessions: []model.SessionEvidence{{
 			Source:               model.SessionSourceCodex,
 			SessionID:            "codex:recorded-session",
+			SessionFile:          file,
 			RawSessionID:         "recorded-session",
 			ProjectPath:          projectPath,
 			Format:               "modern",
@@ -319,6 +327,7 @@ func TestMobileSessionEndpointsMergeLiveAndRecordedSessions(t *testing.T) {
 	cfg := config.Default()
 	cfg.DataDir = dataDir
 	cfg.DBPath = dbPath
+	cfg.EmbeddedCodexModel = "next"
 	svc := service.New(cfg, st, events.NewBus(), nil)
 	handler := New(svc).WithLiveSessions(fakeLiveSessionSource{
 		ok: true,
@@ -350,6 +359,9 @@ func TestMobileSessionEndpointsMergeLiveAndRecordedSessions(t *testing.T) {
 	}
 	if got, want := len(list.Sessions), 2; got != want {
 		t.Fatalf("session count = %d, want %d", got, want)
+	}
+	if !strings.Contains(list.Sessions[0].ModelStatus, "differs from next") || !strings.Contains(list.Sessions[1].ModelStatus, "pinned") || list.Sessions[1].Model != "previous" {
+		t.Fatalf("session models: %+v", list.Sessions)
 	}
 	if !list.Sessions[0].Live || list.Sessions[0].ID != "codex:live-session" {
 		t.Fatalf("first session = %#v, want live session", list.Sessions[0])

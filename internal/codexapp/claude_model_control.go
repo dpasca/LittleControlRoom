@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+func (s *claudeCodeSession) applyFollowModelLocked() {
+	name, _, effort := s.sessionModelBinding.selection()
+	if name == "" {
+		return
+	}
+	if name != s.modelChoice || s.pendingModel != "" {
+		s.pendingModel = name
+	}
+	if effort != "" && effort != s.reasoningEffort {
+		s.pendingReasoning = effort
+	}
+}
+
 type claudeModelControl struct {
 	requestID string
 	model     string

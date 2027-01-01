@@ -121,6 +121,18 @@ func TestEngineerMessageCanReachManagedClaudeWithRunningWorker(t *testing.T) {
 	if got := m.engineerMessageDisposition(message); !got.deliver || got.wait || got.failure != nil {
 		t.Fatalf("responsive parent rejected: %#v", got)
 	}
+	settings := m.currentSettingsBaseline()
+	settings.EmbeddedClaudeModel = "next"
+	settings.EmbeddedFollowModels = []string{settings.EmbeddedTarget("claude_code").Key("claude_code")}
+	m.settingsBaseline = &settings
+	live.snapshot.Model = "previous"
+	if got := m.engineerMessageDisposition(message); !got.wait || got.waitReason != "recipient-busy" {
+		t.Fatalf("would queue mail on a stream due to change models: %#v", got)
+	}
+	live.snapshot.PinnedModel = "previous"
+	if got := m.engineerMessageDisposition(message); !got.deliver {
+		t.Fatalf("pinned stream delayed: %#v", got)
+	}
 	message.AgentTaskRevision = 1
 	message.AgentTaskID = "agt_review"
 	if got := m.engineerMessageDisposition(message); !got.wait || got.waitReason != "recipient-busy" || !strings.Contains(got.waitStatus, "idle") {

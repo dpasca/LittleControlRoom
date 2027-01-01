@@ -64,6 +64,7 @@ type AppConfig struct {
 	EmbeddedLCAgentModel      string
 	EmbeddedLCAgentReasoning  string
 	OpenCodeModelTier         string
+	EmbeddedFollowModels      []string
 	RecentCodexModels         []string
 	RecentClaudeModels        []string
 	RecentOpenCodeModels      []string
@@ -263,6 +264,7 @@ type fileConfig struct {
 	EmbeddedLCAgentModel      *string                  `toml:"embedded_lcagent_model"`
 	EmbeddedLCAgentReasoning  *string                  `toml:"embedded_lcagent_reasoning_effort"`
 	OpenCodeModelTier         *string                  `toml:"opencode_model_tier"`
+	EmbeddedFollowModels      *[]string                `toml:"embedded_follow_models"`
 	RecentCodexModels         *[]string                `toml:"recent_codex_models"`
 	RecentClaudeModels        *[]string                `toml:"recent_claude_models"`
 	RecentOpenCodeModels      *[]string                `toml:"recent_opencode_models"`
@@ -771,6 +773,9 @@ func applyConfigFile(cfg *AppConfig) error {
 	applyOptionalTrimmedString(&cfg.EmbeddedLCAgentModel, fc.EmbeddedLCAgentModel)
 	applyOptionalTrimmedString(&cfg.EmbeddedLCAgentReasoning, fc.EmbeddedLCAgentReasoning)
 	applyOptionalTrimmedString(&cfg.OpenCodeModelTier, fc.OpenCodeModelTier)
+	if fc.EmbeddedFollowModels != nil {
+		cfg.EmbeddedFollowModels = trimStrings(*fc.EmbeddedFollowModels)
+	}
 	if fc.RecentCodexModels != nil {
 		cfg.RecentCodexModels = trimStrings(*fc.RecentCodexModels)
 	}

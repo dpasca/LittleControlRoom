@@ -15,6 +15,7 @@ import (
 	"lcroom/internal/codexapp"
 	"lcroom/internal/model"
 	"lcroom/internal/sessionclassify"
+	"lcroom/internal/sessionmodel"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -28,6 +29,7 @@ const (
 )
 
 type codexSessionChoice struct {
+	ModelStatus  sessionmodel.SessionModelStatus
 	ProjectPath  string
 	ProjectName  string
 	SessionID    string
@@ -249,6 +251,7 @@ func (m Model) loadCodexResumeChoicesCmd(projectPath string, provider codexapp.P
 	ctx := m.ctx
 	svc := m.svc
 	currentDetail := m.detail
+	settings := m.currentSettingsBaseline()
 	projectPath = strings.TrimSpace(projectPath)
 	provider = provider.Normalized()
 	return func() tea.Msg {
@@ -272,7 +275,13 @@ func (m Model) loadCodexResumeChoicesCmd(projectPath string, provider codexapp.P
 				err:         fmt.Errorf("embedded session store unavailable"),
 			}
 		}
-		choices := buildCodexResumeChoices(ctx, detail, provider)
+		var pins sessionmodel.ModelPinReader
+		if svc != nil && svc.Store() != nil {
+			pins = svc.Store()
+		}
+		choices := buildCodexResumeChoices(ctx, detail, provider, func(s model.SessionEvidence) sessionmodel.SessionModelStatus {
+			return sessionmodel.ReadSessionModel(ctx, pins, settings, s)
+		})
 		return codexResumeChoicesMsg{
 			projectPath: projectPath,
 			provider:    provider,
@@ -281,7 +290,7 @@ func (m Model) loadCodexResumeChoicesCmd(projectPath string, provider codexapp.P
 	}
 }
 
-func buildCodexResumeChoices(ctx context.Context, detail model.ProjectDetail, provider codexapp.Provider) []codexSessionChoice {
+func buildCodexResumeChoices(ctx context.Context, detail model.ProjectDetail, provider codexapp.Provider, readModel func(model.SessionEvidence) sessionmodel.SessionModelStatus) []codexSessionChoice {
 	project := detail.Summary
 	choices := make([]codexSessionChoice, 0, len(detail.Sessions))
 	for _, session := range detail.Sessions {
@@ -319,6 +328,9 @@ func buildCodexResumeChoices(ctx context.Context, detail model.ProjectDetail, pr
 		}
 		if choice.Summary == "" {
 			choice.Summary = "Saved " + provider.Label() + " session"
+		}
+		if readModel != nil {
+			choice.ModelStatus = readModel(session)
 		}
 		enrichLCAgentResumeChoice(&choice, session)
 		choices = append(choices, choice)
@@ -941,6 +953,9 @@ func (m Model) renderCodexPickerRow(choice codexSessionChoice, selected bool, wi
 	}
 	available := max(16, width-lipgloss.Width(left)-lipgloss.Width(right)-6)
 	label := m.codexPickerPrimaryLabel(choice)
+	if m.codexPickerKind == codexPickerKindResume {
+		label = choice.ModelStatus.Label() + "  " + label
+	}
 	labelCell := fitStyledWidth(fitFooterWidth(label, available), available)
 	row := fmt.Sprintf("  %s  %s  %s", left, labelCell, right)
 	if m.codexPickerKind != codexPickerKindResume && strings.TrimSpace(choice.Summary) != "" {
@@ -1064,6 +1079,13 @@ func (m Model) mergeCurrentResumeChoice(choices []codexSessionChoice) []codexSes
 			if choice.LastActivity.After(mergedCurrent.LastActivity) {
 				mergedCurrent.LastActivity = choice.LastActivity
 			}
+			if mergedCurrent.ModelStatus.Actual == "" {
+				mergedCurrent.ModelStatus.Actual = choice.ModelStatus.Actual
+			}
+			if mergedCurrent.ModelStatus.Pin == "" {
+				mergedCurrent.ModelStatus.Pin = choice.ModelStatus.Pin
+			}
+			mergedCurrent.ModelStatus.Resolved = choice.ModelStatus.Resolved
 			mergedCurrent.Latest = mergedCurrent.Latest || choice.Latest
 			mergedCurrent.Missing = choice.Missing
 			continue
@@ -1131,7 +1153,9 @@ func (m Model) currentResumeChoice() (codexSessionChoice, bool) {
 	if summary == "" {
 		summary = pickerSummaryForLiveSnapshot(snapshot)
 	}
+	status := snapshot.SessionModelStatus(m.currentSettingsBaseline())
 	return codexSessionChoice{
+		ModelStatus:  status,
 		ProjectPath:  projectPath,
 		ProjectName:  projectNameForPicker(project, projectPath),
 		SessionID:    sessionID,

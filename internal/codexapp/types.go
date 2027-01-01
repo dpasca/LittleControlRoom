@@ -627,6 +627,7 @@ type BackgroundTaskSnapshot struct {
 }
 
 type Snapshot struct {
+	PinnedModel  string
 	ControlInput ControlInputState
 	// ControlSessionKey identifies the host control channel, not a provider transcript.
 	ControlSessionKey         string
@@ -778,6 +779,8 @@ type Session interface {
 }
 
 type LaunchRequest struct {
+	PinModel        bool // explicit per-conversation choice, never a launch default
+	binding         *sessionModelBinding
 	RequireLiveIdle bool
 	// RequireLiveSession prevents a project-directed message from launching or
 	// replacing a conversation if its selected recipient disappears.
@@ -1035,6 +1038,7 @@ func sessionStateSnapshot(session Session) Snapshot {
 // call provider session methods while holding it: providers can notify the
 // manager with their state lock held. Project lifecycle operations use opLocks.
 type Manager struct {
+	models                  sessionModels
 	turnAdmission           TurnAdmission
 	mu                      sync.Mutex
 	shutdownMu              sync.Mutex
@@ -1377,6 +1381,11 @@ func (m *Manager) Open(req LaunchRequest) (Session, bool, error) {
 				return nil, true, err
 			}
 		}
+		if req.PinModel && req.PendingModel != "" {
+			if err := SetSessionModelPin(existing, req.modelPin()); err != nil {
+				return nil, true, err
+			}
+		}
 		if initialInput := launchRequestInitialInput(req); !initialInput.Empty() {
 			if err := submitLaunchRequestInput(existing, req, initialInput); err != nil {
 				return nil, true, err
@@ -1402,6 +1411,7 @@ func (m *Manager) Open(req LaunchRequest) (Session, bool, error) {
 	defer unlockAdmission()
 	// A cold wake must prove the restored thread is idle and exact before
 	// the provider sees any duty. Keep the launch admission through submission.
+	m.bindSessionModel(&req)
 	openRequest := req
 	if req.RequireExactIdleThread {
 		if err := req.SubmissionCheck(); err != nil {

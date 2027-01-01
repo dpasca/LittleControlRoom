@@ -64,6 +64,7 @@ type EditableSettings struct {
 	EmbeddedLCAgentModel      string
 	EmbeddedLCAgentReasoning  string
 	OpenCodeModelTier         string
+	EmbeddedFollowModels      []string
 	RecentCodexModels         []string
 	RecentClaudeModels        []string
 	RecentOpenCodeModels      []string
@@ -151,6 +152,7 @@ func EditableSettingsFromAppConfig(cfg AppConfig) EditableSettings {
 		EmbeddedLCAgentModel:      cfg.EmbeddedLCAgentModel,
 		EmbeddedLCAgentReasoning:  cfg.EmbeddedLCAgentReasoning,
 		OpenCodeModelTier:         cfg.OpenCodeModelTier,
+		EmbeddedFollowModels:      append([]string(nil), cfg.EmbeddedFollowModels...),
 		RecentCodexModels:         append([]string(nil), cfg.RecentCodexModels...),
 		RecentClaudeModels:        append([]string(nil), cfg.RecentClaudeModels...),
 		RecentOpenCodeModels:      append([]string(nil), cfg.RecentOpenCodeModels...),
@@ -952,6 +954,13 @@ func renderEditableSettings(settings EditableSettings) string {
 	}
 	lines = append(lines, "]")
 	lines = append(lines, "")
+	if keys := settings.ConfirmedModelKeys(); len(keys) > 0 {
+		lines = append(lines, "embedded_follow_models = [")
+		for _, key := range keys {
+			lines = append(lines, "  "+strconv.Quote(key)+",")
+		}
+		lines = append(lines, "]")
+	}
 	if value := strings.TrimSpace(settings.EmbeddedCodexModel); value != "" {
 		lines = append(lines, fmt.Sprintf("embedded_codex_model = %s", strconv.Quote(value)))
 	}

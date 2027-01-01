@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"lcroom/internal/codexapp"
+	"lcroom/internal/config"
 	"lcroom/internal/model"
+	"lcroom/internal/sessionmodel"
 	"lcroom/internal/uisurface"
 )
 
@@ -92,12 +94,17 @@ func (s *Server) WithLiveSessions(source LiveSessionSource) *Server {
 
 func (s *Server) mobileDashboardLiveSessions(projects []uisurface.ProjectItem, now time.Time) []uisurface.EngineerSessionItem {
 	items := make([]uisurface.EngineerSessionItem, 0)
+	var settings config.EditableSettings
+	if s.svc != nil {
+		settings = config.EditableSettingsFromAppConfig(s.svc.Config())
+	}
 	for _, project := range projects {
 		snapshot, ok := s.liveSessionSnapshot(project.Path)
 		if !ok || snapshot.Closed || snapshot.Phase == codexapp.SessionPhaseClosed {
 			continue
 		}
 		item := uisurface.BuildLiveEngineerSession(snapshot, now)
+		item.ModelStatus = snapshot.SessionModelStatus(settings).Label()
 		item.ProjectName = project.Name
 		items = append(items, item)
 	}
@@ -141,10 +148,12 @@ func (s *Server) handleMobileProjectSessions(w http.ResponseWriter, r *http.Requ
 	}
 
 	now := time.Now()
+	settings := config.EditableSettingsFromAppConfig(s.svc.Config())
 	items := make([]uisurface.EngineerSessionItem, 0, min(len(detail.Sessions)+1, mobileRecordedSessionLimit+1))
 	seen := make(map[string]struct{})
 	if snapshot, ok := s.liveSessionSnapshot(projectPath); ok {
 		item := uisurface.BuildLiveEngineerSession(snapshot, now)
+		item.ModelStatus = snapshot.SessionModelStatus(settings).Label()
 		items = append(items, item)
 		seen[item.ID] = struct{}{}
 	}
@@ -163,6 +172,8 @@ func (s *Server) handleMobileProjectSessions(w http.ResponseWriter, r *http.Requ
 			continue
 		}
 		item := uisurface.BuildRecordedEngineerSession(evidence, mobileSessionClassification(classificationByID, evidence), now)
+		status := sessionmodel.ReadSessionModel(r.Context(), s.svc.Store(), settings, evidence)
+		item.Model, item.ModelStatus = status.Actual, status.Label()
 		items = append(items, item)
 		seen[item.ID] = struct{}{}
 	}

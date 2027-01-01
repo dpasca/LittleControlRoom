@@ -77,6 +77,7 @@ const (
 )
 
 type claudeCodeSession struct {
+	*sessionModelBinding
 	controlInput             ControlInputState
 	engineerCompletion       claudeEngineerCompletion
 	turnAdmission            func() (func(), error)
@@ -387,6 +388,7 @@ func newClaudeCodeSession(req LaunchRequest, notify func()) (Session, error) {
 	}
 
 	s := &claudeCodeSession{
+		sessionModelBinding:      req.binding,
 		managedStream:            claudecli.SupportsManagedStream(context.Background()),
 		turnAdmission:            turnAdmissionForLaunch(req),
 		projectPath:              req.ProjectPath,
@@ -438,6 +440,10 @@ func newClaudeCodeSession(req LaunchRequest, notify func()) (Session, error) {
 		}
 	}
 
+	if s.started && req.useSavedEffort() {
+		s.pendingReasoning = ""
+		s.modelChoice, s.modelChoiceSet = "", false
+	}
 	s.savedInputs, err = loadClaudeSavedInputs(s.dataDir, s.projectPath, s.sessionID)
 	if err != nil {
 		_ = approvalServer.Close()
@@ -464,6 +470,10 @@ func newClaudeCodeSession(req LaunchRequest, notify func()) (Session, error) {
 	}
 	s.updateStatusLocked()
 	s.mu.Unlock()
+	if err := s.sessionModelBinding.restore(s.sessionID); err != nil {
+		_ = approvalServer.Close()
+		return nil, err
+	}
 	if !s.started && s.sessionID == "" {
 		if err := s.mcpOptions.stageGuidance(req.InstructionsConfigPath); err != nil {
 			_ = approvalServer.Close()
@@ -575,6 +585,7 @@ func (s *claudeCodeSession) stateSnapshotLocked() Snapshot {
 		OutputStyle:              s.outputStyle,
 		PendingOutputStyle:       s.pendingOutputStyle,
 		AvailableOutputStyles:    append([]claudestyle.Option(nil), s.availableStyles...),
+		PinnedModel:              s.sessionModelBinding.pinnedModel(),
 		PendingModel:             concreteClaudeModel(s.pendingModel),
 		PendingReasoning:         s.pendingReasoning,
 		MCPUsage:                 exportedMCPUsageSnapshot(s.mcpUsage),
@@ -760,6 +771,13 @@ func (s *claudeCodeSession) submitInput(input Submission, mode claudeSubmissionM
 		if err := s.submissionStateErrorLocked(mode, compactCommand); err != nil {
 			s.mu.Unlock()
 			return err
+		}
+	}
+	if mode == claudeSubmissionNormal && !s.busy {
+		s.applyFollowModelLocked()
+		if name, _, _ := s.sessionModelBinding.selection(); name != "" && name != s.modelChoice && s.cmd != nil && !s.canApplyClaudeModelToRetainedStreamLocked() {
+			s.mu.Unlock()
+			return fmt.Errorf("Claude Code cannot switch models until the current stream settles")
 		}
 	}
 	if mode == claudeSubmissionNormal && s.canApplyClaudeModelToRetainedStreamLocked() {
@@ -2173,6 +2191,7 @@ func (s *claudeCodeSession) handleClaudeStdoutLine(line string) {
 		return
 	}
 
+	var newSessionID string
 	var stdinToClose io.WriteCloser
 	refreshPlanUsage := false
 	s.mu.Lock()
@@ -2212,6 +2231,7 @@ func (s *claudeCodeSession) handleClaudeStdoutLine(line string) {
 			}
 		case "init":
 			if sessionID := strings.TrimSpace(env.SessionID); sessionID != "" {
+				newSessionID = sessionID
 				s.sessionID = sessionID
 				s.sessionFile = claudeSessionFilePath(s.claudeHome, s.projectPath, sessionID)
 				s.started = true
@@ -2315,6 +2335,11 @@ func (s *claudeCodeSession) handleClaudeStdoutLine(line string) {
 	s.mu.Unlock()
 	if stdinToClose != nil {
 		_ = stdinToClose.Close()
+	}
+	if err := s.sessionModelBinding.saveNewID(newSessionID); err != nil {
+		s.mu.Lock()
+		s.appendSystemErrorLocked(err.Error())
+		s.mu.Unlock()
 	}
 	if refreshPlanUsage {
 		s.scheduleClaudePlanUsageRefresh(true)

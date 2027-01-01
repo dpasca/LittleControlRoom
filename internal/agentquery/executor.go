@@ -432,8 +432,12 @@ func (e *Executor) projectDetail(ctx context.Context, raw json.RawMessage) (map[
 
 	todos := todoRecords(detail.Todos, args.IncludeCompleted)
 	todos, todosTruncated := take(todos, todoLimit)
-	sessions := sessionRecords(detail.Sessions)
-	sessions, sessionsTruncated := take(sessions, sessionLimit)
+	page, err := e.sessionPage(ctx, detail.Sessions, "", sessionLimit)
+	if err != nil {
+		return nil, err
+	}
+	sessions := page["sessions"].([]map[string]any)
+	sessionsTruncated := page["truncated"].(bool)
 	reasons := make([]map[string]any, 0, len(detail.Reasons))
 	for _, reason := range detail.Reasons {
 		reasons = append(reasons, map[string]any{
@@ -442,8 +446,17 @@ func (e *Executor) projectDetail(ctx context.Context, raw json.RawMessage) (map[
 			"weight": reason.Weight,
 		})
 	}
+	project := projectSummaryRecord(detail.Summary)
+	if last, ok := project["latest_session"].(map[string]any); ok {
+		for _, row := range sessions {
+			if row["session_id"] == last["session_id"] && row["provider"] == last["provider"] {
+				project["latest_session"] = row
+				break
+			}
+		}
+	}
 	result := map[string]any{
-		"project":            projectSummaryRecord(detail.Summary),
+		"project":            project,
 		"run_command":        clip(detail.Summary.RunCommand, 1000),
 		"attention_reasons":  reasons,
 		"todos":              todos,
@@ -524,7 +537,7 @@ func (e *Executor) sessionList(ctx context.Context, raw json.RawMessage) (map[st
 	if !e.projectVisible(detail.Summary) {
 		return nil, errors.New("project became hidden by the private-category disclosure policy")
 	}
-	result, err := pageResult("sessions", sessionRecords(detail.Sessions), args.Cursor, args.Limit)
+	result, err := e.sessionPage(ctx, detail.Sessions, args.Cursor, args.Limit)
 	if err != nil {
 		return nil, err
 	}

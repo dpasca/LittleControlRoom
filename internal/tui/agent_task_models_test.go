@@ -1,9 +1,10 @@
 package tui
 
 import (
-	tea "github.com/charmbracelet/bubbletea"
 	"testing"
 	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
 
 	bossui "lcroom/internal/boss"
 	"lcroom/internal/codexapp"
@@ -85,6 +86,14 @@ func TestTaskModelChoiceSurvivesLaunchAndRestart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			pin, err := reopened.SessionModelPin(ctx, task.WorkspacePath, task.Provider, "worker-thread")
+			if err != nil || pin.Model != selection.Model || pin.ReasoningEffort != "low" {
+				t.Fatalf("delegation pin lost across restart: %+v, %v", pin, err)
+			}
+			other := applyTaskModelToLaunch(codexapp.LaunchRequest{Provider: provider, ResumeID: "different-thread"}, task)
+			if other.PinModel || other.PendingModel != "" {
+				t.Fatal("delegation pin crossed sessions")
+			}
 			manager = codexapp.NewManagerWithFactory(factory)
 			m = Model{ctx: ctx, svc: svc, codexManager: manager, openAgentTasks: []model.AgentTask{task}, embeddedModelPrefs: map[codexapp.Provider]embeddedModelPreference{provider: {Model: "even-more-expensive", Reasoning: "high"}}}
 			continuation := control.AgentTaskContinueInput{TaskID: task.ID, Provider: control.ProviderAuto, SessionMode: control.SessionModeResumeOrNew, Prompt: "Fix the review finding"}
@@ -100,7 +109,7 @@ func TestTaskModelChoiceSurvivesLaunchAndRestart(t *testing.T) {
 			updated, cmd = outcome.model.applyBossAgentTaskContinueLoaded(loaded)
 			m = updated.(Model)
 			assertTaskLaunchSucceeded(t, cmd)
-			if len(requests) != 2 || requests[1].PendingModel != selection.Model || requests[1].PendingReasoning != "low" || requests[1].ResumeID != "worker-thread" || requests[1].ForceNew {
+			if len(requests) != 2 || !requests[0].PinModel || !requests[1].PinModel || requests[1].PendingModel != selection.Model || requests[1].PendingReasoning != "low" || requests[1].ResumeID != "worker-thread" || requests[1].ForceNew {
 				t.Fatalf("resume did not retain selection: %#v", requests)
 			}
 			if provider == codexapp.ProviderLCAgent && (requests[1].LCAgentProvider != "zai" || len(requests[1].LCAgentWritableRoots) != 1 || requests[1].LCAgentWritableRoots[0] != repo) {

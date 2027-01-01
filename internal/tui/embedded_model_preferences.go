@@ -185,7 +185,8 @@ func (m Model) applyEmbeddedModelPreference(req codexapp.LaunchRequest) codexapp
 	if req.PendingModel != "" || req.PendingReasoning != "" {
 		return req
 	}
-	// The default is for fresh sessions only; a resumed session keeps its own model.
+	// A resume restores its own effort. Confirmed model changes are resolved
+	// at the provider turn boundary, including already-open sessions.
 	if !req.ForceNew && strings.TrimSpace(req.ResumeID) != "" {
 		return req
 	}

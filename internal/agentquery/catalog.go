@@ -245,7 +245,7 @@ func Capabilities() []Capability {
 			QuerySessionList,
 			DomainProject,
 			ScopeProject,
-			"List bounded persisted session metadata for one visible project without transcript text or artifact paths.",
+			"List visible sessions with last observed model, chosen model, follow scope, pin and mismatch. No transcript text or artifact paths.",
 			SensitivityMetadata,
 			pagedSchema(map[string]any{
 				"project_path": stringProperty("Exact project path. Defaults to the originating project.", 1),

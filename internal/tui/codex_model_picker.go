@@ -12,6 +12,7 @@ import (
 	"lcroom/internal/control"
 	"lcroom/internal/fuzzyfilter"
 	"lcroom/internal/lcagent/modeladapter"
+	"lcroom/internal/model"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -776,6 +777,31 @@ func (m Model) updateCodexModelPickerMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if state == nil {
 		return m, nil
 	}
+	if state.Target == codexModelPickerTargetLeader && state.ControlInvocation == nil && msg.String() == "alt+f" {
+		path, manager := m.codexVisibleProject, m.codexManager
+		snapshot, ok := m.currentCodexSnapshot()
+		if !ok || manager == nil {
+			return m, nil
+		}
+		if task, found := m.agentTaskForProjectPath(path); found && task.ModelSelection.Model != "" {
+			m.status = "The delegated task controls this model"
+			return m, nil
+		}
+		m.closeCodexModelPicker("Removing session model pin…")
+		return m, func() tea.Msg {
+			session, ok := manager.Session(path)
+			if !ok {
+				return codexActionMsg{projectPath: path, err: codexapp.ErrSessionChanged}
+			}
+			if current := session.Snapshot(); current.ThreadID != snapshot.ThreadID || embeddedProvider(current) != embeddedProvider(snapshot) {
+				return codexActionMsg{projectPath: path, err: codexapp.ErrSessionChanged}
+			}
+			if err := codexapp.SetSessionModelPin(session, nil); err != nil {
+				return codexActionMsg{projectPath: path, err: err}
+			}
+			return codexActionMsg{projectPath: path, status: "Session unpinned. Saved model scope applies next turn."}
+		}
+	}
 	if state.ControlInvocation != nil && (msg.String() == "esc" || (!state.Loading && len(state.Models) == 0)) {
 		return m.cancelControlModelPicker(errControlModelPickerCanceled)
 	}
@@ -1203,7 +1229,7 @@ func (m Model) applyCodexModelPickerSelection() (tea.Model, tea.Cmd) {
 			}
 			m.settingsFields[m.settingsSelected].input.SetValue(strings.TrimSpace(modelOption.Model))
 			m.settingsFields[effortField].input.SetValue(effort)
-			m.closeCodexModelPicker("Press ctrl+s to save the launch default")
+			m.closeCodexModelPicker("alt+a toggles all unpinned sessions · ctrl+s confirms the launch default")
 			return m, nil
 		case codexModelPickerTargetNewTask:
 			return m.applyNewTaskModelPickerSelection(modelOption, effort)
@@ -1247,6 +1273,9 @@ func (m Model) applyCodexModelPickerSelection() (tea.Model, tea.Cmd) {
 				err:          errors.New("embedded session unavailable"),
 			}
 		}
+		if current := session.Snapshot(); current.ThreadID != snapshot.ThreadID || embeddedProvider(current) != provider {
+			return codexActionMsg{projectPath: projectPath, perfOpID: perfOpID, perfDuration: time.Since(startedAt), err: codexapp.ErrSessionChanged}
+		}
 		if provider == codexapp.ProviderLCAgent && modelProvider != "" {
 			if staged, ok := session.(interface {
 				StageModelProviderOverride(string, string, string) error
@@ -1274,6 +1303,12 @@ func (m Model) applyCodexModelPickerSelection() (tea.Model, tea.Cmd) {
 				perfOpID:     perfOpID,
 				perfDuration: time.Since(startedAt),
 				err:          err,
+			}
+		}
+		if modelName != "" {
+			pin := model.AgentTaskModelSelection{Provider: modelSessionSourceFromCodexProvider(provider), Model: modelName, ModelProvider: modelProvider, ReasoningEffort: effort}
+			if err := codexapp.SetSessionModelPin(session, &pin); err != nil {
+				return codexActionMsg{projectPath: projectPath, err: err}
 			}
 		}
 		status := "Embedded model set to " + modelLabel
@@ -1340,6 +1375,12 @@ func (m Model) applyPrelaunchModelPickerSelection(modelOption codexapp.ModelOpti
 	if provider == codexapp.ProviderLCAgent && modelName != "" && modelProvider != "" && !m.lcagentModelProviderReady(modelProvider) {
 		return m.openCodexLCAgentProviderSetup(modelOption, effort)
 	}
+	// This picker edits the launch default. Changing a confirmed provider-wide
+	// target needs an explicit scope review in Settings.
+	if t := m.currentSettingsBaseline().EmbeddedTarget(string(provider)); t.Follow && (t.Model != modelName || t.Route != modelProvider && provider == codexapp.ProviderLCAgent) {
+		m.closeCodexModelPicker("Model unchanged. Change the shared model in Settings → Providers & Models, or pin a session with /model.")
+		return m, nil
+	}
 	m.closeCodexModelPicker("")
 	if modelName == "" {
 		m.clearEmbeddedModelPreference(provider)
@@ -1397,6 +1438,9 @@ func (m Model) renderCodexModelPickerContent(width, maxHeight int) string {
 		return strings.Join(header, "\n")
 	}
 
+	if state.Target == codexModelPickerTargetLeader {
+		header = append(header, commandPaletteHintStyle.Render("Enter pins this session · alt+f removes a user pin"))
+	}
 	if state.Target.prelaunch() && state.Target != codexModelPickerTargetSettings {
 		current := m.embeddedModelLabelForProject("", m.codexModelPickerProvider())
 		if current != "" {

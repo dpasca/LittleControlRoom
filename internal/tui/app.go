@@ -877,6 +877,11 @@ func NewWithManagers(ctx context.Context, svc *service.Service, codexManager *co
 	codexViewport := viewport.New(0, 0)
 	initialConfig := svc.Config()
 	initialSettings := config.EditableSettingsFromAppConfig(initialConfig)
+	if st := svc.Store(); st != nil {
+		codexManager.ConfigureSessionModels(st, initialSettings)
+	} else {
+		codexManager.ConfigureSessionModels(nil, initialSettings)
+	}
 	settingsBaseline := cloneEditableSettings(initialSettings)
 	homeDir, _ := os.UserHomeDir()
 
@@ -3344,6 +3349,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.excludeProjectPatterns = append([]string(nil), msg.settings.ExcludeProjectPatterns...)
 		m.privacyPatterns = append([]string(nil), msg.settings.PrivacyPatterns...)
 		m.embeddedModelPrefs = embeddedModelPreferencesFromSettings(msg.settings)
+		m.codexManager.UpdateSessionModels(msg.settings)
 		m.hideReasoningSections = msg.settings.HideReasoningSections
 		m.settingsMode = false
 		m.status = fmt.Sprintf("Settings saved to %s. Filters, API keys, local endpoint/model overrides, Codex launch mode, and browser automation policy are applying in the background now. Scan timing updates immediately.", msg.path)
@@ -3404,6 +3410,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.settingsBaseline = &saved
 		m.settingsConfigPath = strings.TrimSpace(msg.path)
 		m.embeddedModelPrefs = embeddedModelPreferencesFromSettings(msg.settings)
+		m.codexManager.UpdateSessionModels(msg.settings)
 		m.setupSnapshot.Selected = msg.settings.AIBackend
 		m.setupMode = false
 		m.status = fmt.Sprintf("AI setup saved to %s. %s is now selected.", msg.path, msg.settings.AIBackend.Label())
@@ -3434,6 +3441,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.settingsBaseline = &saved
 		m.settingsConfigPath = strings.TrimSpace(msg.path)
 		m.embeddedModelPrefs = embeddedModelPreferencesFromSettings(msg.settings)
+		m.codexManager.UpdateSessionModels(msg.settings)
 		return m, nil
 	case claudeOutputStyleSavedMsg:
 		if msg.err != nil {
