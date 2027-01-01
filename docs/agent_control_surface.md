@@ -660,6 +660,10 @@ The host applies the change atomically only if the role still matches, so stale
 proposals cannot affect a replacement. A role grants discovery only. Flow,
 states and limits: `docs/responsibility_discovery.md`.
 
+Recurring checks grant no command prefixes or tool access. See the
+[offline reader candidate](scheduled_reader.md) for a separate, test-only
+design for scheduled reads.
+
 ## Intentional continuation after an action
 
 `propose_control_operation` accepts optional `resume_on_success: true` for

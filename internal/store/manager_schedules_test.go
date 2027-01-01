@@ -19,6 +19,11 @@ func managerScheduleFixture(t *testing.T) (*Store, string, control.ManagerSchedu
 
 func managerRoleFixture(t *testing.T, name string) (*Store, string, control.ManagerScheduleInput, time.Time) {
 	t.Helper()
+	return managerRoleFixtureAt(t, name, time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC))
+}
+
+func managerRoleFixtureAt(t *testing.T, name string, now time.Time) (*Store, string, control.ManagerScheduleInput, time.Time) {
+	t.Helper()
 	db := filepath.Join(t.TempDir(), "schedule.sqlite")
 	st, err := Open(db)
 	if err != nil {
@@ -27,7 +32,6 @@ func managerRoleFixture(t *testing.T, name string) (*Store, string, control.Mana
 	t.Cleanup(func() { _ = st.Close() })
 	ctx := context.Background()
 	project := t.TempDir()
-	now := time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC)
 	if err := st.UpsertProjectState(ctx, model.ProjectState{Path: project, Name: "Integration", PresentOnDisk: true, InScope: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +166,7 @@ func TestManagerScheduleDowntimeAndUncertainDelivery(t *testing.T) {
 }
 
 func TestManagerScheduleStopsAndRechecksAuthority(t *testing.T) {
-	for _, change := range []string{"pause", "cancel", "interrupt", "revoke", "wrong_target", "expiry", "changed_duty", "changed_resume", "changed_role"} {
+	for _, change := range []string{"pause", "cancel", "interrupt", "revoke", "wrong_target", "expiry", "changed_duty", "changed_resume", "changed_role", "command_prefix", "tool_grant"} {
 		t.Run(change, func(t *testing.T) {
 			ctx := context.Background()
 			st, _, spec, now := managerScheduleFixture(t)
@@ -204,6 +208,10 @@ func TestManagerScheduleStopsAndRechecksAuthority(t *testing.T) {
 				message.Prompt = "different"
 			case "changed_role":
 				message.ManagerRole = "other"
+			case "command_prefix":
+				message.Unattended = &control.UnattendedGrant{CommandPrefixes: []string{"fixture-reader check"}}
+			case "tool_grant":
+				message.Unattended = &control.UnattendedGrant{Tools: []string{"fixture_reader"}}
 			case "changed_resume":
 				message.ManagerAutoResume = true
 			case "wrong_target":
