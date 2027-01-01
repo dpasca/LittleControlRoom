@@ -206,10 +206,14 @@ func RenderPermissionConfirmationDialog(op control.Operation, options Permission
 	width := bossPanelInnerWidth(panelW)
 	m := Model{pendingControl: &ControlProposal{Invocation: inv, Preview: options.Preview}}
 	content := m.renderControlConfirmationContent(width)
-	// The common renderer ends with its ordinary Enter/Esc legend. This dialog
-	// owns a fixed footer instead, so it stays visible at small terminal sizes.
-	if i := strings.LastIndex(content, "\n"); i >= 0 {
-		content = content[:i]
+	// This dialog supplies its own fixed footer. Schedule summaries have
+	// no embedded legend. Their last line is part of the approval.
+	switch inv.Capability {
+	case control.CapabilityManagerSchedule, control.CapabilityManagerScheduleMove, control.CapabilityManagerScheduleStop:
+	default:
+		if i := strings.LastIndex(content, "\n"); i >= 0 {
+			content = content[:i]
+		}
 	}
 	// Keep the full request inspectable without making routine approvals taller.
 	if options.ShowDetails {

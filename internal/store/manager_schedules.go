@@ -55,8 +55,17 @@ func verifyManagerSchedule(ctx context.Context, q collaborationQuerier, in contr
 }
 
 func (s *Store) ValidateManagerScheduleTarget(ctx context.Context, input control.ManagerScheduleInput, now time.Time) error {
-	_, err := verifyManagerSchedule(ctx, s.db, input, now)
-	return err
+	if _, err := verifyManagerSchedule(ctx, s.db, input, now); err != nil {
+		return err
+	}
+	var conflict bool
+	if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM manager_schedules WHERE project_path=? AND state='active' AND id<>?)", input.ProjectPath, input.RequestID).Scan(&conflict); err != nil {
+		return err
+	}
+	if conflict {
+		return errors.New("an active check already exists here. Use engineer.wakeup_list and responsibility.schedule_move to change its conversation")
+	}
+	return nil
 }
 
 func (s *Store) CreateManagerSchedule(ctx context.Context, id string, input control.ManagerScheduleInput, now time.Time) error {
@@ -119,7 +128,8 @@ func (s *Store) StopManagerSchedule(ctx context.Context, id, action string) erro
 		return err
 	}
 	defer tx.Rollback()
-	result, err := tx.ExecContext(ctx, `UPDATE manager_schedules SET state=? WHERE id=? AND state IN ('active','paused')`, state, id)
+	result, err := tx.ExecContext(ctx, `UPDATE manager_schedules SET state=? WHERE id=? AND
+	 (state IN ('active','paused') OR (?='canceled' AND state IN ('invalidated','expired')))`, state, id, state)
 	if err != nil {
 		return err
 	}

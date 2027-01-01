@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"lcroom/internal/hostwatch"
 )
@@ -19,6 +20,7 @@ const (
 	IntegrationReviewHint = "Check responsibility.lookup for integration_manager first. Use its built-in review guidance (knowledge.get topic " + IntegrationReviewTopic + ") only within the approved scope and local restrictions. For a scheduled portfolio review use integration_review to account for every flagged checkout individually. Follow up on unexplained work with the exact director where authorized. Report missing tools, blocked follow-ups and incomplete coverage."
 
 	CapabilityManagerSchedule     CapabilityName = "responsibility.schedule"
+	CapabilityManagerScheduleMove CapabilityName = "responsibility.schedule_move"
 	CapabilityManagerScheduleStop CapabilityName = "responsibility.schedule_stop"
 	ManagerScheduleGrace                         = 15 * time.Minute
 	managerOccurrencePrefix                      = "manager-check:"
@@ -37,6 +39,23 @@ type ManagerScheduleInput struct {
 	Days          int      `json:"days"`
 	AutoResume    bool     `json:"auto_resume,omitempty"`
 	PressureWatch string   `json:"pressure_watch,omitempty"`
+}
+
+type ManagerScheduleMoveInput struct {
+	RequestID     string   `json:"request_id,omitempty"`
+	ID            string   `json:"schedule_id"`
+	FromSessionID string   `json:"from_session_id"`
+	Provider      Provider `json:"provider"`
+	SessionID     string   `json:"session_id"`
+	// Bound by the host before confirmation, never supplied by the proposer.
+	Review *ManagerScheduleMoveReview `json:"review,omitempty"`
+}
+
+type ManagerScheduleMoveReview struct {
+	Spec         ManagerScheduleInput `json:"spec"`
+	State        string               `json:"state"`
+	ExpiresAt    int64                `json:"expires_at"`
+	PreviousMove string               `json:"previous_move,omitempty"`
 }
 
 type ManagerScheduleStopInput struct {
@@ -116,14 +135,17 @@ func (s ManagerScheduleInput) WakePolicy() string {
 	return "Only while this conversation is open."
 }
 
-func ManagerScheduleCapability(stop bool) Capability {
-	name := CapabilityManagerSchedule
+func managerScheduleCapability(name CapabilityName) Capability {
 	desc := "Approve a bounded daily read-only check or pressure watch for one exact existing manager session and active role revision. An optional auto_resume reopens only that exact conversation. No new session, tool approvals or write permission. Delivery is limited to fifteen minutes after each local-time slot. List schedules in engineer.wakeup_list or /wakeups."
 	fields := map[string]string{
 		"role": "Exact responsibility role", "project_path": "Exact designated manager checkout", "revision": "Active responsibility revision", "provider": "Exact existing session provider", "session_id": "Exact existing session ID", "duty": "Read-only duty to report on", "local_time": "Daily time in 24-hour HH:MM. Omit for pressure_watch.", "timezone": "IANA timezone or UTC", "days": "Approval lifetime, 1 to 30 calendar days",
 	}
-	if stop {
-		name, desc = CapabilityManagerScheduleStop, "Pause or cancel an exact recurring manager schedule. This does not interrupt work previously delivered."
+	switch name {
+	case CapabilityManagerScheduleMove:
+		desc = "Move one existing manager check to another exact conversation of the same provider on the same checkout with one operator confirmation. Preserves the role revision, duty, cadence, wake policy and end date. No replay. Use engineer.wakeup_list first."
+		fields = map[string]string{"schedule_id": "Existing schedule ID", "from_session_id": "Currently scheduled session ID", "provider": "Existing provider", "session_id": "Exact replacement conversation ID"}
+	case CapabilityManagerScheduleStop:
+		desc = "Pause or cancel an exact recurring manager schedule. This does not interrupt work previously delivered."
 		fields = map[string]string{"schedule_id": "Exact schedule ID", "action": "pause or cancel"}
 	}
 	properties := map[string]any{}
@@ -138,7 +160,7 @@ func ManagerScheduleCapability(stop bool) Capability {
 			required = append(required, field)
 		}
 	}
-	if !stop {
+	if name == CapabilityManagerSchedule {
 		properties["pressure_watch"] = map[string]any{"type": "string", "enum": []string{WatchHost, WatchHostAndRunner, WatchHostIncidents}, "description": "Instead of daily, check host resources every 15 min, optionally with the operator-supplied runner feed. Send the duty only on pressure, at most once per 24 hours. Omit local_time. For resource_manager only, host_incidents samples the host every 30 seconds and additionally wakes once per runaway process (name, PID, CPU and RSS) or orphan audio incident until clear."}
 		properties["auto_resume"] = map[string]any{"type": "boolean", "description": "With explicit operator approval, reopen the same saved conversation in the background if offline. Default false. Closing or stopping the session pauses its schedule."}
 	}
@@ -148,6 +170,25 @@ func ManagerScheduleCapability(stop bool) Capability {
 }
 
 func validateManagerScheduleInvocation(inv Invocation) (Invocation, error) {
+	if inv.Capability == CapabilityManagerScheduleMove {
+		var input ManagerScheduleMoveInput
+		if err := decodeInvocationArgs(inv.Args, &input); err != nil {
+			return Invocation{}, err
+		}
+		valid := func(id string) bool {
+			return id != "" && len(id) <= 250 && id == strings.TrimSpace(id) && strings.IndexFunc(id, func(r rune) bool { return !unicode.IsPrint(r) }) == -1
+		}
+		if !valid(input.ID) || len(input.ID) > 150 || !valid(input.FromSessionID) || !valid(input.SessionID) || input.FromSessionID == input.SessionID ||
+			input.Provider == "" || input.Provider == ProviderAuto || NormalizeProvider(string(input.Provider)) != input.Provider {
+			return Invocation{}, errors.New("exact schedule_id, provider and distinct from_session_id and session_id required")
+		}
+		if input.RequestID != "" && input.RequestID != inv.RequestID {
+			return Invocation{}, errors.New("request_id mismatch")
+		}
+		input.RequestID = inv.RequestID
+		inv.Args, _ = json.Marshal(input)
+		return inv, nil
+	}
 	if inv.Capability == CapabilityManagerScheduleStop {
 		var input ManagerScheduleStopInput
 		if err := decodeInvocationArgs(inv.Args, &input); err != nil {

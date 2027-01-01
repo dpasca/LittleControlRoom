@@ -698,3 +698,54 @@ func TestDeskIncludesConfirmationsWithoutBlock(t *testing.T) {
 		t.Fatal(body)
 	}
 }
+
+func TestDeskIncludesMissedManagerCheck(t *testing.T) {
+	st, h, path := reviewFixture(t)
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(24 * time.Hour)
+	role, err := st.DesignateResponsibility(ctx, control.Responsibility{Role: "daily_manager", ProjectPath: path, Scope: "read-only",
+		Audience: control.ResponsibilityAudience{Kind: control.ResponsibilityAudienceVisiblePortfolio}, DesignatedAt: now, ExpiresAt: now.Add(7 * 24 * time.Hour)}, control.ResponsibilityExpected{State: control.ResponsibilityExpectAbsent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := control.ManagerScheduleInput{Role: role.Role, Revision: role.Revision, ProjectPath: path, SessionID: "director", Provider: control.ProviderClaudeCode, Duty: "Private scope", Timezone: "UTC", LocalTime: "09:00", Days: 1}
+	if err = st.CreateManagerSchedule(ctx, "private-id", input, now); err != nil {
+		t.Fatal(err)
+	}
+	// The final slot also needs a warning after downtime across expiry.
+	if err = st.ManagerScheduleTick(ctx, now.Add(25*time.Hour), nil); err != nil {
+		t.Fatal(err)
+	}
+	read := func() string {
+		r := httptest.NewRequest("GET", "http://localhost:7777/api/owner-cards?inbox=1", nil)
+		r.RemoteAddr = "127.0.0.1:1234"
+		r.Header.Set("X-LCR-Board", "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 200 {
+			t.Fatal(w.Body.String())
+		}
+		return w.Body.String()
+	}
+	for range 2 {
+		body := read()
+		if strings.Count(body, "daily_manager") != 1 || !strings.Contains(body, "missed its delivery window") || !strings.Contains(body, "/wakeups") || strings.Contains(body, "Private scope") || strings.Contains(body, "private-id") || strings.Contains(body, "director") {
+			t.Fatal(body)
+		}
+	}
+	if err = st.SetForgotten(ctx, path, true); err != nil {
+		t.Fatal(err)
+	}
+	if body := read(); strings.Contains(body, "daily_manager") {
+		t.Fatal("hidden", body)
+	}
+	if err = st.SetForgotten(ctx, path, false); err != nil {
+		t.Fatal(err)
+	}
+	if err = st.StopManagerSchedule(ctx, "private-id", "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	if body := read(); strings.Contains(body, "daily_manager") {
+		t.Fatal("canceled", body)
+	}
+}

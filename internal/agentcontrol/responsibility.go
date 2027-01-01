@@ -105,8 +105,10 @@ func (e *Executor) preflightManagerSchedule(ctx context.Context, invocation cont
 	var path, role string
 	var revision int64
 	var create control.ManagerScheduleInput
-	if invocation.Capability == control.CapabilityManagerScheduleStop {
-		var input control.ManagerScheduleStopInput
+	if invocation.Capability != control.CapabilityManagerSchedule {
+		var input struct {
+			ID string `json:"schedule_id"`
+		}
 		if err := json.Unmarshal(invocation.Args, &input); err != nil {
 			return err
 		}
@@ -130,5 +132,35 @@ func (e *Executor) preflightManagerSchedule(ctx context.Context, invocation cont
 	if invocation.Capability == control.CapabilityManagerSchedule {
 		return e.store.ValidateManagerScheduleTarget(ctx, create, time.Now())
 	}
+	return nil
+}
+
+// Freeze the exact scope shown to the operator. On an idempotent retry the
+// operation store compares all caller inputs against the original proposal.
+func (e *Executor) prepareManagerMove(ctx context.Context, inv *control.Invocation, prior *control.Operation) error {
+	var in control.ManagerScheduleMoveInput
+	if err := json.Unmarshal(inv.Args, &in); err != nil {
+		return err
+	}
+	if in.Review != nil {
+		return errors.New("only the host can supply a schedule review")
+	}
+	if prior != nil {
+		var saved control.ManagerScheduleMoveInput
+		if prior.Invocation.Capability != inv.Capability || json.Unmarshal(prior.Invocation.Args, &saved) != nil || saved.Review == nil {
+			return errors.New("request ID already used for a different operation")
+		}
+		in.Review = saved.Review
+	} else {
+		if err := e.preflightManagerSchedule(ctx, *inv); err != nil {
+			return err
+		}
+		review, err := e.store.PreviewManagerScheduleMove(ctx, in, time.Now())
+		if err != nil {
+			return err
+		}
+		in.Review = &review
+	}
+	inv.Args, _ = json.Marshal(in)
 	return nil
 }

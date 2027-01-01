@@ -241,3 +241,21 @@ func TestReviewedCorrectionChoiceShowsVerifiedScope(t *testing.T) {
 		}
 	}
 }
+
+func TestManagerScheduleConfirmationKeepsLastLine(t *testing.T) {
+	for _, tc := range []struct {
+		capability control.CapabilityName
+		input      any
+		last       string
+	}{
+		{control.CapabilityManagerSchedule, control.ManagerScheduleInput{ProjectPath: "/example", Role: "daily_manager", Revision: 1, Provider: control.ProviderCodex, SessionID: "thread", Duty: "Read only\nKeep this condition", Timezone: "UTC", LocalTime: "09:00", Days: 7}, "Keep this condition"},
+		{control.CapabilityManagerScheduleStop, control.ManagerScheduleStopInput{ID: "daily", Action: "cancel"}, "cancel"},
+	} {
+		raw, _ := json.Marshal(tc.input)
+		inv := control.Invocation{RequestID: "proposal", Capability: tc.capability, Args: raw}
+		view, _, err := RenderPermissionConfirmationDialog(control.Operation{Invocation: inv, Capability: tc.capability}, PermissionConfirmationOptions{}, 120, 48)
+		if err != nil || !strings.Contains(view, tc.last) {
+			t.Fatalf("missing %q in %s, %v", tc.last, view, err)
+		}
+	}
+}

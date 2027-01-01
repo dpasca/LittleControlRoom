@@ -107,7 +107,7 @@ func capabilityWithCatalogMetadata(capability Capability) Capability {
 		capability.Domain = CapabilityDomainGit
 		capability.Scope = AuthorityScopeProject
 		capability.Async = true
-	case CapabilityResponsibilityDesignate, CapabilityResponsibilityRevoke, CapabilityManagerSchedule, CapabilityManagerScheduleStop:
+	case CapabilityResponsibilityDesignate, CapabilityResponsibilityRevoke, CapabilityManagerSchedule, CapabilityManagerScheduleStop, CapabilityManagerScheduleMove:
 		capability.Domain = CapabilityDomainResponsibility
 		capability.Scope = AuthorityScopePortfolio
 	}

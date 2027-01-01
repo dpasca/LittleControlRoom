@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"lcroom/internal/control"
 	"lcroom/internal/uistyle"
@@ -143,7 +144,7 @@ func (m Model) renderControlConfirmationDialog(bodyW, bodyH int) string {
 
 func scrollableTodoConfirmation(inv control.Invocation) bool {
 	switch inv.Capability {
-	case control.CapabilityTodoAdd, control.CapabilityTodoCreateWorktreeAndStartEngineer, control.CapabilityTodoRepairOwner, control.CapabilityManagerSchedule, control.CapabilityManagerScheduleStop:
+	case control.CapabilityTodoAdd, control.CapabilityTodoCreateWorktreeAndStartEngineer, control.CapabilityTodoRepairOwner, control.CapabilityManagerSchedule, control.CapabilityManagerScheduleStop, control.CapabilityManagerScheduleMove:
 		return true
 	case control.CapabilityEngineerSendPrompt:
 		input, err := engineerSendPromptInputFromInvocation(inv)
@@ -160,6 +161,8 @@ func (m Model) controlConfirmationTitle() string {
 	switch m.pendingControl.Invocation.Capability {
 	case control.CapabilityManagerSchedule:
 		return "Recurring Manager Check"
+	case control.CapabilityManagerScheduleMove:
+		return "Move Recurring Manager Check"
 	case control.CapabilityManagerScheduleStop:
 		return "Stop Recurring Manager Check"
 	case control.CapabilityWorktreeRemove:
@@ -298,6 +301,24 @@ func (m Model) renderStructuredControlConfirmationContent(width int) string {
 			lines = append(lines, wrappedBlockLines("Read-only duty. No tool approvals, fallback session, or catch-up after the 15-minute grace window.", width)...)
 			lines = append(lines, bossControlSectionStyle.Render("Duty"))
 			lines = append(lines, wrappedBlockLines(input.Duty, width)...)
+			return strings.Join(lines, "\n")
+		}
+	case control.CapabilityManagerScheduleMove:
+		var move control.ManagerScheduleMoveInput
+		if json.Unmarshal(m.pendingControl.Invocation.Args, &move) == nil && move.Review != nil {
+			spec := move.Review.Spec
+			lines := []string{
+				renderBossControlPath("Schedule", move.ID+" / "+move.Review.State, width),
+				renderBossControlPath("Manager checkout", spec.ProjectPath, width),
+				renderBossControlPath("Role revision", fmt.Sprintf("%s / %d", spec.Role, spec.Revision), width),
+				renderBossControlPath("From", move.Provider.Label()+" / "+move.FromSessionID, width),
+				renderBossControlPath("To", move.Provider.Label()+" / "+move.SessionID, width),
+				renderBossControlPath("Cadence", spec.Cadence(), width),
+				renderBossControlPath("Ends", time.Unix(move.Review.ExpiresAt, 0).Format(time.RFC3339), width),
+				renderBossControlPath("Wake policy", spec.WakePolicy(), width),
+				renderBossControlPath("Read-only duty", spec.Duty, width),
+			}
+			lines = append(lines, wrappedBlockLines("Move future checks only. No replay, extension or new permissions.", width)...)
 			return strings.Join(lines, "\n")
 		}
 	case control.CapabilityManagerScheduleStop:

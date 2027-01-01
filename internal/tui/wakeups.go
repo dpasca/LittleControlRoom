@@ -203,6 +203,7 @@ func (m Model) renderWakeups(body string, width, height int) string {
 	if index := d.selected - len(d.items); !d.busy && index >= 0 && index < len(d.schedules) {
 		item := d.schedules[index]
 		lines = append(lines, "", detailSectionStyle.Render("Recurring manager check"))
+		lines = append(lines, renderWrappedDialogTextLines(detailMutedStyle, panelInnerW, item.Provider.Label()+" / "+item.SessionID+" · ends "+item.Expires.Format(time.RFC3339))...)
 		if !item.Next.IsZero() {
 			lines = append(lines, detailMutedStyle.Render("Next "+item.Next.Format(time.RFC3339)))
 		}

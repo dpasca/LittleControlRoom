@@ -165,6 +165,16 @@ The TUI must be running. Delivery waits up to 15 minutes for an idle session.
 Uncertain submissions never replay. Check `/wakeups` or `engineer.wakeup_list`
 for outcomes. Delivered means submitted. Check the manager's brief for results.
 Stop or close pauses its schedule. Hiding the pane leaves checks enabled.
+When a manager changes conversations, inspect `engineer.wakeup_list` first.
+To keep the same check, propose `responsibility.schedule_move` once with
+`schedule_id`, `from_session_id` (current schedule target), `provider` and the
+new exact `session_id` on that checkout. After a recorded handoff use only
+its completed successor. The operator reviews both targets once. Do not
+cancel first. No duty, timing, expiration or permission changes are included.
+Wait for any due or in-flight delivery to settle before moving. A move
+never retries an earlier slot. Check the desk and `/wakeups` for missed or
+failed deliveries. Verify uncertain submissions before taking any action.
+
 Use `/wakeups` or `responsibility.schedule_stop` to pause or cancel. To resume,
 propose a new schedule. Never replace a paused schedule without a new request.
 

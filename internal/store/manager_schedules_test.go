@@ -153,6 +153,9 @@ func TestManagerScheduleDowntimeAndUncertainDelivery(t *testing.T) {
 		st.ValidateManagerOccurrence(ctx, recovered, slot) == nil {
 		t.Fatalf("uncertain message can replay: %+v, %v", recovered, err)
 	}
+	if alerts, err := st.ManagerScheduleAlerts(ctx); err != nil || len(alerts) != 1 || alerts[0].Outcome != "uncertain" {
+		t.Fatal(alerts, err)
+	}
 	if err := st.ManagerScheduleTick(ctx, slot.AddDate(0, 0, 1).Add(control.ManagerScheduleGrace), nil); err != nil {
 		t.Fatal(err)
 	}

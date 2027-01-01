@@ -307,6 +307,7 @@ func deskOperationTitle(name control.CapabilityName) string {
 		control.CapabilityGitPrepareCommit:                   "Prepare a Git commit",
 		control.CapabilitySettingsUpdate:                     "Change LCR settings",
 		control.CapabilityManagerSchedule:                    "Schedule a manager check",
+		control.CapabilityManagerScheduleMove:                "Move a manager check",
 		control.CapabilityManagerScheduleStop:                "Stop a manager check",
 		control.CapabilityTodoCreateWorktreeAndStartEngineer: "Start a TODO in a new worktree",
 		control.CapabilityProjectCreateAndStartEngineer:      "Create a project and start an engineer",
@@ -379,6 +380,26 @@ func (s *Server) deskControls(r *http.Request, projects []model.ProjectSummary) 
 			title = "The engineer may need your answer but left no question on the desk"
 		}
 		controls = append(controls, deskControl{Key: deskKey("stall", stall.ID), Project: stall.Project, Title: title, Since: stall.Since, Route: "Open this project’s engineer in LCR"})
+	}
+	alerts, err := s.svc.Store().ManagerScheduleAlerts(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range alerts {
+		if !paths[a.Project] {
+			continue
+		}
+		reason := "Scheduled check failed to reach the manager"
+		switch a.Outcome {
+		case "missed":
+			reason = "Scheduled check missed its delivery window"
+		case "invalidated":
+			reason = "Manager check stopped because its role or conversation changed"
+		case "uncertain":
+			reason = "Scheduled delivery is uncertain. Check the conversation before acting"
+		}
+		key := deskKey("schedule", fmt.Sprintf("%s/%d/%s", a.ID, a.Slot.Unix(), a.Outcome))
+		controls = append(controls, deskControl{Key: key, Project: a.Project, Title: a.Role + " · " + reason, Since: a.Slot, Route: "Review /wakeups in LCR"})
 	}
 	return controls, nil
 }

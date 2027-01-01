@@ -13,7 +13,7 @@ const wakeupScanLimit = 200
 
 func engineerWakeupListCapability() Capability {
 	return collectionCapability(QueryEngineerWakeupList, DomainEngineer, ScopeProject,
-		"List undelivered one-off wakeups for one visible project, plus visible recurring manager schedules with their next run and delivery outcomes. Use engineer.cancel_wakeup for a one-off and responsibility.schedule_stop for a recurring schedule.",
+		"List undelivered one-off wakeups for one visible project, plus visible recurring manager schedules with their next run and delivery outcomes. Use engineer.cancel_wakeup for a one-off and responsibility.schedule_stop for a recurring schedule. To move future checks to another conversation use responsibility.schedule_move with the existing schedule and session IDs.",
 		SensitivityContent,
 		pagedSchema(map[string]any{
 			"project_path": stringProperty("Exact project path. Defaults to the originating project.", 1),

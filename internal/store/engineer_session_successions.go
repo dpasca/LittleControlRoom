@@ -146,6 +146,7 @@ func (s *Store) RecordEngineerSessionSuccession(ctx context.Context, succession 
 	} else if _, err := tx.ExecContext(ctx, `
 		UPDATE engineer_messages SET last_error = ?, updated_at = ?
 		WHERE state = 'queued' AND follow_current_session = 0 AND project_path = ? AND provider = ? AND target_session_id = ?
+			AND NOT EXISTS (SELECT 1 FROM manager_schedule_runs r WHERE r.message_id=engineer_messages.id)
 	`, engineerSuccessionPendingStatus(succession.SessionID), now.Unix(), succession.ProjectPath, string(succession.Provider), succession.SessionID); err != nil {
 		return EngineerSessionSuccession{}, fmt.Errorf("mark messages waiting for successor: %w", err)
 	}
@@ -350,11 +351,13 @@ func forwardEngineerSessionWorkTx(ctx context.Context, tx *sql.Tx, from Engineer
 	if to.Provider == model.SessionSourceLCAgent {
 		toKey = to.SessionID // LCAgent controls authenticate with the stable thread ID.
 	}
+	// Exact recurring approvals never follow ordinary message forwarding.
 	status := fmt.Sprintf("Forwarded from session %s, which was replaced through /handoff.", from.SessionID)
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE engineer_messages SET project_path = ?, provider = ?, target_session_id = ?, last_error = ?, updated_at = ?
 		WHERE state = 'queued' AND submission_uncertain = 0 AND follow_current_session = 0
 			AND project_path = ? AND provider = ? AND target_session_id = ?
+			AND NOT EXISTS (SELECT 1 FROM manager_schedule_runs r WHERE r.message_id=engineer_messages.id)
 	`, to.ProjectPath, string(to.Provider), to.SessionID, status, now.Unix(),
 		from.ProjectPath, string(from.Provider), from.SessionID); err != nil {
 		return fmt.Errorf("forward queued engineer messages: %w", err)

@@ -134,6 +134,7 @@ anything. Background checks require a separate approved schedule.
 | `responsibility.designate` | control, `portfolio` scope, operator-confirmed | Creates, moves or renews one role, bound to the expected prior designation. |
 | `responsibility.revoke` | control, `portfolio` scope, operator-confirmed | Ends one role, bound to the expected current designation. This includes a manager giving up its own role. |
 | `responsibility.schedule` | operator-confirmed control | One bounded daily duty or pressure watch for an exact conversation. |
+| `responsibility.schedule_move` | operator-confirmed control | Transfer future checks to another conversation on the same checkout. |
 | `responsibility.schedule_stop` | operator-confirmed control | Pause or cancel a schedule by ID. |
 | `engineer.wakeup_list` | query | One-off wakeups and visible recurring schedules with recent receipts. |
 | `managers` | knowledge topic | Setup steps, the resource-manager worked example, states, and rules. |
@@ -324,6 +325,37 @@ Hiding the pane is safe. Use `/wakeups` for next run, delivery outcomes,
 pause and cancel. Cancel before downgrading. Replacing or resuming a paused
 schedule requires a new review. A delivery receipt does not prove the work
 finished.
+
+### Moving a recurring check
+
+Opening another conversation does not transfer a recurring approval. For
+the same active role revision, checkout and provider, get the current
+schedule from `engineer.wakeup_list`. Verify the replacement session ID on
+that checkout, then propose `responsibility.schedule_move` with these fields.
+
+```json
+{
+  "schedule_id": "existing-schedule-id",
+  "from_session_id": "currently-scheduled-conversation",
+  "provider": "claude_code",
+  "session_id": "replacement-conversation"
+}
+```
+
+Review both IDs, the existing duty, cadence, expiry and wake policy in
+`ctrl+g`. One confirmation changes the target atomically. The same schedule
+keeps its run history, pressure limits and end date. No check is replayed.
+A recorded handoff must finish first and only its exact successor qualifies.
+A newer schedule, pause, cancellation, expiry, lost visibility, or a change
+to the designation blocks the move. Let a due or in-flight slot settle first.
+Verify the target and next run in `/wakeups` after the move.
+
+The desk shows a warning at its next refresh when a delivery fails, is
+uncertain, misses its window or loses its binding. Open `/wakeups` to inspect
+the run. Check the conversation before acting on an uncertain submission.
+A delivery warning stays until a later delivery succeeds or the schedule
+is paused, canceled or replaced. A binding warning clears on a successful
+move. Cancel an ended schedule to dismiss a final warning. History remains.
 
 ### Pressure signals
 

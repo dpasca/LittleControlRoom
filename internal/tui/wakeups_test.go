@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -9,6 +10,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"lcroom/internal/agentcontrol"
+	"lcroom/internal/boss"
 	"lcroom/internal/config"
 	"lcroom/internal/control"
 	"lcroom/internal/events"
@@ -182,5 +185,69 @@ func TestHostCancelWakeupControl(t *testing.T) {
 	again := m.executeCancelWakeupControl(inv).cmd().(wakeupCanceledMsg)
 	if again.err == nil {
 		t.Fatal("canceled the same wakeup twice")
+	}
+}
+
+func TestManagerScheduleMoveReviewAndExecution(t *testing.T) {
+	m, st := wakeupsTestModel(t)
+	ctx := t.Context()
+	project := t.TempDir()
+	now := time.Now()
+	if err := st.UpsertProjectState(ctx, model.ProjectState{Path: project, Name: "manager", PresentOnDisk: true, InScope: true}); err != nil {
+		t.Fatal(err)
+	}
+	role, err := st.DesignateResponsibility(ctx, control.Responsibility{Role: "daily_manager", ProjectPath: project, Scope: "read-only",
+		Audience:     control.ResponsibilityAudience{Kind: control.ResponsibilityAudienceVisiblePortfolio},
+		DesignatedAt: now, ExpiresAt: now.AddDate(0, 0, 14)}, control.ResponsibilityExpected{State: control.ResponsibilityExpectAbsent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"old-thread", "new-thread"} {
+		if err := st.BindEngineerSession(ctx, project, model.SessionSourceClaudeCode, id+"-key", id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	spec := control.ManagerScheduleInput{Role: role.Role, Revision: role.Revision, ProjectPath: project, Provider: control.ProviderClaudeCode, SessionID: "old-thread", LocalTime: now.UTC().Add(time.Hour).Format("15:04"), Timezone: "UTC", Days: 7, Duty: "Read local records", AutoResume: true}
+	if err := st.CreateManagerSchedule(ctx, "approved", spec, now); err != nil {
+		t.Fatal(err)
+	}
+	e, err := agentcontrol.NewExecutor(agentcontrol.Options{Store: st, Source: "claude_code", Provider: "claude_code", OriginProjectPath: project, Scope: control.AuthorityScopePortfolio, SessionKey: "new-thread-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := e.Propose(ctx, "responsibility.schedule_move", json.RawMessage(`{"schedule_id":"approved","from_session_id":"old-thread","session_id":"new-thread","provider":"claude_code"}`), "one-move")
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := result["operation"].(control.Operation)
+	dialog, limit, err := boss.RenderPermissionConfirmationDialog(op, boss.PermissionConfirmationOptions{}, 144, 48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if limit > 0 {
+		more, _, err := boss.RenderPermissionConfirmationDialog(op, boss.PermissionConfirmationOptions{ScrollOffset: limit}, 144, 48)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dialog += "\n" + more
+	}
+	for _, want := range []string{"Move Recurring Manager Check", "approved", "old-thread", "new-thread", "daily_manager", spec.Duty, "Ends", spec.Cadence(), "Auto-resume", "No replay"} {
+		if !strings.Contains(dialog, want) {
+			t.Fatalf("missing %s in %s", want, dialog)
+		}
+	}
+	// Simulate the operator confirming that exact invocation.
+	outcome := m.executeControlInvocationWithOutcome(op.Invocation)
+	if outcome.cmd == nil {
+		t.Fatal("expected asynchronous command")
+	}
+	msg := outcome.cmd().(responsibilityControlMsg)
+	if msg.err != nil {
+		t.Fatal(msg.err)
+	}
+	m = runWakeupsCmd(t, m, m.openWakeups(project))
+	shown := m.renderWakeups("", 120, 40)
+	if !strings.Contains(shown, "new-thread") || strings.Contains(shown, "old-thread") || !strings.Contains(shown, "ends ") {
+		t.Fatal(shown)
 	}
 }

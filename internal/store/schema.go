@@ -577,6 +577,11 @@ func (s *Store) initSchema(ctx context.Context) error {
 		);`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_manager_schedules_active_project
 			ON manager_schedules(project_path) WHERE state='active';`,
+		`CREATE TABLE IF NOT EXISTS manager_schedule_moves (
+   sequence INTEGER PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, schedule_id TEXT NOT NULL,
+   from_session_id TEXT NOT NULL, session_id TEXT NOT NULL, moved_at INTEGER NOT NULL
+  );`,
+		`CREATE INDEX IF NOT EXISTS idx_manager_schedule_moves ON manager_schedule_moves(schedule_id,sequence);`,
 		`CREATE TABLE IF NOT EXISTS manager_schedule_runs (
 			schedule_id TEXT NOT NULL, slot INTEGER NOT NULL, outcome TEXT NOT NULL,
 			message_id TEXT NOT NULL DEFAULT '', PRIMARY KEY(schedule_id,slot)

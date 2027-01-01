@@ -151,6 +151,11 @@ func (e *Executor) Propose(ctx context.Context, capabilityName string, arguments
 		}
 		invocation.Args, _ = json.Marshal(args)
 	}
+	if capability.Name == control.CapabilityManagerScheduleMove {
+		if err := e.prepareManagerMove(ctx, &invocation, priorOperation); err != nil {
+			return nil, err
+		}
+	}
 	if !finishedReplay && (capability.Name == control.CapabilityManagerSchedule || capability.Name == control.CapabilityManagerScheduleStop) {
 		if err := e.preflightManagerSchedule(ctx, invocation); err != nil {
 			return nil, err

@@ -41,7 +41,7 @@ func CapabilityNameValues() []CapabilityName {
 		CapabilityIntegrationsManage,
 		CapabilityEngineerSendPrompt,
 		CapabilityEngineerCancelWakeup,
-		CapabilityManagerSchedule, CapabilityManagerScheduleStop,
+		CapabilityManagerSchedule, CapabilityManagerScheduleStop, CapabilityManagerScheduleMove,
 		CapabilityEngineerBoardWatchRegister,
 		CapabilityEngineerBoardWatchUnregister,
 		CapabilityAgentTaskSubmitResult,
@@ -363,7 +363,7 @@ func ValidateInvocation(inv Invocation) (Invocation, error) {
 	inv.RequestID = strings.TrimSpace(inv.RequestID)
 	inv.Capability = CapabilityName(strings.TrimSpace(string(inv.Capability)))
 	switch inv.Capability {
-	case CapabilityManagerSchedule, CapabilityManagerScheduleStop:
+	case CapabilityManagerSchedule, CapabilityManagerScheduleStop, CapabilityManagerScheduleMove:
 		return validateManagerScheduleInvocation(inv)
 	case CapabilityIntegrationsManage:
 		return validateIntegrationsManageInvocation(inv)

@@ -25,7 +25,16 @@ func (m Model) executeManagerSchedule(inv control.Invocation) controlInvocationO
 		}
 		ctx, cancel := context.WithTimeout(parent, engineerMessageStoreTimeout)
 		defer cancel()
-		if inv.Capability == control.CapabilityManagerScheduleStop {
+		switch inv.Capability {
+		case control.CapabilityManagerScheduleMove:
+			var input control.ManagerScheduleMoveInput
+			if err := json.Unmarshal(inv.Args, &input); err != nil {
+				result.err = err
+				return result
+			}
+			result.err = svc.Store().MoveManagerSchedule(ctx, input, time.Now())
+			result.status = "Recurring check " + input.ID + " moved for future runs. History and expiry unchanged. Review /wakeups."
+		case control.CapabilityManagerScheduleStop:
 			var input control.ManagerScheduleStopInput
 			if err := json.Unmarshal(inv.Args, &input); err != nil {
 				result.err = err
@@ -33,7 +42,7 @@ func (m Model) executeManagerSchedule(inv control.Invocation) controlInvocationO
 			}
 			result.err = svc.Store().StopManagerSchedule(ctx, input.ID, input.Action)
 			result.status = "Recurring check " + input.Action + " recorded."
-		} else {
+		default:
 			var input control.ManagerScheduleInput
 			if err := json.Unmarshal(inv.Args, &input); err != nil {
 				result.err = err
