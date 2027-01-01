@@ -25,6 +25,7 @@ import (
 	"lcroom/internal/claudehook"
 	"lcroom/internal/codexapp"
 	"lcroom/internal/config"
+	"lcroom/internal/control"
 	"lcroom/internal/demorecord"
 	"lcroom/internal/detectors"
 	"lcroom/internal/detectors/claudecode"
@@ -233,6 +234,16 @@ func Run(programName string, args []string) int {
 			_ = st.Close()
 		}
 	}()
+
+	if subcmd == "tui" && runtimeLease != nil {
+		err := cfg.AdoptNextStartModels(func(source, name string) bool {
+			catalog, err := st.EngineerModelCatalog(ctx, control.Provider(source))
+			return err == nil && catalog.Validate(control.EngineerModelSelection{Model: name}) == nil
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Next-start model settings need review: %v\n", err)
+		}
+	}
 
 	bus := events.NewBus()
 	detectorList := []detectors.Detector{
