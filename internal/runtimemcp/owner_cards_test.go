@@ -37,7 +37,7 @@ func TestOwnerCardMCPHandoff(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { s.manager.CloseAll() })
-		if !strings.Contains(mustJSON(t, s.tools()), "owner_card") {
+		if tools := mustJSON(t, s.tools()); !strings.Contains(tools, "owner_card") || !strings.Contains(tools, `"reply"`) || !strings.Contains(tools, "reply=true") {
 			t.Fatal("missing owner_card")
 		}
 		return s
@@ -89,8 +89,38 @@ func TestOwnerCardMCPHandoff(t *testing.T) {
 	if reply["state"] != "answered" || !strings.Contains(mustJSON(t, reply), "Hold until verified") {
 		t.Fatal(reply)
 	}
-	closed := callRuntimeToolForMap(t, next, "owner_card", fmt.Sprintf(`{"action":"close","id":%q,"outcome":"Waiting for verification"}`, id))
-	if closed["state"] != "closed" {
+	closed := callRuntimeToolForMap(t, next, "owner_card", fmt.Sprintf(`{"action":"close","id":%q,"outcome":"Waiting for verification","reply":true}`, id))
+	if closed["state"] != "closed" || closed["reply"] != true {
 		t.Fatal(closed)
+	}
+
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err = store.Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards, err := st.DeskOwnerCards(ctx, []string{path})
+	if err != nil || len(cards) != 1 || !cards[0].UnreadReply || cards[0].ID != id || cards[0].State() != "closed" {
+		t.Fatal(cards, err)
+	}
+	if err := st.MarkOwnerReplySeen(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err = store.Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards, err = st.DeskOwnerCards(ctx, []string{path})
+	if err != nil || len(cards) != 0 {
+		t.Fatal(cards, err)
+	}
+	saved, err := st.OwnerCard(ctx, id)
+	if err != nil || !saved.Reply || saved.UnreadReply || saved.Outcome != "Waiting for verification" || saved.Answer.Comment != "Hold until verified" {
+		t.Fatal(saved, err)
 	}
 }

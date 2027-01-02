@@ -749,3 +749,116 @@ func TestDeskIncludesMissedManagerCheck(t *testing.T) {
 		t.Fatal("canceled", body)
 	}
 }
+
+func TestOwnerCardUnreadReply(t *testing.T) {
+	st, h, p := reviewFixture(t)
+	ctx := t.Context()
+	const base = "http://127.0.0.1:7777"
+	const outcome = "**Yes**, both sizes. No release."
+	const comment = "Both sizes? Only after testing."
+	request := func(url, body, origin string, want int) string {
+		t.Helper()
+		method := "GET"
+		if body != "" {
+			method = "POST"
+		}
+		req := httptest.NewRequest(method, base+url, strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:3000"
+		req.Header.Set("X-LCR-Board", "1")
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s = %d, want %d: %s", url, w.Code, want, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	id := postReview(t, st, p, ownerboard.Spec{Key: "one", Title: "Review both", Detail: "Private detail", Kind: "review"})
+	path := "/api/owner-cards/" + id + "/reply-seen"
+	manage := func(key, action, text string, reply bool) error {
+		_, err := st.ManageOwnerCard(ctx, p, model.SessionSourceClaudeCode, key, ownerboard.Request{Action: action, ID: id, Outcome: text, Reply: reply}, true)
+		return err
+	}
+	if manage("caller", "withdraw", outcome, true) == nil || manage("caller", "close", outcome, true) == nil {
+		t.Fatal("reply closed an unanswered card")
+	}
+	if err := st.AnswerOwnerCard(ctx, id, ownerboard.Answer{Comment: comment}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.BindEngineerSession(ctx, p, model.SessionSourceClaudeCode, "other", "different"); err != nil {
+		t.Fatal(err)
+	}
+	if manage("other", "close", outcome, true) == nil {
+		t.Fatal("unrelated director closed card")
+	}
+	if err := manage("caller", "close", outcome, false); err != nil {
+		t.Fatal(err)
+	}
+	inbox := func() string { return request("/api/owner-cards?inbox=1", "", base, 200) }
+	if strings.Contains(inbox(), id) {
+		t.Fatal("plain outcome became a reply")
+	}
+	request(path, "{}", base, 409)
+	if manage("caller", "close", "changed", true) == nil {
+		t.Fatal("rewrote outcome")
+	}
+	for range 2 {
+		if err := manage("caller", "close", outcome, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.SetProjectDisplayName(ctx, p, "Preview Studio"); err != nil {
+		t.Fatal(err)
+	}
+	if open, err := st.OpenOwnerCards(ctx, []string{p}); err != nil || len(open) != 0 {
+		t.Fatal(open, err)
+	}
+	if err := st.SetForgotten(ctx, p, true); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(inbox(), id) {
+		t.Fatal("hidden project exposed")
+	}
+	request(path, "{}", base, 404)
+	if err := st.SetForgotten(ctx, p, false); err != nil {
+		t.Fatal(err)
+	}
+	request(path, "{}", "https://elsewhere.invalid", 403)
+	request(path, `{"answer":"ok"}`, base, 400)
+	request(path, `{} {}`, base, 400)
+	for range 2 {
+		body := inbox()
+		var batch struct {
+			Cards   []ownerboard.Entry
+			Replies []deskReply
+		}
+		if err := json.Unmarshal([]byte(body), &batch); err != nil || len(batch.Cards) != 0 || len(batch.Replies) != 1 || batch.Replies[0].ID != id || batch.Replies[0].Outcome != outcome || !strings.Contains(body, "Preview Studio") || strings.Contains(body, comment) || strings.Contains(body, "Private detail") {
+			t.Fatal(body, err)
+		}
+		history := request("/api/owner-cards?desk=1", "", base, 200)
+		var record struct {
+			Cards  []ownerboard.Entry
+			Unread []string `json:"unread_reply_ids"`
+		}
+		if err := json.Unmarshal([]byte(history), &record); err != nil || len(record.Cards) != 1 || !record.Cards[0].Reply || record.Cards[0].Answer.Comment != comment || len(record.Unread) != 1 || record.Unread[0] != id {
+			t.Fatal(history, err)
+		}
+	}
+	for range 2 {
+		request(path, "{}", base, 200)
+	}
+	if err := manage("caller", "close", outcome, true); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(inbox(), id) {
+		t.Fatal("retry resurfaced a read reply")
+	}
+	saved, err := st.OwnerCard(ctx, id)
+	if err != nil || saved.State() != "closed" || saved.Outcome != outcome || saved.Answer.Comment != comment || saved.UnreadReply {
+		t.Fatal(saved, err)
+	}
+	if messages, err := st.ListQueuedEngineerMessages(ctx, 10); err != nil || len(messages) != 1 || !strings.Contains(messages[0].Prompt, "reply=true") {
+		t.Fatal(messages, err)
+	}
+}

@@ -695,7 +695,7 @@ func (m Model) recordEngineerMessageWaitingCmd(message control.EngineerMessage, 
 func engineerMessageDeliveryPrompt(message control.EngineerMessage) string {
 	prompt := strings.TrimSpace(message.Prompt)
 	if message.OwnerAnswer() && message.SubmissionUncertain {
-		prompt = "Reconcile a possibly delivered answer. Use owner_card get for " + strings.TrimPrefix(message.OperationID, "owner-card:") + ". Verify prior effects, all conditions, holds and pending operation IDs. Do not replay actions. Close with evidence or report a blocker if uncertain. No new authorization."
+		prompt = "Reconcile a possibly delivered answer. Use owner_card get for " + strings.TrimPrefix(message.OperationID, "owner-card:") + ". Verify prior effects, all conditions, holds and pending operation IDs. Do not replay actions. Close with evidence or report a blocker if uncertain. If a comment or note asks a question, answer it in the outcome and set reply=true on close. No new authorization."
 	}
 	if message.Scheduled() {
 		grant := control.UnattendedGrant{}

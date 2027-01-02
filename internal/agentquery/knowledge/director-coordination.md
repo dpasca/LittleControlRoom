@@ -35,6 +35,10 @@ version, destination, conditions, consequences, recommendation, default and
 any deadline. Require a confirming click for these sensitive actions.
 Keep needs null in a brief or supply only needs.owner_card_id for the same
 open decision. A machine-resolved Git check remains a status check.
+If a comment or note asks a question, answer it directly in the outcome.
+Set `reply: true` on `owner_card` close so the answer stays on the desk
+until marked read. Ordinary outcomes stay in History. Do not close an
+unanswered decision or post a new question just to send a reply.
 A note alone never grants permission. Never submit an answer for the user.
 Prove the change before asking for a test or restart. Report every miss.
 

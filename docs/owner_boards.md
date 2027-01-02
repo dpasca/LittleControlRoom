@@ -143,6 +143,31 @@ project. It receives neither the director's answers nor the comment.
 Coordinate next steps with the director. Delivery, an answered state and
 closure are all distinct from approval to proceed.
 
+### Replying to a question in a comment
+
+When a user asks a question in a comment or earlier note, answer it in the
+outcome and set `reply` to true when closing the answered card.
+
+```json
+{
+  "action": "close",
+  "id": "card_EXAMPLE",
+  "outcome": "Yes, the preview includes both sizes. The release is still on hold.",
+  "reply": true
+}
+```
+
+The reply appears under **Replies** on the desk until the user clicks
+**Mark as read**. It needs no decision. Opening the desk, refreshing and
+restarting leave the reply unread. The full card stays in History.
+Marking a reply read changes no answer, permission or delivery.
+
+Old outcomes stay in History by default. To surface a missed reply, the
+author or recorded successor can call close with the identical outcome
+and `reply: true`. Never rerun the original action. A retry cannot edit
+the outcome or resurface a reply already marked read. A note alone cannot
+close a pending decision.
+
 ### Media and trust boundaries
 
 Use up to six regular files under the checkout's `out/review/` directory.
