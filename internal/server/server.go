@@ -219,6 +219,7 @@ func (s *Server) Handler(ctx context.Context) http.Handler {
 	mux.HandleFunc("GET /api/owner-cards/{id}/media/{index}", s.handleOwnerMedia)
 	mux.HandleFunc("POST /api/owner-cards/{id}/answer", s.handleOwnerAnswer)
 	mux.HandleFunc("POST /api/owner-cards/{id}/comment", s.handleOwnerComment)
+	mux.HandleFunc("POST /api/owner-cards/{id}/reply-seen", s.handleOwnerReplySeen)
 	mux.HandleFunc("/api/owner-boards", s.handleOwnerBoards)
 	if s.deskOnly {
 		for _, name := range []string{"owner-boards.js", "owner-boards.css", "owner-desk-sw.js", "markdown.js"} {

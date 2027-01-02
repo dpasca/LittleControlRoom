@@ -31,7 +31,14 @@ header .brand { margin-right:0 }
 .muted,footer,small,figcaption,.receipt,#sync,.empty { color:var(--muted);font-size:.95rem }
 .warning,.problem { background:#282a2d;color:#ffd6a0;padding:.85rem 1.1rem;border-radius:.65rem }
 #issues:not(:empty){margin-bottom:1.2rem}
-#desk{ display:grid;gap:.75rem }
+#desk,#replies:not([hidden]) { display:grid;gap:.75rem }
+#replies {margin-bottom:1.5rem}
+.reply-heading {display:flex;align-items:baseline;gap:.8rem;flex-wrap:wrap}
+.reply-heading h2 {font-size:1.1rem}
+article.reply {border-left:3px solid var(--mint)}
+.reply .top {margin-bottom:.55rem;flex-wrap:wrap;gap:.35rem 1rem}
+.reply h3 {margin-top:0;font-size:1.15rem}
+.reply .actions {margin-top:1rem}
 article,dialog,.empty { background:var(--panel);border:1px solid var(--line);border-radius:1rem;overflow-wrap:anywhere; min-width:0 }
 article:not(.active),article>button,.top,.actions {display:flex;align-items:center;justify-content:space-between;gap:1rem}
 article:not(.active),article>button {padding:1.1rem 1.5rem}

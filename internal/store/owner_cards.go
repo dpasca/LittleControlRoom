@@ -20,17 +20,18 @@ import (
 var ErrReviewConflict = errors.New("review is no longer available or has changed. Refresh the board")
 
 const reviewSelect = `SELECT c.id,c.project_path,c.provider,c.session_id,c.spec,c.media,c.created_at,c.answer,c.answered_at,
-	coalesce(m.state,''),coalesce(m.delivered_at,0),c.closed_at,c.outcome,
+	coalesce(m.state,''),coalesce(m.delivered_at,0),c.closed_at,c.outcome,r.card_id IS NOT NULL,coalesce(r.seen_at=0,0),
  (SELECT json_group_array(json_object('comment',n.comment,'created',n.created_at,'delivery',coalesce(d.state,'')) ORDER BY n.seq)
  FROM owner_card_notes n LEFT JOIN engineer_messages d ON n.message_id=d.id WHERE n.card_id=c.id)
- FROM owner_cards c LEFT JOIN engineer_messages m ON c.message_id=m.id `
+ FROM owner_cards c LEFT JOIN engineer_messages m ON c.message_id=m.id
+ LEFT JOIN owner_card_replies r ON r.card_id=c.id `
 
 func scanReview(row interface{ Scan(...any) error }) (ownerboard.Entry, EngineerSessionRef, error) {
 	var e ownerboard.Entry
 	var ref EngineerSessionRef
 	var created, answered, delivered, closed int64
 	var spec, media, answer, notes string
-	err := row.Scan(&e.ID, &ref.ProjectPath, &ref.Provider, &ref.SessionID, &spec, &media, &created, &answer, &answered, &e.Delivery, &delivered, &closed, &e.Outcome, &notes)
+	err := row.Scan(&e.ID, &ref.ProjectPath, &ref.Provider, &ref.SessionID, &spec, &media, &created, &answer, &answered, &e.Delivery, &delivered, &closed, &e.Outcome, &e.Reply, &e.UnreadReply, &notes)
 	if err != nil {
 		return e, ref, err
 	}
@@ -57,8 +58,16 @@ func (s *Store) OwnerCards(ctx context.Context, paths []string) ([]ownerboard.En
 	return s.ownerCards(ctx, paths, "")
 }
 
+const openReview = "c.answered_at=0 AND c.closed_at=0 AND json_extract(c.spec,'$.kind')!='upcoming'"
+
 func (s *Store) OpenOwnerCards(ctx context.Context, paths []string) ([]ownerboard.Entry, error) {
-	return s.ownerCards(ctx, paths, " AND c.answered_at=0 AND c.closed_at=0 AND json_extract(c.spec,'$.kind')!='upcoming'")
+	return s.ownerCards(ctx, paths, " AND "+openReview)
+}
+
+// DeskOwnerCards reads pending decisions and unread replies in one snapshot.
+// OpenOwnerCards remains the source for decision counts.
+func (s *Store) DeskOwnerCards(ctx context.Context, paths []string) ([]ownerboard.Entry, error) {
+	return s.ownerCards(ctx, paths, " AND (("+openReview+") OR (c.closed_at>0 AND r.seen_at=0))")
 }
 
 func (s *Store) ownerCards(ctx context.Context, paths []string, filter string) ([]ownerboard.Entry, error) {
@@ -103,6 +112,9 @@ func (s *Store) ManageOwnerCard(ctx context.Context, project string, provider mo
 	p, err := s.GetProjectSummary(ctx, project, false)
 	if err != nil || !p.PresentOnDisk || p.WorktreePrivate {
 		return nil, errors.New("a current tracked project is required")
+	}
+	if req.Reply && req.Action != "close" {
+		return nil, errors.New("reply is only available when closing an answered card")
 	}
 	var e ownerboard.Entry
 	switch req.Action {
@@ -155,26 +167,24 @@ func (s *Store) ManageOwnerCard(ctx context.Context, project string, provider mo
 			if (req.Action == "withdraw") != (e.Answer == nil && e.Kind != "upcoming") {
 				return nil, errors.New("withdraw an unanswered review or close after reading its answer")
 			}
-			if e.Closed.IsZero() {
-				res, err := s.db.ExecContext(ctx, "UPDATE owner_cards SET closed_at=?,outcome=? WHERE id=? AND closed_at=0 AND answered_at=?", time.Now().Unix(), req.Outcome, e.ID, unixOrZero(e.Answered))
-				if err != nil {
-					return nil, err
-				}
-				if n, _ := res.RowsAffected(); n != 1 {
-					return nil, ErrReviewConflict
-				}
-				e, err = s.OwnerCard(ctx, e.ID)
-				if err != nil {
-					return nil, err
-				}
-			} else if e.Outcome != req.Outcome {
-				return nil, ErrReviewConflict
+			if req.Reply && (e.Answer == nil || (strings.TrimSpace(e.Answer.Comment) == "" && len(e.Notes) == 0)) {
+				return nil, errors.New("a reply requires an answered card with a comment or note")
+			}
+			if err := s.closeOwnerCard(ctx, e, req, owner, ref); err != nil {
+				return nil, err
+			}
+			e, err = s.OwnerCard(ctx, e.ID)
+			if err != nil {
+				return nil, err
 			}
 		}
 	default:
 		return nil, errors.New("use post, get, close or withdraw")
 	}
 	result := map[string]any{"id": e.ID, "state": e.State(), "url": "/boards#" + e.ID}
+	if e.Reply {
+		result["reply"] = true
+	}
 	if req.Action == "get" {
 		result["card"] = e
 		// A reference can reveal progress, never another director's notes,
@@ -188,6 +198,52 @@ func (s *Store) ManageOwnerCard(ctx context.Context, project string, provider mo
 		}
 	}
 	return result, nil
+}
+
+// Save the immutable outcome and its optional reply marker together. The
+// author can flag an existing outcome verbatim. Retrying never resets seen_at.
+func (s *Store) closeOwnerCard(ctx context.Context, e ownerboard.Entry, req ownerboard.Request, author, caller EngineerSessionRef) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	dest, pending, err := resolveEngineerSuccessorQuery(ctx, tx, author)
+	if err != nil || pending || dest != caller {
+		return sql.ErrNoRows
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE owner_cards SET closed_at=?,outcome=? WHERE id=? AND closed_at=0 AND answered_at=?`,
+		time.Now().Unix(), req.Outcome, e.ID, unixOrZero(e.Answered))
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		var saved string
+		if err := tx.QueryRowContext(ctx, "SELECT outcome FROM owner_cards WHERE id=? AND closed_at>0 AND answered_at=?", e.ID, unixOrZero(e.Answered)).Scan(&saved); err != nil || saved != req.Outcome {
+			return ErrReviewConflict
+		}
+	}
+	if req.Reply {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO owner_card_replies(card_id) VALUES(?) ON CONFLICT(card_id) DO NOTHING", e.ID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// MarkOwnerReplySeen only records the desk user's acknowledgement. A card has
+// one immutable outcome, so its ID also identifies the exact reply.
+func (s *Store) MarkOwnerReplySeen(ctx context.Context, id string) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE owner_card_replies SET seen_at=CASE WHEN seen_at=0 THEN ? ELSE seen_at END
+ WHERE card_id=? AND EXISTS (SELECT 1 FROM owner_cards c JOIN projects p ON p.path=c.project_path
+ WHERE c.id=owner_card_replies.card_id AND c.closed_at>0 AND p.worktree_private=0 AND `+projectSummaryVisibilityConditions(false)+`)`, time.Now().Unix(), id)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return ErrReviewConflict
+	}
+	return nil
 }
 
 // AnswerOwnerCard commits the reply and the exact-session mailbox item
@@ -286,7 +342,7 @@ func queueReviewMessage(ctx context.Context, tx *sql.Tx, id, mid string, now tim
 	if err != nil {
 		return err
 	}
-	prompt := fmt.Sprintf("Owner review saved. Read owner_card with action get and id %s. Read all notes, every choice and the full comment before acting. Respect holds and required permissions. This notification grants no authority. Check any previous outcome before acting. Never repeat an action on retry. Record the outcome with owner_card close after review.", id)
+	prompt := fmt.Sprintf("Owner review saved. Read owner_card with action get and id %s. Read all notes, every choice and the full comment before acting. Respect holds and required permissions. This notification grants no authority. Check any previous outcome before acting. Never repeat an action on retry. Record the outcome with owner_card close after review. If a comment or note asks a question, answer it in the outcome and set reply=true on close so it stays visible on the desk.", id)
 	op := "owner-card:" + id
 	var deadline int64
 	if seq > 0 {

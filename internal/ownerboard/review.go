@@ -19,13 +19,14 @@ import (
 )
 
 const ToolName = "owner_card"
-const ToolDescription = "Post a decision, review or upcoming item to /boards. Use one stable key per project and version. Link another director's card by ID instead of duplicating their question. Set blocks and impact for prioritization. Read all notes and the full answer with get. Notes are feedback only, never approval. Act without waiting for another prompt. Close with verified evidence or an explicit blocker. Use withdraw for an unanswered review. Only the originating conversation or its handoff can read replies or close. No action permissions."
+const ToolDescription = "Post a decision, review or upcoming item to /boards. Use one stable key per project and version. Link another director's card by ID instead of duplicating their question. Set blocks and impact for prioritization. Read all notes and the full answer with get. Notes are feedback only, never approval. Act without waiting for another prompt. Close with verified evidence or an explicit blocker. If a comment or note asks a question, answer it in the outcome and set reply=true on close to keep it on the desk until read. Use withdraw for an unanswered review. Only the originating conversation or its handoff can read replies or close. No action permissions."
 
 type Request struct {
 	Action  string `json:"action"`
 	ID      string `json:"id,omitempty"`
 	Card    *Spec  `json:"card,omitempty"`
 	Outcome string `json:"outcome,omitempty"`
+	Reply   bool   `json:"reply,omitempty"`
 }
 
 type Spec struct {
@@ -78,14 +79,16 @@ type Entry struct {
 	ID      string `json:"id"`
 	Project string `json:"project"`
 	Spec
-	Media     []Media   `json:"media,omitempty"`
-	Created   time.Time `json:"created"`
-	Answered  time.Time `json:"answered,omitzero"`
-	Answer    *Answer   `json:"answer,omitempty"`
-	Delivery  string    `json:"delivery,omitempty"`
-	Delivered time.Time `json:"delivered,omitzero"`
-	Closed    time.Time `json:"closed,omitzero"`
-	Outcome   string    `json:"outcome,omitempty"`
+	Media       []Media   `json:"media,omitempty"`
+	Created     time.Time `json:"created"`
+	Answered    time.Time `json:"answered,omitzero"`
+	Answer      *Answer   `json:"answer,omitempty"`
+	Delivery    string    `json:"delivery,omitempty"`
+	Delivered   time.Time `json:"delivered,omitzero"`
+	Closed      time.Time `json:"closed,omitzero"`
+	Outcome     string    `json:"outcome,omitempty"`
+	Reply       bool      `json:"reply,omitempty"`
+	UnreadReply bool      `json:"-"`
 }
 
 func (e Entry) State() string {
@@ -255,5 +258,7 @@ func ToolSchema() map[string]any {
 		"impact":    obj{"type": "string", "enum": []string{"release", "store", "post"}},
 		"questions": list(question), "attachments": list(attachment),
 	})
-	return object([]string{"action"}, obj{"action": obj{"type": "string", "enum": []string{"post", "get", "close", "withdraw"}}, "id": text, "card": card, "outcome": text})
+	return object([]string{"action"}, obj{"action": obj{"type": "string", "enum": []string{"post", "get", "close", "withdraw"}}, "id": text, "card": card, "outcome": text,
+		"reply": obj{"type": "boolean", "description": "On close only. Set true when the outcome answers a question in the user's comment or notes. It stays on the desk until marked read and asks for no decision."},
+	})
 }

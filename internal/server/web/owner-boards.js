@@ -170,6 +170,70 @@
     return row;
   }
 
+  // Only an explicit click acknowledges a reply. Refresh, history lookups,
+  // and a second tab loading in the background must leave it unread.
+  const replyStatus = new Map();
+  function readAction(id) {
+    const action=node("div",null,"actions");
+    const status=node("span",null,"muted");
+    status.setAttribute("role","status");
+    const mark=button("Mark as read",async()=>{
+      if(mark.disabled || replyStatus.get(id)==="saving" || replyStatus.get(id)==="read") return;
+      replyStatus.set(id,"saving");
+      paint();
+      try {
+        const res=await fetch("/api/owner-cards/"+id+"/reply-seen",{
+          method:"POST",headers:{"X-LCR-Board":"1","Content-Type":"application/json"},
+          body:"{}",signal:AbortSignal.timeout(12000)
+        });
+        if(!res.ok) throw Error();
+        const receipt=await res.json();
+        if(receipt.id!==id || !receipt.seen) throw Error();
+        replyStatus.set(id,"read");
+      } catch {
+        replyStatus.set(id,"failed");
+      }
+      paint();
+      // A refresh may have redrawn the row while the request was in flight.
+      document.getElementById("seen_"+id)?.updateStatus();
+      if(replyStatus.get(id)==="read") {
+        document.getElementById("reply_"+id)?.remove();
+        const section=$("#replies");
+        section.hidden=!section.querySelector("article");
+      }
+    });
+    function paint() {
+      const state=replyStatus.get(id);
+      mark.disabled=state==="saving" || state==="read";
+      mark.hidden=state==="read";
+      status.textContent=state==="failed" ? "Couldn’t confirm. Try again." :
+        state==="read" ? "Read" : state==="saving" ? "Saving…" : "";
+    }
+    action.id="seen_"+id;
+    action.updateStatus=paint;
+    paint();
+    action.append(mark,status);
+    return action;
+  }
+
+  function showReplies(batch,past) {
+    const section=$("#replies");
+    const unread=past ? [] : (batch.replies || []).filter(r=>replyStatus.get(r.id)!=="read");
+    section.hidden=!unread.length;
+    if(!unread.length) {section.replaceChildren();return;}
+    const heading=node("div",null,"reply-heading");
+    heading.append(node("h2","Replies"),node("small","No answer needed"));
+    const articles=unread.map(r=>{
+      const row=node("article",null,"active reply");
+      row.id="reply_"+r.id;
+      const top=node("div",null,"top");
+      top.append(node("b",(batch.project_names?.[r.project] || source(r))+" · "+local(r.closed)),link("Original card","#"+r.id));
+      row.append(top,node("h3",r.title),markdown(r.outcome),readAction(r.id));
+      return row;
+    });
+    section.replaceChildren(heading,...articles);
+  }
+
   function show(id="", past=false) {
     const requested=data.cards.some(c=>c.id===id)||(!past && data.controls?.some(c=>controlID(c)===id));
     historyMode=past;
@@ -184,6 +248,7 @@
   }
 
   function appendRows(batch,past) {
+    showReplies(batch,past);
     const items=rows(batch,past), controls=past ? [] : batch.controls||[];
     const visible=new Set([...items.map(c=>c.id),...controls.map(controlID)]);
     for(const row of [...desk.children]) if(row.id && !visible.has(row.id)) row.remove();
@@ -264,7 +329,8 @@
     }
     if(c.closed) {
       if(!c.answer && c.delivery) content.append(node("p",delivery(c),"receipt"));
-      content.append(node("h3","Outcome · "+local(c.closed)),markdown(c.outcome));
+      content.append(node("h3",(c.reply?"Reply":"Outcome")+" · "+local(c.closed)),markdown(c.outcome));
+      if(c.reply && data.unread_reply_ids?.includes(c.id)) content.append(readAction(c.id));
     }
     if(!historyMode && !finished(c)) content.append(formFor(c));
     split.append(content);

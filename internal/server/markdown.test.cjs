@@ -94,3 +94,59 @@ test("desk history formats details, outcome, brief and .md only, keeping owner t
   assert.doesNotMatch(top,/failed/);
   assert.match(text(rendered.find(n=>n.className==="receipt")),/Notification failed/);
 });
+
+test("desk replies are read-only, survive refresh, and clear only on an exact acknowledgement", async () => {
+  const ctx=fixture(), desk=element("main"), replies=element("section"), issues=element("aside");
+  const controls={"#desk":desk,"#replies":replies,"#issues":issues,"#refresh":element("button")};
+  const item={id:"card_EXAMPLE",project:"/demo",title:"Preview",outcome:"**Both sizes** are included.",closed:"2027-01-02T00:04:00Z"};
+  const payload={cards:[],project_names:{"/demo":"Preview Studio"},replies:[item]};
+  const writes=[];
+  let release;
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  replies.querySelector=tag=>nodes(replies,tag)[0];
+  Object.assign(ctx.document,{
+    querySelector:s=>controls[s]||element("div"),
+    getElementById:id=>nodes(replies).find(n=>n.id===id),
+    createElement(tag){
+      const el=element(tag);
+      el.remove=()=>{replies.children=replies.children.filter(child=>child!==el)};
+      return el;
+    }
+  });
+  Object.assign(ctx,{
+    location:{hash:"",pathname:"/boards"},history:{replaceState(){}},
+    navigator:{},window:{addEventListener(){}},setInterval(){},AbortSignal,
+    fetch:async(url,options)=>{
+      if(options.method!=="POST") return {ok:true,json:async()=>payload};
+      writes.push([url,options.body,options.headers["X-LCR-Board"]]);
+      return new Promise(resolve=>release=id=>resolve({ok:true,json:async()=>({seen:true,id})}));
+    }
+  });
+  vm.runInContext(fs.readFileSync(require.resolve("./web/owner-boards.js"),"utf8"),ctx);
+  await tick();
+  await controls["#refresh"].onclick();
+  assert.equal(writes.length,0);
+  assert.equal(replies.hidden,false);
+  assert.match(text(replies),/No answer needed/);
+  assert.match(text(replies),/Preview Studio/);
+  assert.equal(text(nodes(replies,"strong")[0]),"Both sizes");
+  assert.equal(nodes(replies,"a")[0].href,"#card_EXAMPLE");
+  assert.equal(nodes(replies,"form").length,0);
+  assert.equal(nodes(desk,"article").length,0);
+  const mark=nodes(replies,"button")[0];
+  assert.equal(text(mark),"Mark as read");
+  const pending=mark.onclick();
+  await mark.onclick();
+  assert.deepEqual(writes,[["/api/owner-cards/card_EXAMPLE/reply-seen","{}","1"]]);
+  release("card_OTHER");
+  await pending;
+  assert.equal(replies.hidden,false);
+  assert.match(text(replies),/Try again/);
+  const retry=mark.onclick();
+  release(item.id);
+  await retry;
+  assert.equal(replies.hidden,true);
+  await controls["#refresh"].onclick();
+  assert.equal(replies.hidden,true);
+  assert.equal(writes.length,2);
+});

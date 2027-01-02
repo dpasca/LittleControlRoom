@@ -42,6 +42,16 @@ func allowBoardRequest(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+// Replies have their own presentation. Never send answer text, notes,
+// choice controls or attachment paths in the inbox's reply collection.
+type deskReply struct {
+	ID      string    `json:"id"`
+	Project string    `json:"project"`
+	Title   string    `json:"title"`
+	Closed  time.Time `json:"closed"`
+	Outcome string    `json:"outcome"`
+}
+
 func (s *Server) handleOwnerCards(w http.ResponseWriter, r *http.Request) {
 	if !allowBoardRequest(w, r) {
 		return
@@ -59,12 +69,24 @@ func (s *Server) handleOwnerCards(w http.ResponseWriter, r *http.Request) {
 	inbox := r.URL.Query().Get("inbox") == "1"
 	list := st.OwnerCards
 	if inbox {
-		list = st.OpenOwnerCards
+		list = st.DeskOwnerCards
 	}
 	cards, err := list(ctx, uisurface.CardPaths(projects))
 	if err != nil {
 		http.Error(w, "Cannot read reviews", 500)
 		return
+	}
+	var replies []deskReply
+	if inbox {
+		open := cards[:0]
+		for _, c := range cards {
+			if c.UnreadReply {
+				replies = append(replies, deskReply{ID: c.ID, Project: c.Project, Title: c.Title, Closed: c.Closed, Outcome: c.Outcome})
+			} else {
+				open = append(open, c)
+			}
+		}
+		cards = open
 	}
 	visible := make(map[string]bool)
 	for _, c := range cards {
@@ -81,6 +103,9 @@ func (s *Server) handleOwnerCards(w http.ResponseWriter, r *http.Request) {
 	names := make(map[string]string)
 	for _, c := range cards {
 		names[c.Project] = ""
+	}
+	for _, reply := range replies {
+		names[reply.Project] = ""
 	}
 	for _, p := range projects {
 		if _, ok := names[p.Path]; ok {
@@ -111,6 +136,7 @@ func (s *Server) handleOwnerCards(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		payload["replies"] = replies
 		payload["direct"] = direct
 		payload["compatibility"] = err != nil || hasLegacy || len(cfg.OwnerBoards) > 0
 		payload["controls"] = controls
@@ -119,6 +145,13 @@ func (s *Server) handleOwnerCards(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("desk") == "1" {
+		var unread []string
+		for _, c := range cards {
+			if c.UnreadReply {
+				unread = append(unread, c.ID)
+			}
+		}
+		payload["unread_reply_ids"] = unread
 		followups := make(chan *ownerboard.Followups, 1)
 		dir := cfg.DataDir
 		go func() { followups <- deskFollowups(ctx, dir, projects) }()
@@ -214,6 +247,25 @@ func (s *Server) reviewSubmission(w http.ResponseWriter, r *http.Request) (owner
 		return ownerboard.Entry{}, false
 	}
 	return s.visibleOwnerCard(w, r)
+}
+
+func (s *Server) handleOwnerReplySeen(w http.ResponseWriter, r *http.Request) {
+	card, ok := s.reviewSubmission(w, r)
+	if !ok {
+		return
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64))
+	var body *struct{}
+	d.DisallowUnknownFields()
+	if d.Decode(&body) != nil || body == nil || ensureJSONEOF(d) != nil {
+		http.Error(w, "Expected an empty object.", 400)
+		return
+	}
+	if !card.Reply || s.svc.Store().MarkOwnerReplySeen(r.Context(), card.ID) != nil {
+		http.Error(w, "Could not mark the reply as read. Refresh and retry.", 409)
+		return
+	}
+	writeJSON(w, map[string]any{"seen": true, "id": card.ID})
 }
 
 func (s *Server) handleOwnerComment(w http.ResponseWriter, r *http.Request) {

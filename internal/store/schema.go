@@ -561,6 +561,10 @@ func (s *Store) initSchema(ctx context.Context) error {
 			message_id TEXT NOT NULL DEFAULT '', outcome TEXT NOT NULL DEFAULT '', closed_at INTEGER NOT NULL DEFAULT 0,
 			UNIQUE(project_path,card_key)
 		);`,
+		`CREATE TABLE IF NOT EXISTS owner_card_replies (
+   card_id TEXT PRIMARY KEY REFERENCES owner_cards(id) ON DELETE CASCADE,
+   seen_at INTEGER NOT NULL DEFAULT 0
+  );`,
 		`CREATE TABLE IF NOT EXISTS responsibilities (
 			role TEXT PRIMARY KEY,
 			project_path TEXT NOT NULL,
