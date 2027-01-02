@@ -185,7 +185,9 @@ func attachmentDisplayLabel(path string) string {
 }
 
 type Submission struct {
-	ActiveWorkerKey string `json:"-"` // Strict input to an existing worker. Never start or resume a turn.
+	// Set only after the mailbox proves the original Claude parent is idle.
+	backgroundOwnerThread string
+	ActiveWorkerKey       string `json:"-"` // Strict input to an existing worker. Never start or resume a turn.
 	// TurnAdmission is a host-only override for a direct operator message.
 	// Automated submissions use the session's ordinary repository admission.
 	TurnAdmission        func() (func(), error)                                                `json:"-"`
@@ -787,6 +789,9 @@ type LaunchRequest struct {
 	RequireLiveSession bool
 	// RequireExactIdleThread excludes aliases and checks identity and idle state before submitting, including after a cold resume.
 	RequireExactIdleThread bool
+	// BackgroundOwnerAnswer is a host-only delivery to a live, idle Claude
+	// parent whose managed stream still owns a background command.
+	BackgroundOwnerAnswer bool `json:"-"`
 	// RequireNoLiveSession prevents a conditional fresh launch from replacing
 	// a session that opened after the mailbox selected its delivery route.
 	RequireNoLiveSession bool
@@ -924,6 +929,10 @@ func (r LaunchRequest) Validate() error {
 	}
 	if strings.TrimSpace(r.ProjectPath) == "" {
 		return fmt.Errorf("project path required")
+	}
+	if r.BackgroundOwnerAnswer && (r.Provider != ProviderClaudeCode || !r.RequireExactIdleThread || !r.RequireLiveSession ||
+		r.InitialInput.ActiveWorkerKey != "" || r.PendingModel != "" || r.PendingReasoning != "" || r.PinModel) {
+		return fmt.Errorf("background answers require a live exact Claude parent without a model change")
 	}
 	if r.RequireExactIdleThread && (!r.RequireResumeID || !r.RequireLiveIdle || r.SubmissionCheck == nil || r.ContinueInterruptedTurn) {
 		return fmt.Errorf("exact idle delivery requires an exact resume ID, idle admission and a submission check")
@@ -1242,6 +1251,15 @@ func checkExactIdleThread(req LaunchRequest, state Snapshot) error {
 	return nil
 }
 
+// CanWakeClaudeParent uses an explicit idle stream receipt. A task list,
+// a quiet transcript or an incomplete top-level turn alone proves nothing.
+func CanWakeClaudeParent(state Snapshot, thread string) bool {
+	return thread != "" && state.ThreadID == thread && state.Provider == ProviderClaudeCode &&
+		state.ParentAwaitingBackgroundTasks && !state.ParentTurnActive && state.ActiveTurnID == "" &&
+		state.Busy && !state.Compacting && state.Phase == SessionPhaseRunning && len(state.BackgroundTasks) != 0 &&
+		state.PendingModel == "" && state.PendingReasoning == "" && DescribeSessionInput(state).Mode == SessionInputQueue
+}
+
 func CanMessageActiveWorker(state Snapshot, thread, key string) bool {
 	return key != "" && state.ControlSessionKey == key && thread != "" && state.ThreadID == thread &&
 		state.Busy && !state.Compacting && (state.Provider == ProviderCodex || state.Provider == ProviderClaudeCode) &&
@@ -1289,6 +1307,14 @@ func (m *Manager) Open(req LaunchRequest) (Session, bool, error) {
 			return nil, false, ErrCurrentSessionUnavailable
 		}
 		return existing, true, submitLaunchRequestInput(existing, req, launchRequestInitialInput(req))
+	}
+	if req.BackgroundOwnerAnswer {
+		if !CanWakeClaudeParent(existingState, req.ResumeID) {
+			return nil, false, ErrCurrentSessionUnavailable
+		}
+		input := launchRequestInitialInput(req)
+		input.backgroundOwnerThread = req.ResumeID
+		return existing, true, submitLaunchRequestInput(existing, req, input)
 	}
 	if req.RequireExactIdleThread && ok {
 		if err := checkExactIdleThread(req, existingState); err != nil {

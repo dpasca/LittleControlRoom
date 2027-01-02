@@ -694,6 +694,17 @@ func (s *claudeCodeSession) continueInterruptedTurn(capturedStartedAt time.Time,
 	return s.SubmitInput(input)
 }
 
+func (s *claudeCodeSession) acceptsBackgroundOwnerAnswerLocked(input Submission) bool {
+	if input.BeforeStart == nil || !input.RequireIdle || s.cmd == nil || s.stdin == nil ||
+		!s.managedStream || s.interruptPending || s.checkpointPending || s.busyExternal ||
+		s.closed || s.sessionID != input.backgroundOwnerThread || !s.parentAwaitingBackgroundTasksLocked() ||
+		s.phaseLocked() != SessionPhaseRunning || s.pendingModel != "" || s.pendingReasoning != "" {
+		return false
+	}
+	model, _, effort := s.sessionModelBinding.selection()
+	return (model == "" || model == s.modelChoice) && (effort == "" || effort == s.reasoningEffort)
+}
+
 func (s *claudeCodeSession) acceptsWorkerUpdateLocked(input Submission) bool {
 	return input.BeforeStart != nil && input.ActiveWorkerKey == s.controlSessionKey &&
 		s.busy && !s.busyExternal && !s.closed && !s.interruptPending && !s.compacting &&
@@ -745,7 +756,12 @@ func (s *claudeCodeSession) submitInput(input Submission, mode claudeSubmissionM
 		s.mu.Unlock()
 		return inputErr
 	}
-	if input.RequireIdle && (s.busy || s.closed || s.pendingApproval != nil || s.pendingToolInput != nil || s.busyExternal) {
+	if input.backgroundOwnerThread != "" {
+		if mode != claudeSubmissionNormal || !s.acceptsBackgroundOwnerAnswerLocked(input) {
+			s.mu.Unlock()
+			return ErrCurrentSessionUnavailable
+		}
+	} else if input.RequireIdle && (s.busy || s.closed || s.pendingApproval != nil || s.pendingToolInput != nil || s.busyExternal) {
 		s.mu.Unlock()
 		return fmt.Errorf("caller is not idle; review delivery cannot steer it")
 	}
@@ -797,7 +813,26 @@ func (s *claudeCodeSession) submitInput(input Submission, mode claudeSubmissionM
 			return err
 		}
 	}
-	if mode == claudeSubmissionNormal && s.busy && s.cmd != nil {
+	if input.backgroundOwnerThread != "" {
+		// The host mailbox already persists this card pointer. Never turn
+		// a declined or uncertain wake into a manually resendable draft.
+		cmd, revision := s.cmd, s.controlInput.Revision
+		s.mu.Unlock()
+		err := input.BeforeStart()
+		s.mu.Lock()
+		if err != nil {
+			s.mu.Unlock()
+			return err
+		}
+		if s.cmd != cmd || s.controlInput.Revision != revision || !s.acceptsBackgroundOwnerAnswerLocked(input) {
+			s.mu.Unlock()
+			return ErrCurrentSessionUnavailable
+		}
+		if err := s.submissionStateErrorLocked(mode, compactCommand); err != nil {
+			s.mu.Unlock()
+			return err
+		}
+	} else if mode == claudeSubmissionNormal && s.busy && s.cmd != nil {
 		if s.sessionID == "" && s.dataDir != "" {
 			s.mu.Unlock()
 			return fmt.Errorf("Claude Code is still starting; wait for its session identity before queueing a follow-up")

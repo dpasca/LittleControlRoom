@@ -285,14 +285,15 @@ func engineerMessageStatus(message control.EngineerMessage) string {
 }
 
 type engineerMessageDisposition struct {
-	project       model.ProjectSummary
-	bindSessionID string
-	deliver       bool
-	wait          bool
-	failure       error
-	waitReason    string
-	waitStatus    string
-	blocking      codexapp.Provider
+	backgroundOwnerAnswer bool
+	project               model.ProjectSummary
+	bindSessionID         string
+	deliver               bool
+	wait                  bool
+	failure               error
+	waitReason            string
+	waitStatus            string
+	blocking              codexapp.Provider
 }
 
 func (m Model) engineerMessageDisposition(message control.EngineerMessage) engineerMessageDisposition {
@@ -417,8 +418,15 @@ func (m Model) engineerMessageDisposition(message control.EngineerMessage) engin
 				canAccept = false
 			}
 		}
-		if !message.OwnerAnswer() && message.AgentTaskRevision == 0 && message.Model == "" && canAccept {
-			return engineerMessageDisposition{project: project, deliver: true, bindSessionID: targetSessionID}
+		// Owner answers never steer a running turn. Claude can keep the
+		// stream busy for hours after the parent has explicitly gone idle.
+		if canAccept && message.AgentTaskRevision == 0 && message.Model == "" {
+			if !message.OwnerAnswer() {
+				return engineerMessageDisposition{project: project, deliver: true, bindSessionID: targetSessionID}
+			}
+			if !message.SubmissionUncertain && codexapp.CanWakeClaudeParent(snapshot, message.TargetSessionID) {
+				return engineerMessageDisposition{project: project, deliver: true, bindSessionID: targetSessionID, backgroundOwnerAnswer: true}
+			}
 		}
 		return engineerMessageDisposition{
 			project: project, bindSessionID: targetSessionID, wait: true, waitReason: "recipient-busy",
@@ -543,6 +551,7 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 		return m, m.requestEngineerMessagesPollCmd()
 	}
 	message := msg.message
+	backgroundOwnerAnswer := false
 	if message.WorkerControlKey != "" || message.DeskFollowUp() || message.OwnerAnswer() || control.IsManagerOccurrence(message.OperationID) {
 		disposition := m.engineerMessageDisposition(message)
 		if disposition.failure != nil {
@@ -551,6 +560,7 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 		if !disposition.deliver {
 			return m, m.recordEngineerMessageWaitingCmd(message, disposition)
 		}
+		backgroundOwnerAnswer = disposition.backgroundOwnerAnswer
 	}
 	project, err := m.resolveControlProjectRef(message.ProjectPath, "")
 	if err != nil {
@@ -572,7 +582,8 @@ func (m Model) applyEngineerMessageClaimed(msg engineerMessageClaimedMsg) (tea.M
 	}
 	options := embeddedLaunchOptions{
 		requireLiveIdle:        message.DeskFollowUp() || message.OwnerAnswer() || message.AgentTaskRevision > 0 || control.IsManagerOccurrence(message.OperationID),
-		requireLiveSession:     message.WorkerControlKey != "" || message.DeskFollowUp() || message.FollowCurrentSession || startIfClosed && !forceNew || control.IsManagerOccurrence(message.OperationID) && !message.ManagerAutoResume,
+		backgroundOwnerAnswer:  backgroundOwnerAnswer,
+		requireLiveSession:     backgroundOwnerAnswer || message.WorkerControlKey != "" || message.DeskFollowUp() || message.FollowCurrentSession || startIfClosed && !forceNew || control.IsManagerOccurrence(message.OperationID) && !message.ManagerAutoResume,
 		requireExactIdleThread: message.DeskFollowUp() || message.OwnerAnswer() || control.IsManagerOccurrence(message.OperationID),
 		requireNoLiveSession:   startIfClosed && forceNew,
 		keepExistingProvider:   true,
@@ -743,6 +754,10 @@ func (m Model) engineerMessageDeliveryCmd(message control.EngineerMessage, cmd t
 		startIfClosed := message.SessionMode == control.SessionModeStartIfClosed
 		if message.WorkerControlKey != "" && stateErr != nil {
 			state, status = control.EngineerMessageFailed, "Worker update failed: "+stateErr.Error()
+		} else if message.OwnerAnswer() && message.Provider == control.ProviderClaudeCode && errors.Is(stateErr, codexapp.ErrCurrentSessionUnavailable) {
+			state, stateErr = control.EngineerMessageQueued, nil
+			status = "Owner answer waits for the exact director to become available."
+			opened.deliveryDeferred = true
 		} else if control.IsManagerOccurrence(message.OperationID) && errors.Is(stateErr, codexapp.ErrCurrentSessionUnavailable) {
 			state, stateErr = control.EngineerMessageQueued, nil
 			status = "Recurring check waits for its exact session before the deadline."
@@ -829,6 +844,12 @@ func persistEngineerMessageState(
 }
 
 func engineerMessageTargetIsTemporarilyBusy(manager *codexapp.Manager, message control.EngineerMessage, deliveryErr error) bool {
+	// A Claude background command keeps the session busy even after a
+	// write. Only a proven pre-submit refusal may retry the original wake.
+	// Other failures go through the store's owner-answer uncertainty guard.
+	if message.OwnerAnswer() && message.Provider == control.ProviderClaudeCode {
+		return false
+	}
 	if manager == nil || errors.Is(deliveryErr, codexapp.ErrSessionChanged) {
 		return false
 	}

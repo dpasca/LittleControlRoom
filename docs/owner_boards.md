@@ -119,6 +119,11 @@ Accept and Reject, or multiple questions. Nothing is preselected.
   saves the choices and comment together and queues one pointer to the exact
   conversation in the same transaction. The mailbox follows a recorded
   handoff and retries pending answers across restarts without expiry.
+  An idle Claude Code director can receive an answer while its managed
+  stream still runs background work. LCR checks the exact conversation,
+  idle parent and open review again before submission. Active turns,
+  pending approvals and model changes still wait. An uncertain submission
+  requires reconciliation before acting. Delivery alone proves no action.
   Comments, ordinary messages and legacy board wakes retain their deadlines.
   A different open session in the checkout cannot inherit an answer by
   coincidence. After a retry, check the existing effect before acting.

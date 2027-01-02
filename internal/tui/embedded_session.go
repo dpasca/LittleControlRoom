@@ -1114,6 +1114,7 @@ type embeddedLaunchOptions struct {
 	requireLiveIdle          bool
 	requireLiveSession       bool
 	requireExactIdleThread   bool
+	backgroundOwnerAnswer    bool
 	requireNoLiveSession     bool
 	keepExistingProvider     bool
 	submissionCheck          func() error
@@ -1145,6 +1146,7 @@ func (m Model) embeddedLaunchRequest(p model.ProjectSummary, provider codexapp.P
 		RequireLiveIdle:            options.requireLiveIdle,
 		RequireLiveSession:         options.requireLiveSession,
 		RequireExactIdleThread:     options.requireExactIdleThread,
+		BackgroundOwnerAnswer:      options.backgroundOwnerAnswer,
 		RequireNoLiveSession:       options.requireNoLiveSession,
 		KeepExistingProvider:       options.keepExistingProvider,
 		SubmissionCheck:            options.submissionCheck,
