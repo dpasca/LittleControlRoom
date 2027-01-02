@@ -39,7 +39,7 @@ const shadowPlaywrightBrowserAttentionMarkdown = `
 ## When the user needs to interact with the page
 
 - First navigate the managed Playwright browser to the exact page where the user must act.
-- Then call ` + "`lcr_runtime/request_browser_attention`" + ` with a short ` + "`message`" + ` that tells the user exactly what to do. Little Control Room will show its browser-attention dialog for this session.
+- Then call ` + "`lcr_runtime/request_browser_attention`" + ` with a short ` + "`message`" + ` that tells the user exactly what to do. For sign-in include sign_in_key with a stable unique key and keep only the original tab open. This shows the page and posts the linked sign-in card. Never use a plain card for login. Wait for the card answer or explicitly withdraw it.
 - Include the current page URL without credentials or sensitive parameters. ` + browserHandoffInstruction + `
 - After that call succeeds, stop the current turn. Do not call Playwright or any other tool again until the user sends a new message confirming the browser step is finished.
 - Do not open the same URL in a separate desktop browser for login or MFA; that creates a disconnected browser context.
@@ -168,6 +168,7 @@ If ` + "`get_control_operation`" + ` reports that an operation was canceled or f
 `
 
 const shadowRuntimeBrowserAttentionMarkdown = `
+- For sign-in use sign_in_key with a stable unique key and a single managed tab. This shows the tab and creates the sign-in card. Never substitute an ordinary card or assume a later message confirms sign-in.
 - Call ` + "`request_browser_attention`" + ` with a short user-facing ` + "`message`" + ` after Playwright has navigated to an exact page that needs login, MFA, consent, CAPTCHA, or another human-only browser step. Include the current page URL without credentials or sensitive parameters. ` + browserHandoffInstruction + ` After it succeeds, stop the current turn and wait for a new user message before using any more tools. This lets Little Control Room show its browser-attention dialog for the same managed browser context.
 - Call ` + "`restart_browser`" + ` when Playwright reports that the browser is already in use or keeps failing after ` + "`browser_close`" + `. It closes only this session's browser (or one whose owner is gone) and keeps the profile's logins; never kill browser processes from the shell.
 `

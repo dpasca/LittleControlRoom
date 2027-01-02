@@ -11,6 +11,7 @@ const HumanBlockLabel = "needs action"
 const HumanBlockMarker = "BLOCKED: " + HumanBlockLabel
 
 type HumanBlock struct {
+	CardID     string    `json:"-"` // A sign-in card owns this wait until answer or withdrawal.
 	ID         int64     `json:"id"`
 	Project    string    `json:"project"`
 	SessionID  string    `json:"session_id"`

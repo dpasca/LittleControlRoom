@@ -115,6 +115,7 @@ func assertManagedBrowserTurnContext(t *testing.T, entries map[string]additional
 		"create a fresh tab first",
 		"lcr_runtime/request_browser_attention",
 		"attention dialog and Browser sidebar",
+		"sign_in_key",
 		"stop the turn immediately",
 		"Do not poll, wait, or use another tool",
 	} {

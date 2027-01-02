@@ -10,11 +10,13 @@ import (
 	"strings"
 	"time"
 
+	"lcroom/internal/browserctl"
 	"lcroom/internal/control"
 	"lcroom/internal/events"
 	"lcroom/internal/model"
 	"lcroom/internal/ownerboard"
 	"lcroom/internal/projectbrief"
+	"lcroom/internal/store"
 	"lcroom/internal/uisurface"
 )
 
@@ -322,7 +324,7 @@ func (s *Server) handleOwnerAnswer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Check your choices and comment.", http.StatusBadRequest)
 		return
 	}
-	if r.Header.Get("X-LCR-Reply-Session") != "" && (!s.directChat(r, card) || answer.Comment != "") {
+	if r.Header.Get("X-LCR-Reply-Session") != "" && (card.BrowserSignIn || !s.directChat(r, card) || answer.Comment != "") {
 		http.Error(w, "Open the current decision before confirming.", 409)
 		return
 	}
@@ -330,7 +332,50 @@ func (s *Server) handleOwnerAnswer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not confirm this answer. Refresh to check the saved decision and media.", http.StatusConflict)
 		return
 	}
+	if card.BrowserSignIn {
+		browserctl.ForgetSignIn(s.svc.Config().DataDir, s.svc.Store().SettledSignInKey(r.Context(), card.ID), card.ID)
+	}
 	writeJSON(w, map[string]any{"saved": true, "id": card.ID})
+}
+
+var showSignIn = browserctl.ShowSignIn
+
+func (s *Server) handleOpenSignIn(w http.ResponseWriter, r *http.Request) {
+	card, ok := s.reviewSubmission(w, r)
+	if !ok {
+		return
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64))
+	d.DisallowUnknownFields()
+	var body *struct{}
+	if d.Decode(&body) != nil || body == nil || ensureJSONEOF(d) != nil {
+		http.Error(w, "Expected an empty object.", 400)
+		return
+	}
+	const unavailable = "The original sign-in page is unavailable or changed. Check the original session or answer Could not sign in."
+	if !card.BrowserSignIn || card.State() != "open" {
+		http.Error(w, unavailable, 409)
+		return
+	}
+	ctx := r.Context()
+	st := s.svc.Store()
+	login, err := st.BrowserSignIn(ctx, card.ID)
+	if err != nil || login.Fingerprint == "" {
+		http.Error(w, unavailable, 409)
+		return
+	}
+	err = showSignIn(ctx, s.svc.Config().DataDir, login.Block, login.Fingerprint, func(fp string) error {
+		live, err := st.BrowserSignIn(ctx, card.ID)
+		if err != nil || live != login || fp != login.Fingerprint {
+			return store.ErrReviewConflict
+		}
+		return nil
+	})
+	if err != nil {
+		http.Error(w, unavailable, 409)
+		return
+	}
+	writeJSON(w, map[string]any{"shown": true, "id": card.ID})
 }
 
 type deskControl struct {
@@ -398,7 +443,7 @@ func (s *Server) deskControls(r *http.Request, projects []model.ProjectSummary) 
 	for _, b := range blocks {
 		if op, ok := strings.CutPrefix(b.Request, "control:"); ok {
 			byOperation[op] = b
-		} else if paths[b.Project] {
+		} else if b.CardID == "" && paths[b.Project] {
 			controls = append(controls, deskControl{ID: b.ID, Project: b.Project, Title: b.Message, Since: b.Since, Route: "alt+w in LCR"})
 		}
 	}

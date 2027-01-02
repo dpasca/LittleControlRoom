@@ -405,6 +405,9 @@ func (s *Server) handleToolCallBase(ctx context.Context, raw json.RawMessage) (t
 		if err != nil {
 			return s.jsonToolResult(map[string]any{"success": false, "error": err.Error()}, true)
 		}
+		if req.Action == "withdraw" {
+			browserctl.ForgetSignIn(s.dataDir, s.stateStore.SettledSignInKey(ctx, req.ID), req.ID)
+		}
 		return s.jsonToolResult(report, false)
 	case projectbrief.ToolName:
 		if !s.briefToolAvailable() {
@@ -508,7 +511,7 @@ func (s *Server) handleToolCallBase(ctx context.Context, raw json.RawMessage) (t
 		return s.jsonToolResult(report, isErr)
 	case "request_browser_attention":
 		var req requestBrowserAttentionArgs
-		if err := json.Unmarshal(args, &req); err != nil {
+		if err := decodeStrictToolArgs(args, &req); err != nil {
 			return toolCallResult{}, fmt.Errorf("decode request_browser_attention args: %w", err)
 		}
 		report, isErr := s.requestBrowserAttention(ctx, req)
@@ -764,6 +767,8 @@ func (s *Server) restartBrowser() (map[string]any, bool) {
 	return report, false
 }
 
+var showSignIn = browserctl.ShowSignIn
+
 func (s *Server) requestBrowserAttention(ctx context.Context, req requestBrowserAttentionArgs) (map[string]any, bool) {
 	attentionMessage := strings.TrimSpace(req.Message)
 	if attentionMessage == "" {
@@ -840,6 +845,27 @@ func (s *Server) requestBrowserAttention(ctx context.Context, req requestBrowser
 		return map[string]any{"success": false, "error": "Supply a reopenable http(s) page URL without credentials or secret parameters so the user can return after the session closes."}, true
 	}
 	sid, err := s.stateStore.ResolveEngineerSession(ctx, s.projectPath, model.SessionSource(s.provider), s.sessionKey)
+	if req.SignInKey != nil {
+		if err != nil || sid == "" || !s.briefToolAvailable() {
+			return map[string]any{"success": false, "error": "A bound conversation is required for a sign-in."}, true
+		}
+		b := model.HumanBlock{Project: s.projectPath, Provider: s.provider, SessionID: sid, Key: sessionKey, ControlKey: s.sessionKey, Message: attentionMessage, URL: model.HandoffURL(req.URL)}
+		id, shown, err := s.stateStore.PostBrowserSignIn(ctx, b, *req.SignInKey, func(cardID string, save func(string) error) error {
+			b.CardID = cardID
+			return showSignIn(ctx, s.dataDir, b, "", save)
+		})
+		if err != nil && !shown {
+			return map[string]any{"success": false, "error": "No sign-in card posted. Check that the original managed Chromium browser has one live, revealable sign-in tab and no pending request. Never substitute a plain card."}, true
+		}
+		message := "The managed tab was shown and the sign-in card posted. Stop now and wait for its answer. Opening the page does not confirm sign-in."
+		if !shown {
+			message = "This card is already pending. No new reveal or card. Wait for its answer."
+		}
+		if err != nil {
+			message += " The caller notice could not be confirmed. Do not retry the handoff."
+		}
+		return map[string]any{"success": true, "id": id, "url": "/boards#" + id, "shown": shown, "message": message}, false
+	}
 	if err == nil {
 		err = s.stateStore.RequestHumanBlock(ctx, model.HumanBlock{Project: s.projectPath, Provider: s.provider, SessionID: sid, Key: sessionKey, ControlKey: s.sessionKey, Request: "browser:" + attentionMessage, Message: attentionMessage, URL: model.HandoffURL(req.URL), PageURL: page.String(), Since: now})
 	}
@@ -849,7 +875,7 @@ func (s *Server) requestBrowserAttention(ctx context.Context, req requestBrowser
 
 	return map[string]any{
 		"success":          true,
-		"message":          "Little Control Room recorded the managed-browser handoff. State in your final message that the requested step is NOT done and end with “" + model.HumanBlockMarker + "”. Stop this turn now and do not call Playwright again until the user sends a new message.",
+		"message":          "Little Control Room recorded the managed-browser handoff. This did not verify or show a window. Sign-in requires sign_in_key. State in your final message that the requested step is NOT done and end with “" + model.HumanBlockMarker + "”. Stop this turn now and do not call Playwright again until the user sends a new message.",
 		"requested_action": attentionMessage,
 		"project_path":     s.projectPath,
 		"provider":         s.provider,
@@ -1246,12 +1272,13 @@ func runtimeTools(todoMode todocapture.CaptureMode, structuredTools, claudeAppro
 		},
 		mcpTool{
 			Name:        "request_browser_attention",
-			Description: "Notify Little Control Room that the already-open managed Playwright page for this same embedded session needs human interaction, such as login, MFA, consent, or CAPTCHA. Call this only after navigating to the exact page with Playwright. The current tab must not have received browser_resize, which installs a fixed emulated viewport; if it has, create a fresh tab before navigating to the handoff page. Never silently reload or replace an already-ready one-time or stateful page. Provide a short user-facing instruction. On success, stop the current turn and do not call Playwright again until the user sends a new message. Do not open a separate browser context.",
+			Description: "For sign-in include sign_in_key. This verifies and shows the one managed tab and posts the linked sign-in card. Never ask for a sign-in on an ordinary card. Without this key only the handoff is recorded. Notify Little Control Room that the already-open managed Playwright page for this same embedded session needs human interaction, such as login, MFA, consent, or CAPTCHA. Call this only after navigating to the exact page with Playwright. The current tab must not have received browser_resize, which installs a fixed emulated viewport; if it has, create a fresh tab before navigating to the handoff page. Never silently reload or replace an already-ready one-time or stateful page. Provide a short user-facing instruction. On success, stop the current turn and do not call Playwright again until the user sends a new message. Do not open a separate browser context.",
 			InputSchema: map[string]any{
 				"type":                 "object",
 				"additionalProperties": false,
 				"properties": map[string]any{
-					"url": map[string]any{"type": "string", "description": "Current handoff page URL, excluding credentials and sensitive query parameters."},
+					"sign_in_key": map[string]any{"type": "string", "description": "Required for sign-in. Stable, unique card key for this request. Keep one managed tab open. Answer or withdraw the card to settle it."},
+					"url":         map[string]any{"type": "string", "description": "Current handoff page URL, excluding credentials and sensitive query parameters."},
 					"message": map[string]any{
 						"type":        "string",
 						"description": "Short user-facing instruction describing the exact browser action needed, for example: Sign in to Gitea in the managed browser, then return to Little Control Room.",
@@ -1867,6 +1894,7 @@ type stopProcessArgs struct {
 }
 
 type requestBrowserAttentionArgs struct {
-	URL     string `json:"url"`
-	Message string `json:"message"`
+	SignInKey *string `json:"sign_in_key,omitempty"`
+	URL       string  `json:"url"`
+	Message   string  `json:"message"`
 }

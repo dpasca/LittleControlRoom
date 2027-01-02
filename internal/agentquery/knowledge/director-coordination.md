@@ -146,6 +146,17 @@ Before doing anything else after a restart, resume or `/handoff`:
 5. Choose structure from explicit fields, exact choice values and IDs. Do not
    infer who to interrupt or what is approved from keywords or names.
 
+## Sign-in on the desk
+
+Use `request_browser_attention` with a stable, unique `sign_in_key` for
+a sign-in. Prepare one unresized tab in the original managed session on the
+exact page first. Supply a safe URL and short instructions without secrets.
+LCR must show and verify the window before it creates the card. Stop on
+success. If verification fails, report the failure. Never substitute a
+plain card or send a login link. A message, note or button click does not
+confirm sign-in. Wait for the explicit card answer or withdraw the request
+if obsolete. Read all notes and the answer before continuing within scope.
+
 ## Browser work before delegation
 
 For work that requires sign-in, identify the exact authorized session that
