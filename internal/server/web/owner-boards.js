@@ -243,7 +243,8 @@
       c.attachments.forEach((a,i)=>gallery.append(preview(c,a,i)));
       split.append(gallery);
     }
-    content.append(node("h2",c.title),markdown(c.detail));
+    content.append(node("h2",c.title),c.browser_sign_in ? node("p",c.detail,"prose") : markdown(c.detail));
+    if(c.browser_sign_in && !historyMode && !finished(c)) content.append(openSignIn(c.id));
     for(const b of c.briefs||[]) content.append(briefDetails(b));
     const parent=historyMode && data.cards.find(p=>p.id===c.depends_on);
     if(parent) content.append(button("Linked review · "+parent.title+" · "+opened(parent)+" →",()=>load(parent.id)));
@@ -271,10 +272,37 @@
     viewer.append(split);
   }
 
+  function openSignIn(id) {
+    const actions=node("div",null,"actions");
+    const status=node("span","Sign in there, then answer below.","muted");
+    status.setAttribute("role","status");
+    const open=button("Open browser",async()=>{
+      if(open.disabled || busy) return;
+      open.disabled=true;
+      status.textContent="Checking the original page…";
+      try {
+        const res=await fetch("/api/owner-cards/"+id+"/open-browser",{
+          method:"POST",headers:{"X-LCR-Board":"1","Content-Type":"application/json"},
+          body:"{}",signal:AbortSignal.timeout(12000)
+        });
+        if(!res.ok) throw Error();
+        const receipt=await res.json();
+        if(receipt.id!==id || receipt.shown!==true) throw Error();
+        status.className="muted";
+        status.textContent="Browser shown. Sign in there, then answer below.";
+      } catch {
+        status.className="problem";
+        status.textContent="Couldn’t show the original page. Retry or choose Could not sign in.";
+      } finally {open.disabled=false;}
+    });
+    actions.append(open,status);
+    return actions;
+  }
+
   function formFor(c) {
     const form=node("form");
     let fromChat=false;
-    if(!drafts.has(c.id) && c.id===selected) {
+    if(!c.browser_sign_in && !drafts.has(c.id) && c.id===selected) {
       let transfer;
       try {transfer=sessionStorage.getItem("lcr-review-reply");} catch { /* storage disabled */ }
       if(transfer) {

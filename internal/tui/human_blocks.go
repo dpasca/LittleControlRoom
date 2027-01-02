@@ -119,7 +119,7 @@ func (m Model) pollHumanBlocks() tea.Cmd {
 		}
 		pending := blocks[:0]
 		for _, b := range blocks {
-			if !strings.HasPrefix(b.Request, "control:") && b.SessionID != "" && live[b.Project] == b.SessionID && (!strings.HasPrefix(b.Request, "browser:") || liveTurn[b.Project].After(b.Since)) {
+			if b.CardID == "" && !strings.HasPrefix(b.Request, "control:") && b.SessionID != "" && live[b.Project] == b.SessionID && (!strings.HasPrefix(b.Request, "browser:") || liveTurn[b.Project].After(b.Since)) {
 				// A browser handoff is settled once the requesting session has
 				// moved on to a later turn (the operator replied after acting)
 				// and no longer reports the same request.
@@ -256,6 +256,15 @@ func (m Model) renderHumanBlockAttention(body string) string {
 		if b.URL != "" {
 			lines = append(lines, detailField("Page", truncateText(b.URL, inner)))
 		}
+		if b.CardID != "" {
+			lines = append(lines, "", renderDialogAction("Enter", "open sign-in card on the desk", commitActionKeyStyle, commitActionTextStyle))
+			if len(blocks) > 1 {
+				lines = append(lines, renderDialogAction("Tab", "next request", navigateActionKeyStyle, navigateActionTextStyle))
+			}
+			lines = append(lines, renderDialogAction("Esc", "back", cancelActionKeyStyle, cancelActionTextStyle))
+			panel := renderDialogPanel(width, inner, strings.Join(lines, "\n"))
+			return overlayBlock(body, panel, m.width, m.height, max(0, (m.width-width)/2), max(0, (m.height-lipgloss.Height(panel))/2))
+		}
 		action := "open requesting session"
 		if strings.HasPrefix(b.Request, "control:") {
 			action = "review approval"
@@ -301,6 +310,20 @@ func (m Model) updateHumanBlockAttention(key tea.KeyMsg) (tea.Model, tea.Cmd, bo
 	for i, b := range blocks {
 		if b.ID != m.reviewHumanBlock {
 			continue
+		}
+		if b.CardID != "" {
+			switch key.String() {
+			case "enter", "o":
+				m.reviewHumanBlock = 0
+				if desk := m.mobileServerStatus.DeskURL; desk != "" {
+					return m, m.openBrowserURLCmd(desk+"#"+b.CardID, "open sign-in card", "Use Open browser on the sign-in card"), true
+				}
+				m.status = "Decision desk unavailable. " + m.mobileServerStatus.Error
+				return m, nil, true
+			case "esc", "q", "tab", "right", "shift+tab", "left":
+			default:
+				return m, nil, true
+			}
 		}
 		switch key.String() {
 		case "esc", "q":

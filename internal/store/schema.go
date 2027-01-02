@@ -642,6 +642,15 @@ func (s *Store) initSchema(ctx context.Context) error {
 			problem TEXT NOT NULL,
 			cards_json TEXT NOT NULL
 		);`,
+		`CREATE TABLE IF NOT EXISTS owner_card_browsers (
+ card_id TEXT PRIMARY KEY REFERENCES owner_cards(id) ON DELETE CASCADE,
+ block_id INTEGER NOT NULL UNIQUE,
+ fingerprint TEXT NOT NULL
+);`,
+		`CREATE TRIGGER IF NOT EXISTS settle_card_browser AFTER UPDATE OF answered_at,closed_at ON owner_cards
+ WHEN NEW.answered_at>0 OR NEW.closed_at>0 BEGIN
+ UPDATE human_blocks SET resolved=1 WHERE id=(SELECT block_id FROM owner_card_browsers WHERE card_id=NEW.id);
+ END;`,
 		`CREATE TABLE IF NOT EXISTS agent_task_resources (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			task_id TEXT NOT NULL,

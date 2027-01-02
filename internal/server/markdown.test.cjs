@@ -58,6 +58,48 @@ test("hostile content stays text and only safe explicit links are clickable", ()
   }
 });
 
+test("sign-in button only asks the host to show the bound page and never answers",async()=>{
+  const ctx=fixture(), desk=element("main"), issues=element("aside");
+  const card={id:"card_EXAMPLE",project:"/demo",kind:"decision",browser_sign_in:true,
+    title:"Sign in",detail:"[Sign in](https://elsewhere.invalid)",
+    questions:[{text:"Were you able to sign in?",options:["Signed in","Could not sign in"]}]};
+  const calls=[];
+  let release;
+  Object.assign(ctx.document,{
+    querySelector:s=>s==="#desk"?desk:s==="#issues"?issues:element("div"),
+    getElementById:id=>desk.children.find(row=>row.id===id)
+  });
+  Object.assign(ctx,{
+    location:{hash:"#card_EXAMPLE",pathname:"/boards"},history:{replaceState(){}},
+    navigator:{},window:{addEventListener(){}},setInterval(){},AbortSignal,
+    sessionStorage:{getItem(){throw Error("unexpected direct reply")}},
+    fetch:async(url,params)=>{
+      if(params.method!=="POST") return {ok:true,json:async()=>({cards:[card]})};
+      calls.push([url,params.body,params.headers["X-LCR-Board"]]);
+      return new Promise(resolve=>release=id=>resolve({ok:true,json:async()=>({id,shown:true})}));
+    }
+  });
+  vm.runInContext(fs.readFileSync(require.resolve("./web/owner-boards.js"),"utf8"),ctx);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.length,0);
+  assert.equal(nodes(desk,"a").some(a=>a.href.startsWith("https:")),false);
+  const open=nodes(desk,"button").find(b=>text(b)==="Open browser");
+  assert.ok(open,text(issues));
+  const pending=open.onclick();
+  await open.onclick();
+  assert.equal(open.disabled,true);
+  release("wrong");
+  await pending;
+  assert.match(text(desk),/Couldn’t show/);
+  const retry=open.onclick();
+  release(card.id);
+  await retry;
+  assert.match(text(desk),/Browser shown/);
+  assert.equal(calls.length,2);
+  for(const call of calls) assert.deepEqual(call,["/api/owner-cards/card_EXAMPLE/open-browser","{}","1"]);
+  assert.deepEqual(nodes(desk,"input").map(r=>r.checked),[false,false]);
+});
+
 test("desk history formats details, outcome, brief and .md only, keeping owner text and receipts", async () => {
   const ctx = fixture(), desk = element("main"), issues = element("aside");
   const project="/fixture", raw="**Owner**\n- exactly as typed";

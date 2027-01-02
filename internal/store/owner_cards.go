@@ -110,6 +110,9 @@ func (s *Store) ManageOwnerCard(ctx context.Context, project string, provider mo
 		if req.Card == nil || req.ID != "" || req.Outcome != "" {
 			return nil, errors.New("post requires only card")
 		}
+		if req.Card.BrowserSignIn || req.Card.Kind == "sign_in" {
+			return nil, errors.New("use request_browser_attention with sign_in_key for a verified sign-in")
+		}
 		if err := req.Card.Validate(); err != nil {
 			return nil, err
 		}

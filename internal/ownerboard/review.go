@@ -29,16 +29,17 @@ type Request struct {
 }
 
 type Spec struct {
-	Key         string       `json:"key"`
-	Kind        string       `json:"kind"`
-	Title       string       `json:"title"`
-	Detail      string       `json:"detail"`
-	Due         string       `json:"due,omitempty"`
-	Blocks      string       `json:"blocks,omitempty"`
-	Impact      string       `json:"impact,omitempty"`
-	DependsOn   string       `json:"depends_on,omitempty"`
-	Questions   []Question   `json:"questions,omitempty"`
-	Attachments []Attachment `json:"attachments,omitempty"`
+	BrowserSignIn bool         `json:"browser_sign_in,omitempty"` // Set only by the verified browser handoff.
+	Key           string       `json:"key"`
+	Kind          string       `json:"kind"`
+	Title         string       `json:"title"`
+	Detail        string       `json:"detail"`
+	Due           string       `json:"due,omitempty"`
+	Blocks        string       `json:"blocks,omitempty"`
+	Impact        string       `json:"impact,omitempty"`
+	DependsOn     string       `json:"depends_on,omitempty"`
+	Questions     []Question   `json:"questions,omitempty"`
+	Attachments   []Attachment `json:"attachments,omitempty"`
 }
 
 type Question struct {
@@ -249,7 +250,7 @@ func ToolSchema() map[string]any {
 	question := object([]string{"text", "options"}, obj{"text": text, "options": list(text), "recommended": text})
 	attachment := object([]string{"path", "caption"}, obj{"path": obj{"type": "string", "description": "Project-relative out/review/ path. PNG, JPEG, WebP, MP4, WebM, plain text or Markdown. Keep the file unchanged."}, "caption": text})
 	card := object([]string{"key", "kind", "title", "detail"}, obj{
-		"key": text, "kind": obj{"type": "string", "enum": []string{"decision", "review", "upcoming"}}, "title": text, "detail": text,
+		"key": text, "kind": obj{"type": "string", "enum": []string{"decision", "review", "upcoming"}, "description": "For sign-in use request_browser_attention with sign_in_key. Never post a plain card asking the user to find or sign in to a browser."}, "title": text, "detail": text,
 		"due": obj{"type": "string", "description": "RFC 3339 with time zone. Required for upcoming."}, "depends_on": text,
 		"blocks":    obj{"type": "string", "description": "What is waiting on this decision, in plain words. Required with impact."},
 		"impact":    obj{"type": "string", "enum": []string{"release", "store", "post"}},

@@ -59,6 +59,7 @@ type ManagedPlaywrightState struct {
 	ProfileBackupPath       string               `json:"profile_backup_path,omitempty"`
 	ProfileRecoveryReason   string               `json:"profile_recovery_reason,omitempty"`
 	ProfilePreflightWarning string               `json:"profile_preflight_warning,omitempty"`
+	SignInCardID            string               `json:"sign_in_card_id,omitempty"`
 	Hidden                  bool                 `json:"hidden"`
 	ScreenshotLeases        map[string]time.Time `json:"screenshot_leases,omitempty"`
 	AudioMode               string               `json:"audio_mode,omitempty"`
@@ -257,6 +258,10 @@ func markManagedPlaywrightStateRevealedLocked(dataDir, sessionKey string) (Manag
 // RevealManagedPlaywrightSession records the reveal intent before raising the
 // browser so the background monitor cannot re-hide the window mid-handoff.
 func RevealManagedPlaywrightSession(dataDir, sessionKey string) (ManagedPlaywrightState, error) {
+	return revealManagedPlaywrightSession(dataDir, sessionKey, nil)
+}
+
+func revealManagedPlaywrightSession(dataDir, sessionKey string, login *signInCheck) (ManagedPlaywrightState, error) {
 	sessionKey = strings.TrimSpace(sessionKey)
 	if sessionKey == "" {
 		return ManagedPlaywrightState{}, fmt.Errorf("managed browser session key required")
@@ -268,10 +273,20 @@ func RevealManagedPlaywrightSession(dataDir, sessionKey string) (ManagedPlaywrig
 		if err != nil {
 			return err
 		}
+		if login != nil {
+			if other, active := activeManagedPlaywrightForegroundStateLocked(dataDir); active && other.SessionKey != sessionKey {
+				return fmt.Errorf("another session has the foreground browser")
+			}
+		}
 		return WithManagedPlaywrightStateLock(dataDir, sessionKey, func() error {
 			previous, err := ReadManagedPlaywrightState(dataDir, sessionKey)
 			if err != nil {
 				return err
+			}
+			if login != nil {
+				if err := login.check(dataDir, previous, true); err != nil {
+					return err
+				}
 			}
 			updated, err := markManagedPlaywrightStateRevealedLocked(dataDir, sessionKey)
 			if err != nil {
@@ -282,7 +297,18 @@ func RevealManagedPlaywrightSession(dataDir, sessionKey string) (ManagedPlaywrig
 				_ = writeManagedPlaywrightStateFor(dataDir, sessionKey, previous)
 				return err
 			}
-			if err := managedPlaywrightStateRevealer(updated); err != nil {
+			err = managedPlaywrightStateRevealer(updated)
+			if err == nil && login != nil {
+				err = login.check(dataDir, updated, false)
+				if err == nil {
+					revealed.SignInCardID = login.block.CardID
+					err = writeManagedPlaywrightStateFor(dataDir, sessionKey, revealed)
+				}
+				if err == nil {
+					err = login.confirm(login.fingerprint)
+				}
+			}
+			if err != nil {
 				restored := previous.Normalize()
 				restored.UpdatedAt = time.Now().UTC()
 				if restoreErr := writeManagedPlaywrightStateFor(dataDir, sessionKey, restored); restoreErr != nil {
@@ -293,6 +319,9 @@ func RevealManagedPlaywrightSession(dataDir, sessionKey string) (ManagedPlaywrig
 				}
 				revealed = restored.Normalize()
 				return err
+			}
+			if login != nil {
+				return nil
 			}
 			// Reveal intent alone must not enable sound: macOS may still be
 			// activating the window, or activation may fail altogether.
@@ -324,7 +353,7 @@ func RequestManagedPlaywrightSessionHide(dataDir, sessionKey string) (ManagedPla
 				return err
 			}
 			updated = state.Normalize()
-			if updated.LaunchMode != ManagedLaunchModeBackground {
+			if updated.SignInCardID != "" || updated.LaunchMode != ManagedLaunchModeBackground {
 				return nil
 			}
 			background = true

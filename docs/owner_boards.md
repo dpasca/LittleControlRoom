@@ -79,7 +79,9 @@ Accept and Reject, or multiple questions. Nothing is preselected.
 - Use **Review in LCR** to request the original host dialog. The browser
   cannot approve a control operation. **alt+w** lists outstanding human
   requests. **ctrl+g** opens the current control confirmation.
-- On a managed browser request, **Enter** shows the browser and leaves the
+- For a sign-in card, **Enter** in **alt+w** opens the desk card.
+  Use **Open browser** there and return to that card to answer.
+- On other managed browser requests, **Enter** shows the browser and leaves the
   requesting chat ready behind it when that exact session is open. Return
   to LCR to reply. In **alt+w**, **s** goes straight to the chat and **d**
   prepares an editable “Done” in an empty, idle composer. Existing drafts
@@ -178,6 +180,41 @@ original channel, the button states what it will send. Other conversations,
 attachments, notes and sensitive actions go through the desk for confirmation.
 The browser transfers a draft to the current tab. The URL contains only the
 card ID. Ordinary messages, agent relays and notes cannot cast votes.
+
+## Managed sign-in
+
+Prepare one unresized tab at the exact step using the session's managed
+Playwright browser. Call `request_browser_attention` once with a stable key
+for this attempt, a URL without credentials or tokens and a short instruction.
+
+```json
+{
+  "sign_in_key": "reports-sign-in-1",
+  "url": "https://login.example.test/account",
+  "message": "Sign in to the reports account, then return to this card."
+}
+```
+
+LCR raises the existing window, verifies it is visible and records a linked
+card and request together. Stop the turn on success. A repeat with the same
+key and request returns the pending card without another reveal. Never use
+a plain card as a fallback. Existing free-text cards are unchanged. Without
+the key, ordinary browser attention keeps its previous lifecycle.
+
+On the same Mac, **Open browser** raises that tab again. The desk sends
+only the card ID. It cannot navigate to a supplied URL, start a browser or
+transfer a login. Verification requires a live, managed Chromium window
+with local launch evidence, a debugging port and one matching page.
+Headless sessions and platforms without this visibility check cannot post
+sign-in cards. A competing foreground session, changed URL (including query
+or fragment), replaced tab, expired session or failed reveal blocks opening.
+
+Opening, commenting and unrelated messages leave the card pending.
+Answer **Signed in** or **Could not sign in** on the card. If the page is
+gone, the second choice still works. The originating director can also use
+`owner_card` to withdraw an obsolete request. Read the full answer and
+notes before resuming. Verify the account separately. No action permission
+is implied.
 
 ## Migration from earlier versions
 

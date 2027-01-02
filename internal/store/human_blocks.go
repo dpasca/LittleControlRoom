@@ -17,7 +17,7 @@ func (s *Store) RecordHumanBlock(ctx context.Context, b model.HumanBlock) error 
 	if err != nil || unchanged {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, humanBlockUpsert+"coalesce(nullif(human_blocks.url,''),excluded.url)", humanBlockValues(b)...)
+	_, err = s.db.ExecContext(ctx, humanBlockUpsert+"coalesce(nullif(human_blocks.url,''),excluded.url) WHERE NOT EXISTS(SELECT 1 FROM owner_card_browsers WHERE block_id=human_blocks.id)", humanBlockValues(b)...)
 	return err
 }
 func (s *Store) RequestHumanBlock(ctx context.Context, b model.HumanBlock) error {
@@ -32,7 +32,7 @@ func (s *Store) RequestHumanBlock(ctx context.Context, b model.HumanBlock) error
 		return err
 	}
 	var since int64
-	if err = tx.QueryRowContext(ctx, humanBlockUpsert+"coalesce(nullif(excluded.url,''),human_blocks.url) RETURNING id,since", humanBlockValues(b)...).Scan(&b.ID, &since); err != nil {
+	if err = tx.QueryRowContext(ctx, humanBlockUpsert+"coalesce(nullif(excluded.url,''),human_blocks.url) WHERE NOT EXISTS(SELECT 1 FROM owner_card_browsers WHERE block_id=human_blocks.id) RETURNING id,since", humanBlockValues(b)...).Scan(&b.ID, &since); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {
@@ -60,7 +60,7 @@ func (s *Store) HumanBlocks(ctx context.Context) ([]model.HumanBlock, error) {
 }
 
 func humanBlocks(ctx context.Context, q humanBlockQuerier) ([]model.HumanBlock, error) {
-	rows, err := q.QueryContext(ctx, `SELECT h.id,h.project,h.provider,h.owner,h.control_key,h.request,coalesce(nullif(h.session,''),binding.provider_session_id,''),h.message,h.url,h.since
+	rows, err := q.QueryContext(ctx, `SELECT h.id,h.project,h.provider,h.owner,h.control_key,h.request,coalesce(nullif(h.session,''),binding.provider_session_id,''),h.message,h.url,h.since,coalesce((SELECT card_id FROM owner_card_browsers WHERE block_id=h.id),'')
  FROM human_blocks h LEFT JOIN engineer_session_bindings binding ON binding.project_path=h.project AND binding.provider=h.provider AND binding.control_session_key=h.control_key
  WHERE h.resolved=0
  AND (substr(h.request,1,8)<>'control:' OR EXISTS (
@@ -74,7 +74,7 @@ func humanBlocks(ctx context.Context, q humanBlockQuerier) ([]model.HumanBlock, 
 	for rows.Next() {
 		var b model.HumanBlock
 		var since int64
-		if err := rows.Scan(&b.ID, &b.Project, &b.Provider, &b.Key, &b.ControlKey, &b.Request, &b.SessionID, &b.Message, &b.PageURL, &since); err != nil {
+		if err := rows.Scan(&b.ID, &b.Project, &b.Provider, &b.Key, &b.ControlKey, &b.Request, &b.SessionID, &b.Message, &b.PageURL, &since, &b.CardID); err != nil {
 			return nil, err
 		}
 		b.URL = model.HandoffURL(b.PageURL)
@@ -105,7 +105,7 @@ func (s *Store) ReconcileControlHumanBlocks(ctx context.Context) error {
 }
 
 func (s *Store) ResolveHumanBlock(ctx context.Context, id int64) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE human_blocks SET resolved=1 WHERE id=? AND resolved=0`, id)
+	result, err := s.db.ExecContext(ctx, `UPDATE human_blocks SET resolved=1 WHERE id=? AND resolved=0 AND NOT EXISTS(SELECT 1 FROM owner_card_browsers WHERE block_id=human_blocks.id)`, id)
 	if err != nil {
 		return err
 	}
